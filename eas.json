@@ -1,0 +1,13 @@
+{
+  "cli": { "appVersionSource": "local" },
+  "build": {
+    "altstore": {
+      "distribution": "internal",
+      "channel": "altstore",
+      "environment": "preview",
+      "withoutCredentials": true,
+      "config": "altstore.yml",
+      "ios": { "simulator": false, "resourceClass": "medium" }
+    }
+  }
+}

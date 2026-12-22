@@ -1,0 +1,47 @@
+{
+  "expo": {
+    "name": "词序",
+    "slug": "cixu-community",
+    "version": "2.16.0",
+    "scheme": "cixu-community",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "enabled": false
+    },
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#f1f6fb",
+    "platforms": [
+      "ios",
+      "web"
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "org.example.cixu",
+      "buildNumber": "4",
+      "entitlements": {
+        "com.apple.security.application-groups": [
+          "group.org.example.cixu"
+        ]
+      }
+    },
+    "plugins": [
+      "./widgets/withWidgets.js",
+      "./widgets/withIcons.js",
+      "expo-sqlite",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ]
+    ],
+    "web": {
+      "bundler": "metro"
+    }
+  }
+}

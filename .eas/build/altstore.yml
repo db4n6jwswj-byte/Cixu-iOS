@@ -1,0 +1,23 @@
+build:
+  name: Cixu for AltStore
+  steps:
+    - eas/checkout
+    - eas/install_node_modules
+    - eas/prebuild
+    - run:
+        name: Install iOS pods
+        working_directory: ./ios
+        command: pod install
+    - run:
+        name: Build unsigned arm64 iPhone archive
+        command: bash scripts/altstore-ios.sh
+    - eas/upload_artifact:
+        name: Upload IPA
+        inputs:
+          type: application-archive
+          path: build/Cixu-Icons.ipa
+    - eas/upload_artifact:
+        name: Upload optional WidgetKit edition
+        inputs:
+          type: build-artifact
+          path: build/Cixu.ipa

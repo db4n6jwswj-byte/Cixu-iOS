@@ -1,0 +1,43 @@
+{
+  "The workflow is illustrated in the following chart.": {
+    "zh": "下图展示了整个工作流程。",
+    "usage": "be illustrated in",
+    "sense": "v. 用图表说明，展示"
+  },
+  "Our current experience with all the do-it-yourself and information presenting, learning-based television shows illustrates this point.": {
+    "zh": "我们如今收看各种动手教学和知识类电视节目的经历，就说明了这一点。",
+    "usage": "illustrate a point",
+    "sense": "v. 举例说明，阐明"
+  },
+  "The king, convinced, told the tailors to prepare the outfit, but he also couldn't see this material.": {
+    "zh": "国王信以为真，吩咐裁缝们赶制服装，可他自己也看不见那块布料。",
+    "usage": "n. 裁缝",
+    "sense": "n. 裁缝"
+  },
+  "The tailor is going to redo the hem of my pants.": {
+    "zh": "裁缝要帮我重新缝一下裤脚。",
+    "usage": "n. 裁缝",
+    "sense": "n. 裁缝"
+  },
+  "Teachers used notes from the first lesson to tailor later activities to each group's needs.": {
+    "usage": "tailor sth. to sb.’s needs",
+    "sense": "v. 按需要调整，量身定制",
+    "priority": true
+  },
+  "The point we must clarify here is that the lines between amateur and professional in sport are beginning to disappear.": {
+    "zh": "这里有一点必须说清楚，体育运动中业余与职业的界限正在逐渐消失。",
+    "usage": "clarify a point"
+  },
+  "The guide drew a second map to clarify which route remained safe after the storm.": {
+    "usage": "clarify which…"
+  },
+  "The second experiment challenged their assumption that brighter rooms always help people concentrate.": {
+    "usage": "challenge an assumption",
+    "priority": true
+  },
+  "Some medium-format film cameras use a 6 by 6 cm format, more precisely a 56 by 56 mm negative.": {
+    "zh": "有些中画幅胶片相机采用 6 厘米见方的画幅，更准确地说，底片尺寸是 56 毫米见方。",
+    "usage": "more precisely",
+    "sense": "adv. 准确地，精确地"
+  }
+}
