@@ -1,13 +1,12 @@
 import React, {useImperativeHandle, useLayoutEffect, useRef} from 'react';
 import {View, useWindowDimensions} from 'react-native';
-import {Button, Host, HStack, Text, TextField, useNativeState} from '@expo/ui/swift-ui';
+import {Button, Host, HStack, Image, Text, TextField, useNativeState} from '@expo/ui/swift-ui';
 import {
   accessibilityHidden, accessibilityLabel as label, autocorrectionDisabled, buttonStyle,
   contentShape, disabled, font, foregroundStyle, frame, onSubmit as submit, opacity,
   shapes, submitLabel, textFieldStyle, textInputAutocapitalization,
 } from '@expo/ui/swift-ui/modifiers';
-import {SwiftMark} from './Symbols.ios';
-import {titleFace, typeStyle} from './typeStyle.ios';
+import {typeStyle} from './typeStyle.ios';
 import {Glass, useTheme} from './ui';
 
 /** @param {import('./SearchField.types').SearchFieldProps} props */
@@ -48,32 +47,29 @@ export function SearchField({
     <Host style={{height}} alignment="center" ignoreSafeArea="all"
       seedColor={t.accent} colorScheme={t.dark ? 'dark' : 'light'}>
       <HStack spacing={0} alignment="center" modifiers={[frame({height})]}>
-        <Button onPress={focus} modifiers={[buttonStyle('plain'),accessibilityHidden()]}>
-          <HStack modifiers={hit}><SwiftMark t={t} name="magnifyingglass" size={embedded?20:17} color={t.muted}/></HStack>
-        </Button>
-        <TextField ref={field} text={text} placeholder={placeholder} axis="horizontal"
+        <Image systemName="magnifyingglass" size={embedded?20:17} color={t.muted}
+          modifiers={[...hit, accessibilityHidden()]} onPress={focus}/>
+        <TextField ref={field} text={text} axis="horizontal"
           onTextChange={changed} modifiers={[
             textFieldStyle('plain'), textInputAutocapitalization('never'), autocorrectionDisabled(),
-            font({textStyle:embedded?'title3':'body'}),
+            font(typeStyle(t,{textStyle:embedded?'title3':'body'},'a')),
             foregroundStyle(t.ink), label(accessibilityLabel), submitLabel('search'),
             frame({minWidth:0, maxWidth:Infinity, alignment:'leading'}),
             submit(() => onSubmit?.(text.get())),
           ]}>
-          <TextField.Placeholder>
-            <Text modifiers={[font(typeStyle(t,{textStyle:embedded?'title3':'body'},titleFace(placeholder))),
-              foregroundStyle(t.muted)]}>{placeholder}</Text>
-          </TextField.Placeholder>
+          {/* The system's grey for a hint is too faint on a picture. */}
+          <TextField.Placeholder><Text modifiers={[font(typeStyle(t,{textStyle:'body'})),foregroundStyle(t.muted)]}>{placeholder}</Text></TextField.Placeholder>
         </TextField>
         <Button onPress={clear} modifiers={[
           buttonStyle('plain'), label(clearLabel), disabled(empty), accessibilityHidden(empty), opacity(empty ? 0 : .76),
         ]}>
-          <HStack modifiers={hit}><SwiftMark t={t} name="xmark" size={embedded?16:15} color={t.muted}/></HStack>
+          <Image systemName="xmark.circle.fill" size={embedded?19:17} color={t.muted} modifiers={hit}/>
         </Button>
       </HStack>
     </Host>
   );
   const surface = embedded
-    ? <Glass tone="field" radius={height/2} style={[{paddingHorizontal:5},style]}>{input}</Glass>
-    : <Glass tone="field" radius={18} style={[{marginTop:9}, style]}>{input}</Glass>;
+    ? <Glass radius={height/2} style={[{paddingHorizontal:5},style]}>{input}</Glass>
+    : <Glass radius={18} style={[{marginTop:9}, style]}>{input}</Glass>;
   return onEscape ? <View onAccessibilityEscape={onEscape}>{surface}</View> : surface;
 }

@@ -7,25 +7,6 @@ const deck={type:'deck'},goal={type:'goal'},add={type:'add'},edit={type:'edit'},
 const run=(steps,state=initial)=>steps.reduce((old,[at,type,extra])=>sheets(old,{type,at,...extra}),state);
 const top=state=>state.stack.at(-1)?.type;
 
-test('opening a different day during dismissal keeps the final choice',()=>{
-  const day=day=>({panel:{type:'daily',memo:{day}}});
-  const last=run([[0,'open',{panel:deck}],[1000,'close'],[1050,'open',day(5)],[1100,'open',day(6)],[1200,'gone']]);
-  assert.equal(last.stack[0].memo.day,6);
-});
-
-test('interactive sheet back tracks the edge, resists long pulls and drops stale velocity',()=>{
-  const {backDistance,backOffset,backIntent}=require('../src/sheetStack');
-  assert.equal(backDistance({changedTouches:[{pageX:37}]},5,0),32);
-  assert.equal(backDistance({pageX:0,pageY:0},5,22),22);
-  assert.equal(backDistance({pageX:3},5,22),0);
-  assert.equal(backOffset(56),56);
-  assert.ok(backOffset(90)>64 && backOffset(530)<=112);
-  assert.ok(backIntent(36,.55,12));
-  assert.ok(!backIntent(36,.55,100));
-  assert.ok(!backIntent(86,-.41,16));
-  assert.ok(backIntent(86,-.41,115));
-});
-
 test('rapid taps on a settings row open one panel, which can be opened again afterwards',()=>{
   const tapped=run([[0,'open',{panel:deck}],[70,'open',{panel:deck}],[140,'open',{panel:deck}],[230,'open',{panel:deck}]]);
   assert.deepEqual(tapped.stack,[deck]);

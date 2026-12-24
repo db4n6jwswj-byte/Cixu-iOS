@@ -1,7 +1,7 @@
 'use strict';
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {stops,notes,noteIndex,step,turn}=require('../src/verdantiaNotes');
+const {stops,notes,noteIndex,turn}=require('../src/verdantiaNotes');
 
 test('each location in the city has three voiced, lookup-ready bilingual examples',()=>{
   const deck=require('../assets/book.json'),edition=require('../assets/reading-edition.json');
@@ -33,29 +33,25 @@ test('44-point pins stay separate and fully on the plate at 320pt',()=>{
   }
 });
 
+const back={by:-1},next={by:1};
 test('a remembered word restores its place and the circular walk is reversible',()=>{
   for(const [i,note] of notes.entries()){
     assert.equal(noteIndex(note.word),i);
-    assert.equal(step(step(i,1),-1),i);
-    assert.equal(step(step(i,-1),1),i);
+    assert.equal(turn(turn(i,next),back),i);
+    assert.equal(turn(turn(i,back),next),i);
   }
-  assert.equal(step(0,-1),notes.length-1);
-  assert.equal(step(notes.length-1,1),0);
   for(const stale of [undefined,null,'removed',2])assert.equal(noteIndex(stale),0);
 });
 
 test('a burst of walk taps composes before a render, across stops and both ends',()=>{
-  const start=Object.freeze({index:noteIndex('cascade'),story:false});
-  const back={type:'step',by:-1},next={type:'step',by:1};
+  const start=noteIndex('cascade');
   const run=(...actions)=>actions.reduce(turn,start);
-  assert.equal(notes[run(back).index].word,'sprint');
-  assert.equal(notes[run(back,back).index].word,'relay');
-  assert.equal(run(...Array(10).fill(back)).index,14);
-  assert.deepEqual(run(...Array(15).fill(back)),start);
-  assert.deepEqual(run(back,back,next,next),start);
-  const falls={type:'pin',stop:3},story={type:'story'};
-  assert.equal(notes[run(falls,falls).index].word,'drift');
-  assert.deepEqual(run(falls,story,falls),run(falls));
-  assert.deepEqual(run(falls,story,back,story),run(falls));
-  assert.deepEqual(run(back,falls),start);
+  assert.equal(notes[run(back)].word,'sprint');
+  assert.equal(notes[run(back,back)].word,'relay');
+  assert.equal(run(...Array(10).fill(back)),14);
+  assert.equal(run(...Array(15).fill(back)),start);
+  const falls={stop:3};
+  assert.equal(notes[run(falls,falls)].word,'drift');
+  assert.equal(run(falls,falls,falls),start);
+  assert.equal(run(back,falls),start);
 });

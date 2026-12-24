@@ -11,11 +11,11 @@
       "enabled": false
     },
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
+    "icon": "./assets/brand/pixel/cixu-pixel-icon.png",
     "userInterfaceStyle": "automatic",
-    "backgroundColor": "#f1f6fb",
     "platforms": [
       "ios",
+      "android",
       "web"
     ],
     "ios": {
@@ -28,9 +28,35 @@
         ]
       }
     },
+    "android": {
+      "package": "org.example.cixu",
+      "versionCode": 4,
+      "icon": "./assets/brand/pixel/cixu-pixel-legacy.png",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/brand/pixel/cixu-pixel-foreground.png",
+        "monochromeImage": "./assets/brand/pixel/cixu-pixel-monochrome.png",
+        "backgroundColor": "#004E45"
+      },
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+      ]
+    },
     "plugins": [
       "./widgets/withWidgets.js",
-      "./widgets/withIcons.js",
+      "./modules/cixu-widgets/withAndroid.js",
+      [
+        "expo-font",
+        {
+          "fonts": [
+            "./assets/fonts/CixuPixel12-Quill.ttf"
+          ]
+        }
+      ],
       "expo-sqlite",
       [
         "expo-audio",

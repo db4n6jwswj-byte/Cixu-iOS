@@ -5,11 +5,11 @@
 require('../shared/importer');
 const book = require('./readingBook');
 const {upgradeReading} = require('./readingUpgrade');
-const {existingWord,isNotebookWord,normalize} = require('./exampleWords');
+const {cardsOf,existingWord,isNotebookWord,normalize} = require('./exampleWords');
 const importer = globalThis.WordImporter;
 const defaults = {goal:20,readingEdition:book.edition};
 const intervals = [1,3,7,14];
-const rank = new Map((book.studyOrder || []).map((word,index) => [word.toLowerCase(),index]));
+const rank = new Map((book.studyOrder || []).map((word,index) => [word.toLowerCase(),index+1]));
 
 let sequence = 0;
 function identifier() {
@@ -54,15 +54,13 @@ function status(card) {
   return card.schedule ? 'learning' : 'new';
 }
 
-// A request to review early never changes the actual due date. Cancelling
-// before answering must restore the original queue without a history edit.
-function readyForReview(card, now) {
-  return card.schedule?.due != null && (card.priorityAt != null || card.schedule.due <= now);
-}
+// A word that was put first comes up for review at once. Its date stays as it
+// is, so that changing one's mind restores the old order.
+const readyForReview = (card,now) => card.schedule?.due != null && (card.priorityAt != null || card.schedule.due <= now);
+const priorityOrder = (a,b) => (b.priorityAt ?? 0)-(a.priorityAt ?? 0);
 
-function priorityOrder(a,b) {
-  return (b.priorityAt ?? 0) - (a.priorityAt ?? 0);
-}
+// Words of a list that are still being learned can be put first.
+const canPrioritize = card => !!card?.id && !card.familiar && card.graduatedAt == null;
 
 function daily(state, now = Date.now(), days = 7) {
   const totals = new Map();
@@ -120,13 +118,14 @@ function queue(state, mode = 'learn', deck = '', now = Date.now()) {
   const available = daily(state,now).learn;
   if (!available) return [];
   let fresh = candidates.filter(card => !card.schedule);
-  if (deck === book.deck || fresh.every(card => card.deck === book.deck)) {
-    fresh = fresh.map(card => ({card,order:rank.get(card.word.toLowerCase()) ?? Number.MAX_SAFE_INTEGER}))
+  // The other lists of the app are in their order of study already.
+  if (fresh.some(card => card.deck === book.deck)) {
+    fresh = fresh.map(card => ({card,order:card.deck === book.deck && rank.get(card.word.toLowerCase()) || Number.MAX_SAFE_INTEGER}))
       .sort((a,b) => a.order-b.order).map(entry => entry.card);
   }
-  // Explicit choices take precedence over both quick-add paths, within the
-  // same deck and the same daily allowance. Stable ties keep the book order.
-  if (fresh.some(card=>card.priorityAt != null || isNotebookWord(card))) {
+  // What was put first by hand leads, then the words that were looked up. All
+  // of them share the daily goal.
+  if (fresh.some(card => card.priorityAt != null || isNotebookWord(card))) {
     fresh.sort((a,b)=>priorityOrder(a,b) || Number(isNotebookWord(b))-Number(isNotebookWord(a)) ||
       (isNotebookWord(a) ? a.created-b.created : 0));
   }
@@ -188,8 +187,7 @@ function withSchedule(card,schedule) {
   if (schedule && schedule.due == null) {
     next.graduatedAt = schedule.lastReview;
     delete next.priorityAt;
-  }
-  else delete next.graduatedAt;
+  } else delete next.graduatedAt;
   return next;
 }
 
@@ -212,8 +210,7 @@ function rate(state, card, grade, now) {
   const schedule = advance(card.schedule,grade,time);
   const event = {id:identifier(),cardId:card.id,time,grade,first:!card.schedule,before:card.schedule};
   const answered = withSchedule(card,schedule);
-  // Keep only an undo snapshot on the answer. A subsequent correction is
-  // still the same answer and must not requeue the card.
+  // An answer uses the priority up. Only taking that answer back returns it.
   if (card.priorityAt != null) {
     event.priorityAt = card.priorityAt;
     delete answered.priorityAt;
@@ -266,8 +263,7 @@ function correct(state, card, action) {
   const events = state.events.filter(e => !(undo && e.id === rows[index].id))
     .map(e => replacements.get(e.id) || e);
   const corrected=withSchedule(card,schedule);
-  // Undoing older history must not revive a request already followed by
-  // another answer or overwrite one made after this answer.
+  // Not if the word was answered or put first again since.
   if (undo && index === rows.length-1 && rows[index].priorityAt != null &&
       !corrected.familiar && corrected.graduatedAt == null && corrected.priorityAt == null) {
     corrected.priorityAt = rows[index].priorityAt;
@@ -326,7 +322,7 @@ function timestamp(value) {
   return Number.isSafeInteger(value) && Math.abs(value) <= 8.64e15;
 }
 function priorityTime(value) {
-  if (!timestamp(value) || value <= 0) throw new Error('优先学习时间无效。');
+  if (!timestamp(value) || value <= 0) throw new Error('备份中的优先标记无效。');
   return value;
 }
 function validId(value) {
@@ -346,6 +342,11 @@ function checkSchedule(schedule) {
   return {kind:'steps',level,due,reps,lastReview};
 }
 
+// Whether a card certainly belongs after another. Rows of one list have the
+// same letters, then eight digits.
+const follows = (a,b) => a.created < b.created || a.created === b.created && a.id < b.id &&
+  a.id.length === b.id.length && /^\d{8}$/.test(b.id.slice(-8)) && a.id.startsWith(b.id.slice(0,-8));
+
 function validateBackup(input) {
   if (input?.format !== 'lexiloop-backup' || ![1,2].includes(input.version)) {
     throw new Error('请选择词序导出的完整备份。');
@@ -353,16 +354,18 @@ function validateBackup(input) {
   const data = input.version === 1 ? convertAndroid(input) : input;
   if (!Array.isArray(data.cards) || !Array.isArray(data.events)) throw new Error('备份缺少词条或学习记录。');
   const settings = settingsFrom(data.settings);
-  const words = new Set(), latest = new Map(), eventIds = new Set();
+  const words = new Map(), latest = new Map(), eventIds = new Set();
   // An undo finds a mark by its id, so no two records may share one.
   const marks = new Set(data.events.map(row => row?.id));
   const cards = data.cards.map(row => {
     const clean = fields(row,row?.deck);
-    const key = JSON.stringify([clean.deck,clean.word.toLowerCase()]);
-    if (!validId(row.id) || latest.has(row.id) || words.has(key) || !timestamp(row.created)) {
+    const key = clean.word.toLowerCase();
+    let taken = words.get(clean.deck);
+    if (!taken) words.set(clean.deck,taken = new Set());
+    if (!validId(row.id) || latest.has(row.id) || taken.has(key) || !timestamp(row.created)) {
       throw new Error('备份中的词条编号、单词或创建日期无效。');
     }
-    words.add(key);
+    taken.add(key);
     latest.set(row.id,null);
     const card = withSchedule({...clean,id:row.id,created:row.created},checkSchedule(row.schedule));
     if (row.fromExample === true) card.fromExample=true;
@@ -375,11 +378,11 @@ function validateBackup(input) {
       marks.add(card.familiarMark);
     }
     if (row.priorityAt != null) {
-      if (card.familiar || card.graduatedAt != null) throw new Error('熟词或已掌握的词不能排入优先学习。');
+      if (card.familiar || card.graduatedAt != null) throw new Error('备份中的优先标记无效。');
       card.priorityAt = priorityTime(row.priorityAt);
     }
     if (row.familiarPriorityAt != null) {
-      if (!card.familiar) throw new Error('熟词的优先学习记录无效。');
+      if (!card.familiar) throw new Error('备份中的优先标记无效。');
       card.familiarPriorityAt = priorityTime(row.familiarPriorityAt);
     }
     if (row.familiarLearnedAt != null) {
@@ -425,7 +428,9 @@ function validateBackup(input) {
       throw new Error('“'+card.word+'”的练习进度和记录不一致。');
     }
   }
-  cards.sort((a,b) => a.created-b.created || a.id.localeCompare(b.id));
+  // The rows are nearly always in order already. Asking the system to compare
+  // the names of 25,000 of them takes longer than everything above.
+  if (cards.some((card,i) => i && !follows(cards[i-1],card))) cards.sort((a,b) => a.created-b.created || a.id.localeCompare(b.id));
   const homeDeck = typeof data.homeDeck === 'string' ? data.homeDeck : undefined;
   return backupOf({cards,events,settings,homeDeck});
 }
@@ -452,6 +457,35 @@ function importWords(state, action, now) {
   return {...state,cards:state.cards.concat(additions),homeDeck:deck};
 }
 
+// A list that comes with the app. Its rows keep their numbers, so the order of
+// study survives a backup, and choosing it twice adds nothing twice.
+function addDeck(state,action,now) {
+  const deck=action.deck?.trim();
+  if (!deck || !Array.isArray(action.cards) || !action.cards.length) throw new Error('这个词库暂时无法打开。');
+  const ids=new Set(),words=new Set();
+  for (const card of state.cards) {
+    ids.add(card.id);
+    if (card.deck===deck) words.add(card.word.toLowerCase());
+  }
+  const additions=[];
+  for (const row of action.cards) {
+    const key=row.word.toLowerCase();
+    if (!validId(row.id) || ids.has(row.id) || words.has(key)) continue;
+    ids.add(row.id);
+    words.add(key);
+    additions.push({...fields(row,deck),id:row.id,created:now,schedule:null});
+  }
+  if (!additions.length && !words.size) throw new Error('这个词库暂时无法打开。');
+  return {...state,cards:additions.length?state.cards.concat(additions):state.cards,homeDeck:deck};
+}
+function removeDeck(state,{deck}) {
+  const gone=new Set();
+  const cards=state.cards.filter(card=>card.deck!==deck||!gone.add(card.id));
+  if (!gone.size) throw new Error('词库已不存在。');
+  return {...state,cards,events:state.events.filter(event=>!gone.has(event.cardId)),
+    homeDeck:state.homeDeck===deck?cards[0]?.deck||'':state.homeDeck};
+}
+
 // Only a newly created, untouched card carries this mark. It is deliberately
 // non-enumerable: copying a card for an edit/grade, backing it up, or reading
 // SQLite cannot transfer the right to undo to another instance.
@@ -461,6 +495,25 @@ function canUndoSearchAdd(session,card,token) {
   return !!mark && mark.session===session && mark.token===normalize(token) &&
     card.inNotebook===true && status(card)==='new' && !card.familiarMark &&
     card.familiarLearnedAt==null;
+}
+
+// Where the word of the day stands: 'open' to be chosen, 'next' among the first
+// new words of the list being studied, or 'learned' before in whatever list.
+function standing({cards,homeDeck},word) {
+  const own=cardsOf(cards,word);
+  if (own.some(card=>status(card)!=='new')) return {kind:'learned'};
+  const mine=own.filter(({deck})=>!homeDeck||deck===homeDeck);
+  const card=mine.find(isNotebookWord)||mine[0];
+  return {kind:card&&(isNotebookWord(card)||card.priorityAt!=null)?'next':'open',card};
+}
+// One tap on the word of the day. If it waits somewhere in the list already, it
+// only comes to the front.
+function learnNext(state,action,now) {
+  const row=fields(action.card,action.deck);
+  const {kind,card}=standing(state,row.word);
+  if (kind!=='open') return state;
+  return card?updateCard(state,{...card,inNotebook:true}):
+    {...state,cards:state.cards.concat({...row,id:identifier(),created:now,schedule:null,inNotebook:true})};
 }
 
 function change(state, action, now) {
@@ -475,6 +528,7 @@ function change(state, action, now) {
     }
     return {...state,cards:state.cards.concat(card)};
   }
+  if (action.type==='learnNext') return learnNext(state,action,now);
   if (action.type==='undoSearchAdd') {
     const {card,session,token}=action;
     if (!canUndoSearchAdd(session,card,token) || !state.cards.includes(card) ||
@@ -493,6 +547,8 @@ function change(state, action, now) {
     return {...state,homeDeck:action.deck};
   }
   if (action.type === 'import') return importWords(state,action,now);
+  if (action.type === 'addDeck') return addDeck(state,action,now);
+  if (action.type === 'removeDeck') return removeDeck(state,action);
   if (action.type === 'restore') {
     const data = validateBackup(action.backup);
     return upgradeReading({cards:data.cards,events:data.events,settings:data.settings,homeDeck:data.homeDeck ?? state.homeDeck},[],now);
@@ -502,20 +558,13 @@ function change(state, action, now) {
   if (!card) throw new Error('该词条已被删除。');
   switch (action.type) {
     case 'priority': {
-      if (typeof action.value !== 'boolean') throw new Error('优先学习状态无效。');
-      if (action.value && (card.familiar || card.graduatedAt != null)) {
-        throw new Error('请先将这个词恢复学习。');
-      }
+      if (typeof action.value !== 'boolean') throw new Error('优先状态无效。');
+      if (action.value && !canPrioritize(card)) throw new Error('请先将这个词恢复学习。');
       if ((card.priorityAt != null) === action.value) return state;
-      const next = {...card};
-      if (action.value) {
-        // Keep the newest tap first even within one millisecond.
-        let time = Math.max(1,now);
-        for (const other of state.cards) {
-          if (other.priorityAt >= time) time = other.priorityAt+1;
-        }
-        next.priorityAt = priorityTime(time);
-      } else delete next.priorityAt;
+      const {priorityAt,...next} = card;
+      // The latest tap comes first, also of two within one millisecond.
+      if (action.value) next.priorityAt = state.cards.reduce((time,{priorityAt:other}) =>
+        other >= time ? other+1 : time,Math.max(1,now));
       return updateCard(state,next);
     }
     case 'rate': return rate(state,card,action.grade,now);
@@ -570,4 +619,4 @@ function reduce(state, action, now = Date.now()) {
   return {...next,homeDeck,revision:state.revision + 1};
 }
 
-module.exports = {initialState, reduce, queue, preview, daily, history, getLatest, status, readyForReview, validateBackup, backupOf, hydrate,canUndoSearchAdd};
+module.exports = {initialState, reduce, queue, preview, daily, history, getLatest, status, validateBackup, backupOf, hydrate,canUndoSearchAdd,standing,canPrioritize};

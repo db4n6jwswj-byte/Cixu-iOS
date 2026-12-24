@@ -39,19 +39,4 @@ function runningVersion(api, development, projectVersion) {
   return {installed,update:tail ? 'ID '+tail : '版本未知'};
 }
 
-// Manifest entries describe changes, not network traffic. An earlier
-// installation may already have cached a content-identical file.
-function resourceChanges(current,next) {
-  const keys=m=>Array.isArray(m?.assets)?m.assets.map(a=>a?.hash||a?.key):null;
-  const before=keys(current),after=keys(next);
-  if(!before||!after||[...before,...after].some(k=>typeof k!=='string'||!k))return null;
-  const present=new Set(before),unique=new Set(after);
-  const changed=[...unique].filter(key=>!present.has(key)).length;
-  return {changed,unchanged:unique.size-changed};
-}
-function appliedDiff(logs,id){
-  if(!id||!Array.isArray(logs))return false;
-  return logs.some(e=>typeof e?.updateId==='string'&&e.updateId.toLowerCase()===id.toLowerCase()
-    &&/^(?:Applied diff for asset\b|patch successfully applied\b)/i.test(e.message||''));
-}
-module.exports = {checkManually, updateStatus, runningVersion, resourceChanges, appliedDiff};
+module.exports = {checkManually, updateStatus, runningVersion};

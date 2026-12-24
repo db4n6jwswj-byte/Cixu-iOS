@@ -34,10 +34,12 @@ iPhone-QR.png
 Thumbs.db
 coverage/
 /build/
+/modules/*/android/build/
+__pycache__/
 /ios/
 /android/
 /web-build/
 .expo-shared/
 .vscode/
 .idea/
-/generated/lexical/
+/generated_images/

@@ -1,7 +1,7 @@
 'use strict';
 
 const {sceneFrame}=require('./festivalFrame');
-const {foregroundFor}=require('./festivalActors');
+const {foregroundFor,textRow}=require('./festivalActors');
 
 // Pixel sprites share the 200 x 424 grid of the painted scene. Samples are
 // evaluated once per layout, never on the JS thread during an animation.
@@ -170,7 +170,8 @@ function particlesFor(id,window,top=0) {
       emit('frost',3,3,x,y,phase,69,1,.84,t=>[4*wave(t)+3*t,52*t],true);
     }
   }
-  return {ms:periods[id],tracks,near,inputRange,actors:foregroundFor(id,frame,inputRange)};
+  return {ms:periods[id],tracks,near,inputRange,actors:foregroundFor(id,frame,inputRange),
+    text:frame.y+textRow*unitY,highest:-50*unitY};
 }
 
 // RN Animated interpolates linearly. Keep the old integral position until

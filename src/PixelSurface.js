@@ -1,10 +1,10 @@
 import React,{memo} from 'react';
 import {StyleSheet,View} from 'react-native';
-import {pixelColors} from './glassPalette';
+import {pixelColors} from './pixelColors';
 
 // Five bands give a fixed step size regardless of label length, Dynamic Type
 // or split layout. No canvas measurement, offscreen mask or touch responder.
-/** @param {{t:any,tone?:'action'|'control'|'selection',tint?:string,compact?:boolean,flat?:boolean,depth?:number,base?:boolean}} props */
+
 function Surface({t,tone='control',tint=undefined,compact=false,flat=false,depth=0,base=false}){
   const {face:color,edge}=pixelColors(t,tone,tint);
   const face=base?edge:color;

@@ -99,9 +99,9 @@ function protectLettering(pixels,dark){
 }
 function render(id,dark,scale=6,live=false){
   const p=paint();
-  const world=require('../src/festivals/worldPrints');
+  const world=require('./festivals/worldPrints');
   if(Object.hasOwn(world,id))world[id](p,dark);
-  else require('../src/festivals/'+id)(p,dark,live);
+  else require('./festivals/'+id)(p,dark,live);
   if((dark?highlights:shadows).has(id))protectLettering(p.pixels,dark);
   const png=new PNG({width:W*scale,height:H*scale});
   for(let y=0;y<H;y++)for(let x=0;x<W;x++){

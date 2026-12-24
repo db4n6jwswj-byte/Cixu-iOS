@@ -1,233 +1,116 @@
 'use strict';
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {lookupContact,lookupDrag,moveLookup,releaseLookup}=require('../src/lookupGesture');
+const {takeLookup,placeLookup,moveLookup,releaseLookup,arrival}=require('../src/lookupGesture');
 
-function touch(closing=false,start=closing?1:0) {
-  return {...lookupDrag(closing,120),start};
+const travel=134;
+const closed={travel,target:0},open={travel,target:1};
+// Moves a finger by `dy` in even steps, `speed` in points per millisecond.
+function pull(drag,to,speed=.1) {
+  const from=drag.dy,start=drag.path[drag.path.length-1].time,cues=[];
+  const steps=Math.max(1,Math.round(Math.abs(to-from)/speed/16));
+  let time=start;
+  for (let i=1;i<=steps;i++) {
+    time=start+i*Math.abs(to-from)/speed/steps;
+    const cue=moveLookup(drag,from+(to-from)*i/steps,time);
+    if (cue) cues.push(cue);
+  }
+  return {time,cues};
 }
 
-test('opening and dismissing each give one threshold cue despite tremor or re-crossing',()=>{
-  for (const closing of [false,true]) {
-    const drag=touch(closing);
-    const cross=closing?-46:62, sign=closing?-1:1;
-    const cues=[-10,0,3,-2,2,-6,-23,0,5].map(delta=>{
-      const cue=moveLookup(drag,cross+delta*sign);
-      assert.equal(drag.armed,delta>-10);
-      return cue;
-    });
-    assert.deepEqual(cues.filter(Boolean),['detent']);
-    assert.deepEqual(releaseLookup(drag,cross,0),{commit:true,cue:null});
-  }
-});
-
-test('a finger can reverse after either detent and short accidental pulls stay silent',()=>{
-  for (const closing of [false,true]) {
-    const sign=closing?-1:1;
-    const drag=touch(closing);
-    assert.equal(moveLookup(drag,84*sign),'detent');
-    assert.equal(releaseLookup(drag,70*sign,-.55*sign).commit,false);
-    const slow=touch(closing);
-    assert.equal(moveLookup(slow,84*sign),'detent');
-    assert.deepEqual(releaseLookup(slow,21*sign,0),{commit:false,cue:null});
-    assert.deepEqual(releaseLookup(touch(closing),13*sign,1.9*sign),{commit:false,cue:null});
-    assert.deepEqual(releaseLookup(touch(closing),24*sign,.17*sign),{commit:false,cue:null});
-  }
-});
-
-test('fast flick supplies a selection only when no detent was felt, including a late native position',()=>{
-  for (const closing of [false,true]) {
-    const sign=closing?-1:1;
-    const drag=lookupDrag(closing,120);
-    assert.equal(moveLookup(drag,23*sign),undefined);
-    assert.deepEqual(releaseLookup(drag,23*sign,.75*sign),{commit:true,cue:'select'});
-    assert.deepEqual(releaseLookup(lookupDrag(closing,120),80*sign,.75*sign),{commit:true,cue:'detent'});
-    const pulled=touch(closing);
-    assert.equal(moveLookup(pulled,77*sign),'detent');
-    assert.deepEqual(releaseLookup(pulled,80*sign,1.24*sign),{commit:true,cue:null});
-  }
-});
-
-test('interrupted spring continues at its actual position and an outward pull has bounded elastic travel',()=>{
-  const opening=touch(false,.25),closing=touch(true,.75);
-  assert.equal(moveLookup(opening,0),undefined);
-  assert.equal(moveLookup(closing,0),undefined);
-  assert.equal(opening.value,.25);
-  assert.equal(closing.value,.75);
-  assert.equal(moveLookup(opening,32),'detent');
-  assert.equal(moveLookup(closing,-16),'detent');
-  for (const travel of [90,120,153,210]) {
-    const drag=lookupDrag(false,travel);
-    drag.start=0;
-    let last=0;
-    for (let dy=7;dy<680;dy+=3) {
-      moveLookup(drag,dy);
-      assert.ok(drag.value>last || !last);
-      assert.ok((drag.value-1)*travel<10);
-      last=drag.value;
-    }
-    assert.ok(drag.value>1);
-    assert.equal(releaseLookup(drag,0,0).commit,false);
-    assert.equal(drag.value,0);
-  }
-});
-
-test('a tap beside a panel that is leaving lets it go; a tap or a pull on any other panel keeps it',()=>{
-  const release=(leaving,start,dy)=>releaseLookup({...touch(true,start),leaving},dy,0).commit;
-  assert.equal(release(true,.6,0),true);     // Tapped on its way out.
-  assert.equal(release(false,.6,0),false);   // Tapped on its way in.
-  assert.equal(release(true,.6,20),false);   // Caught and pulled down again.
-  assert.equal(release(true,.6,-30),true);   // Caught and pushed up.
-});
-
-test('the entire unresisted pull follows the finger point for point, including reversals',()=>{
-  for(const travel of [72,96,120,145,210]){
-    const opening={...lookupDrag(false,travel),start:0};
-    const closing={...lookupDrag(true,travel),start:1};
-    for(const points of [6,9,17,49,64,21,13,50,travel,travel-5]){
-      moveLookup(opening,points);
-      moveLookup(closing,-points);
-      assert.ok(Math.abs(opening.value*travel-points)<1e-6);
-      assert.ok(Math.abs((1-closing.value)*travel-points)<1e-6);
-    }
-    assert.equal(releaseLookup({...lookupDrag(false,travel),start:0},61,0).commit,false);
-    assert.equal(releaseLookup({...lookupDrag(false,travel),start:0},62,0).commit,true);
-  }
-});
-
-test('a spring caught halfway can be dragged immediately without a second inset',()=>{
-  const drag=touch(false,.5);
-  moveLookup(drag,0);
-  assert.equal(drag.value,.5);
-  moveLookup(drag,12);
-  assert.equal(drag.value,.6);
-  moveLookup(drag,-12);
-  assert.equal(drag.value,.4);
-});
-
-test('re-grabbing elastic travel is continuous and the spring inherits the resisted velocity',()=>{
-  const long=touch(false);
-  moveLookup(long,150,1);
-  const displayed=long.value;
-  assert.ok(Math.abs(displayed*120-127.5)<.001);
-  for(const closing of [true,false]){
-    const resumed=touch(closing,displayed);
-    moveLookup(resumed,0,1);
-    assert.ok(Math.abs(resumed.value-displayed)<1e-6);
-    moveLookup(resumed,-36,5);
-    assert.ok(Math.abs(resumed.value*120-91.5)<1e-6);
-    moveLookup(resumed,460,8);
-    assert.ok(resumed.value>displayed&&resumed.value*120<130);
-    const caught=touch(closing,resumed.value);
-    moveLookup(caught,-14,10);
-    assert.ok(Math.abs((resumed.value-caught.value)*120-14)<1e-6);
-  }
-  releaseLookup(long,150,-.8,3);
-  assert.ok(Math.abs(long.velocity+.05)<1e-6);
-  const pastEnd=touch(true);
-  releaseLookup(pastEnd,-180,-1.2,6);
-  assert.equal(pastEnd.velocity,0);
-});
-
-test('a pause or invalid velocity cannot turn a partial lookup into a flick on lift',()=>{
-  for(const closing of [true,false]){
-    const sign=closing?-1:1;
-    for(const [timing,speed,commit] of [[108,.9,false],[24,NaN,false],[24,.9,true]]){
-      const drag=touch(closing);
-      moveLookup(drag,sign*23,10);
-      assert.equal(releaseLookup(drag,sign*23,sign*speed,timing).commit,commit);
-      assert.equal(drag.velocity,commit?sign*speed:0);
+test('the lookup starts without a jump and moves exactly as far as the finger',()=>{
+  for (const [at,from,sign] of [[closed,0,1],[open,travel,-1]]) for (const slop of [0,8*sign,30*sign]) {
+    const drag=takeLookup({...at,slop});
+    assert.equal(drag.y,from);
+    for (let dy=0;dy<=travel;dy+=1.5) {
+      moveLookup(drag,dy*sign,dy);
+      assert.ok(Math.abs(drag.y-(from+dy*sign))<1e-9);
     }
   }
 });
 
-test('lookup travel uses the finger on grant, through lift and after PanResponder drops a move',()=>{
-  for(const sign of [1,-1]){
-    const point=(distance,time)=>({pageX:140,pageY:400+distance*sign,timestamp:time,identifier:4});
-    const touch=lookupContact({touches:[point(0,1000)]});
-    const fallback={dx:0,dy:0,vy:0,numberActiveTouches:1};
-    const a=touch({touches:[point(12,1016)]},fallback);
-    const b=touch({touches:[point(37,1032)]},{...fallback,dy:sign*3});
-    const end=touch({touches:[],changedTouches:[point(71,1048)]},fallback,true);
-    assert.deepEqual([a.dy,b.dy,end.dy],[12*sign,37*sign,71*sign]);
-    assert.ok(end.vy*sign>0);
-    const drag=touching(sign);
-    moveLookup(drag,a.dy);moveLookup(drag,b.dy);
-    assert.equal(releaseLookup(drag,end.dy,end.vy).commit,true);
-    function touching(s){return {...lookupDrag(s<0,120),start:s<0?1:0};}
+test('a long pull never stops moving, and there is nothing beyond out of sight',()=>{
+  const drag=takeLookup(closed);
+  let last=0,step=Infinity;
+  for (let dy=1;dy<900;dy++) {
+    moveLookup(drag,dy,dy);
+    assert.ok(drag.y>last);
+    assert.ok(drag.y-last<=step+1e-9);
+    step=drag.y-last;last=drag.y;
+  }
+  assert.ok(last>travel+80&&last<travel+180);
+  moveLookup(drag,-60,1000);
+  assert.equal(drag.y,0);
+});
+
+test('caught anywhere, it goes on from the very place where it was',()=>{
+  for (const target of [0,1]) for (const at of [0,12,67,134,170,230]) {
+    const drag=takeLookup({travel,target,moving:true});
+    assert.equal(moveLookup(drag,9,16),undefined);
+    assert.equal(drag.from,null);
+    drag.dy=0;
+    placeLookup(drag,at);
+    assert.ok(Math.abs(drag.y-at)<1e-6,at+' '+drag.y);
+    // What the finger did before the place was known is not lost.
+    const late=takeLookup({travel,target,moving:true});
+    moveLookup(late,20,16);
+    placeLookup(late,30);
+    assert.ok(Math.abs(late.y-50)<1e-9);
   }
 });
 
-test('lifting with an empty sample or after a pause cannot launch another fling',()=>{
-  const point=(y,ts)=>({pageX:130,pageY:y,timestamp:ts});
-  const from=lookupContact(point(300,1000));
-  const g={dx:0,dy:17,vy:.9,numberActiveTouches:1};
-  assert.equal(from(point(327,1016),g).dy,27);
-  const up=from({touches:[],changedTouches:[{pageX:0,pageY:0,timestamp:1220}]},g,true);
-  assert.equal(up.dy,27);
-  assert.equal(up.vy,0);
-  assert.equal(releaseLookup(touch(),up.dy,up.vy).commit,false);
-  const raw=lookupContact(point(300,1000));
-  raw(point(395,1055),g);
-  const retreat=raw({touches:[],changedTouches:[point(330,1075)]},g,true);
-  assert.ok(retreat.vy<0);
-  assert.equal(releaseLookup(touch(),retreat.dy,retreat.vy).commit,false);
-});
-
-test('the first inward point after a long pull moves the field immediately at both ends',()=>{
-  for(const length of [83,120,156]){
-    const drag={...lookupDrag(false,length),start:0};
-    moveLookup(drag,350);
-    const atLimit=drag.value*length;
-    for(const step of [1,2,4,7,14,60]){
-      moveLookup(drag,350-step);
-      assert.ok(Math.abs(drag.value*length-atLimit+step)<1e-6);
-    }
-    const closing={...lookupDrag(true,length),start:1};
-    moveLookup(closing,-350);
-    assert.equal(closing.value,0);
-    moveLookup(closing,-347);
-    assert.ok(Math.abs(closing.value*length-3)<1e-6);
+test('a touch that does not move lets it go on to where it was going',()=>{
+  for (const target of [0,1]) for (const at of [5,60,110]) {
+    const drag=takeLookup({travel,target,moving:true});
+    assert.equal(releaseLookup(drag,10).target,target);
+    placeLookup(drag,at);
+    moveLookup(drag,3,20);
+    assert.deepEqual(releaseLookup(drag,400),{target,velocity:0,cue:null});
   }
 });
 
-test('lookup controls stay outside the iPhone scroll edge, with a compact keyboard fallback',()=>{
-  const React=require('react'),fs=require('node:fs'),ts=require('typescript');
-  const {renderToStaticMarkup}=require('react-dom/server');
-  const code=ts.transpileModule(fs.readFileSync(require.resolve('../src/SearchSheet'),'utf8'),{
-    fileName:'SearchSheet.jsx',compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,
-      target:ts.ScriptTarget.ES2022,esModuleInterop:true},
-  }).outputText;
-  const pass=({children})=>children,empty=()=>null;
-  const window={width:440,height:956,fontScale:1};
-  const version={OS:'ios',Version:'26.1'};
-  const history={items:Array.from({length:12},(_,i)=>({word:'row'+i})),order:'recent'};
-  let reserve;
-  function FlatList({style,contentContainerStyle,ListHeaderComponent}){
-    reserve=contentContainerStyle.paddingTop;
-    assert.equal(Math.abs(style.marginTop+reserve),0);
-    return React.createElement('article',null,ListHeaderComponent);
+test('one tick at the threshold that counts, however much the hand trembles',()=>{
+  for (const [at,sign,line] of [[closed,1,55],[open,-1,51]]) {
+    const drag=takeLookup(at);
+    assert.deepEqual(pull(drag,(line-2)*sign).cues,[]);
+    assert.deepEqual(pull(drag,(line+2)*sign).cues,['detent']);
+    for (const dy of [line-6,line+4,line-9,line+1]) assert.deepEqual(pull(drag,dy*sign).cues,[]);
+    const {time}=pull(drag,(line-3)*sign);
+    assert.equal(releaseLookup(drag,time+200).target,1-at.target);
+    pull(drag,(line-20)*sign);
+    assert.equal(releaseLookup(drag,1e6).target,at.target);
   }
-  const imports={
-    'react-native':{View:pass,Pressable:pass,FlatList,Platform:version,StyleSheet:{create:o=>o},
-      PanResponder:{create:()=>({panHandlers:{}})},useWindowDimensions:()=>window,
-      Animated:{View:pass,Value:class{interpolate(){return 1;}}}},
-    './ui':{Label:pass,Glyph:empty,Scene:empty,useTheme:()=>({top:59,bottom:34})},
-    './SearchField':{SearchField:empty},'./dictionary':{normalize:s=>s,searchTerm:s=>s},
-    './gestureAxis':require('../src/gestureAxis'),
-    './searchHistory':{searchHistory:{subscribe:empty,getSnapshot:()=>history},orderedHistory:items=>items},
-  };
-  function render(){
-    const out={};
-    new Function('require','exports',code)(name=>imports[name]||(name.startsWith('react/')||name==='react'?require(name):{}),out);
-    return renderToStaticMarkup(React.createElement(out.SearchSheet,{state:{cards:[]}}));
+});
+
+test('a flick decides by its direction, a finger that rested has no speed',()=>{
+  for (const [at,sign] of [[closed,1],[open,-1]]) {
+    const flick=takeLookup(at),{time}=pull(flick,40*sign,1);
+    const {target,velocity,cue}=releaseLookup(flick,time);
+    assert.equal(target,1-at.target);
+    assert.ok(Math.abs(velocity-1000*sign)<1);
+    assert.equal(cue,'select');
+    assert.equal(releaseLookup(flick,time+150).target,at.target);
+    assert.equal(releaseLookup(flick,time+150).velocity,0);
+    // Far enough, but on the way back.
+    const back=takeLookup(at);
+    pull(back,120*sign,.5);
+    assert.equal(releaseLookup(back,pull(back,80*sign,.6).time).target,at.target);
+    // Too short to mean anything.
+    const nudge=takeLookup(at);
+    assert.equal(releaseLookup(nudge,pull(nudge,12*sign,2).time).target,at.target);
   }
-  const normal=render();
-  assert.match(normal,/最近查词常查优先全部 12清空<article>/);
-  assert.ok(reserve>=44);
-  window.height=245;
-  assert.match(render(),/<article>最近查词常查优先全部 12清空/);
-  version.Version='18.4';
-  render();
-  assert.equal(reserve,0);
+});
+
+test('past its place it leaves the finger with the speed that can be seen',()=>{
+  const drag=takeLookup(closed),{time}=pull(drag,360,1);
+  const {target,velocity}=releaseLookup(drag,time);
+  assert.equal(target,1);
+  assert.ok(velocity>50&&velocity<550);
+});
+
+test('the keyboard waits for the panel, but not for the end of its spring',()=>{
+  const still=arrival(140,0),flicked=arrival(60,2200);
+  assert.ok(still>250&&still<400,String(still));
+  assert.ok(flicked>60&&flicked<still,String(flicked));
+  assert.equal(arrival(0,0),0);
 });

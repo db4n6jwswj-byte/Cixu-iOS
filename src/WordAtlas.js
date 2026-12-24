@@ -1,12 +1,12 @@
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
-import {ActivityIndicator,Animated,Easing,Platform,Pressable,StyleSheet,useWindowDimensions,View} from 'react-native';
-import {PanelScroll} from './PanelScroll';
+import {ActivityIndicator,Animated,Easing,Platform,Pressable,ScrollView,StyleSheet,useWindowDimensions,View} from 'react-native';
 import Svg,{Circle,ClipPath,Defs,Ellipse,G,Path,RadialGradient,Rect,Stop} from 'react-native-svg';
 import {Label,Glyph,IconButton,pressedText,useTheme} from './ui';
 import {feedback} from './feedback';
-import {commonMeaning} from './meaningGuide';
+import {previewMeaning} from './libraryData';
 import {SearchField} from './SearchField';
-import {normalize,lookup,search,referenceEntry} from './dictionary';
+import {normalize,lookup,search} from './dictionary';
+import {referenceEntry} from './reference';
 import {atlasIndex,wordRelations,selectNodes,sameEvidence,starLayout,kinds,pageSize,paperLimit,visitWord,restoreTrail} from './wordRelations';
 
 const labels={all:'全部',sense:'近义',phrase:'搭配',form:'词形',paper:'同卷'};
@@ -147,7 +147,7 @@ function StarMap({word,nodes,current,choose,open,colors}) {
       })}
     </Animated.View>
     <Label style={[s.caption,{color:t.muted}]}>
-      {bridge?'虚线连接与所选词共享同一条依据的词':'实线连接中心词与关联词，加粗表示选中'}
+      {bridge?'虚线连着依据相同的词':'点一个词，看它和中心词的关系'}
     </Label>
   </>;
 }
@@ -180,9 +180,9 @@ function FindWord({cards,visit}) {
   return <View style={s.find}>
     <SearchField ref={input} value={text} onChangeText={value=>{ticket.current++;setText(value);}}
       placeholder="英文单词或中文释义" onSubmit={submit}/>
-    <PanelScroll keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" automaticallyAdjustKeyboardInsets>
+    <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" automaticallyAdjustKeyboardInsets>
       {!!term&&found?.term===term&&!results?.length&&<Label style={[s.tip,{color:t.muted}]}>
-        {found.error?'离线词典暂时不可用':'没有找到这个词'}
+        {found.error?'词典暂时打不开':'没有找到这个词'}
       </Label>}
       {(results||(term?[]:cards.slice(0,10))).map((item,i)=><Pressable
         key={item.word+i} accessibilityRole="button" onPress={()=>visit(item)}
@@ -191,9 +191,9 @@ function FindWord({cards,visit}) {
           <Label style={s.hitWord}>{item.word}</Label>
           {!!item.id&&<Label numberOfLines={1} style={[s.deck,{color:t.muted}]}>{item.deck}</Label>}
         </View>
-        <Label numberOfLines={1} style={{color:t.muted,fontSize:14}}>{commonMeaning(item).meaning}</Label>
+        <Label numberOfLines={1} style={{color:t.muted,fontSize:14}}>{previewMeaning(item.meaning)}</Label>
       </Pressable>)}
-    </PanelScroll>
+    </ScrollView>
   </View>;
 }
 
@@ -221,12 +221,12 @@ function Details({node,colors,cards,deck,visit,onDetail,onSpeak}) {
         <Label style={{color:t.accent}}>词条</Label><Glyph name="chevron.right" size={14} color={t.accent}/>
       </Pressable>}
     </View>
-    {!!active?.meaning&&<Label numberOfLines={3} style={[s.meaning,{color:t.muted}]}>{commonMeaning(active).meaning}</Label>}
-    {!!resolved&&!active&&<Label style={[s.meaning,{color:t.muted}]}>离线词典暂无独立词条</Label>}
+    {!!active?.meaning&&<Label numberOfLines={3} style={[s.meaning,{color:t.muted}]}>{previewMeaning(active.meaning)}</Label>}
+    {!!resolved&&!active&&<Label style={[s.meaning,{color:t.muted}]}>词典里没有单独收录这个词</Label>}
     <Pressable accessibilityRole="button" accessibilityLabel={'以 '+node.word+' 为中心继续探索'} disabled={!resolved}
       style={({pressed})=>[s.explore,pressed&&pressedText]}
       onPress={()=>visit(active||{word:node.word,dictionary:true})}>
-      <Glyph name="scope" color={t.accent} size={19}/><Label style={{color:t.accent,fontWeight:'600'}}>以此词为中心</Label>
+      <Glyph name="scope" color={t.accent} size={19}/><Label style={{color:t.accent,fontWeight:'600'}}>以这个词为中心</Label>
     </Pressable>
     {links.slice(0,expanded?undefined:1).map(link=><View key={link.kind} style={s.fact}>
       <View style={s.link}>
@@ -237,7 +237,7 @@ function Details({node,colors,cards,deck,visit,onDetail,onSpeak}) {
     </View>)}
     {links.length>1&&<Pressable accessibilityRole="button" accessibilityState={{expanded}}
       style={({pressed})=>[s.inline,pressed&&pressedText]} onPress={()=>{feedback('select');setExpanded(!expanded);}}>
-      <Label style={{fontSize:15,color:t.accent}}>{expanded?'收起':'另有 '+(links.length-1)+' 条关联依据'}</Label>
+      <Label style={{fontSize:15,color:t.accent}}>{expanded?'收起':'还有 '+(links.length-1)+' 处关联'}</Label>
     </Pressable>}
   </View>;
 }
@@ -246,7 +246,7 @@ export function WordAtlas({state,card,onDetail,onSpeak,onClose,memo}) {
   const t=useTheme();
   const colors=t.dark?night:day;
   const scroll=useRef(null);
-  const [trail,setTrail]=useState(()=>restoreTrail(memo?.trail,state.cards,card));
+  const [trail,setTrail]=useState(()=>restoreTrail(memo.trail,state.cards,card));
   const [find,setFind]=useState(false);
   const [result,setResult]=useState(null);
   const [retry,setRetry]=useState(0);
@@ -256,7 +256,7 @@ export function WordAtlas({state,card,onDetail,onSpeak,onClose,memo}) {
   const {filter,picked}=current;
   const ready=result?.key===key;
   const rows=ready?result.rows:null;
-  useLayoutEffect(()=>{if (memo) memo.trail=trail;},[trail,memo]);
+  useLayoutEffect(()=>{memo.trail=trail;},[trail,memo]);
   useEffect(()=>{
     let live=true;
     Promise.all([atlasIndex(),referenceEntry(current.card)]).then(([index,info])=>{
@@ -286,18 +286,18 @@ export function WordAtlas({state,card,onDetail,onSpeak,onClose,memo}) {
     if (find) {feedback('select');setFind(false);}
     else onClose();
   }
-  return <View style={[s.root,{backgroundColor:t.reduceGlass?t.panel:t.panel+'42'}]} onAccessibilityEscape={close}>
+  return <View style={s.root} onAccessibilityEscape={close}>
     <View style={s.header}>
-      <IconButton glass name="chevron.left" size={19} label={find?'取消选词':'返回'} onPress={close}/>
+      <IconButton name="chevron.left" size={19} label={find?'取消选词':'返回'} onPress={close}/>
       <View style={s.identity}>
         <Dipper color={colors.paper}/>
         <Label accessibilityRole="header" style={s.title}>{find?'选择中心词':'词汇星图'}</Label>
       </View>
-      <IconButton glass name={find?'xmark':'magnifyingglass'} size={20} label={find?'收起搜索':'搜索中心词'}
+      <IconButton name={find?'xmark':'magnifyingglass'} size={20} label={find?'收起搜索':'搜索中心词'}
         onPress={()=>{feedback('select');setFind(!find);}}/>
     </View>
     {find?<FindWord cards={state.cards} visit={visit}/>:
-      <PanelScroll ref={scroll} contentInsetAdjustmentBehavior="never"
+      <ScrollView ref={scroll} contentInsetAdjustmentBehavior="never"
         contentContainerStyle={[s.content,{paddingBottom:Math.max(t.bottom,18)+24}]}>
         {trail.length>1&&<View style={s.trail}>
           <Pressable accessibilityRole="button" accessibilityLabel={'回到起始词 '+trail[0].card.word}
@@ -319,7 +319,7 @@ export function WordAtlas({state,card,onDetail,onSpeak,onClose,memo}) {
             <View style={s.browse}>
               <IconButton name="speaker.wave.2" label={'朗读中心词 '+word} color={t.accent} size={19}
                 onPress={()=>{feedback('listen');onSpeak(word);}}/>
-              <Label style={[s.help,{color:t.muted}]}>{pages>1?'点词看关联':'点词看关联，点中心查看词条'}</Label>
+              <Label style={[s.help,{color:t.muted}]}>{pages>1?'换一组看看':'点中间的词看词条'}</Label>
               {pages>1&&<>
                 <IconButton name="chevron.left" size={15} label="上一组关联词" disabled={!page}
                   onPress={()=>change({page:page-1,picked:''})}/>
@@ -332,18 +332,18 @@ export function WordAtlas({state,card,onDetail,onSpeak,onClose,memo}) {
               deck={current.card.id?current.card.deck:state.homeDeck}
               {...{visit,onDetail,onSpeak}}/>
             {rows.some(r=>r.links.some(l=>l.kind==='paper'))&&<Label style={[s.tip,{color:t.muted}]}>
-              {'同卷只看正文，优先展示北京真题和模拟卷，最多列出 '+paperLimit+' 个词。'}
+              {'同卷只看阅读正文，北京卷排在前面，最多 '+paperLimit+' 个词。'}
             </Label>}
           </View>:<View style={s.empty}>
             <Dipper color={colors.paper}/>
             <Label style={s.selected}>{word}</Label>
-            <Label style={{color:t.muted}}>{result.error?'词汇关系暂时无法读取':'还没有找到可靠的关联词'}</Label>
+            <Label style={{color:t.muted}}>{result.error?'暂时打不开':'没有找到相关的词'}</Label>
             <Pressable accessibilityRole="button" style={({pressed})=>[s.inline,pressed&&pressedText]}
               onPress={()=>{if (result.error) {setResult(null);setRetry(retry+1);} else setFind(true);}}>
-              <Label style={{color:t.accent}}>{result.error?'再试一次':'换个词探索'}</Label>
+              <Label style={{color:t.accent}}>{result.error?'再试一次':'换个词'}</Label>
             </Pressable>
           </View>}
-      </PanelScroll>}
+      </ScrollView>}
   </View>;
 }
 

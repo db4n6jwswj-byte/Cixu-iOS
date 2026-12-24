@@ -1,5 +1,5 @@
 'use strict';
-const {commonMeaning}=require('./meaningGuide');
+const {previewMeaning}=require('./libraryData');
 
 // Each tile has its own index, including duplicate letters. A long imported
 // expression is cut into small sorts; punctuation stays fixed on the proof.
@@ -27,7 +27,7 @@ function proof(card,random=Math.random){
   }
   // A shuffled arrangement can coincidentally be the solution.
   if(tray.every((v,i)=>v===letters[i]))tray.push(tray.shift());
-  const meaning=commonMeaning(card).meaning;
+  const meaning=previewMeaning(String(card.meaning||'').trim());
   const clue=meaning.toLowerCase().includes(word.toLowerCase())?
     meaning.replace(new RegExp(word.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'giu'),'____'):meaning;
   return {word,letters,tray,layout,clue:clue||'听读音，排出这个词'};
@@ -41,57 +41,10 @@ function tip(page,order){
   const tile=page.tray.findIndex((v,i)=>v===page.letters[good.length]&&!good.includes(i));
   return tile<0?good:[...good,tile];
 }
-// Prefer a direct transposition, otherwise repair the first bad position
-// using a misplaced duplicate. A correct tile must never move.
-function correction(page,order){
-  if(order.length!==page.letters.length)return null;
-  const i=prefix(page,order);
-  if(i===order.length)return null;
-  let target=-1;
-  for(let j=i+1;j<order.length;j++){
-    const tile=page.tray[order[j]];
-    if(tile!==page.letters[i]||tile===page.letters[j])continue;
-    if(page.letters[j]===page.tray[order[i]])return [i,j];
-    if(target===-1)target=j;
-  }
-  return target<0?null:[i,target];
+// All the tiles in their places.
+function solved(page){
+  let order=[];
+  while(order.length<page.letters.length)order=tip(page,order);
+  return order;
 }
-function round(cards,ids=cards.map((_,i)=>i)){
-  const pages=ids.flatMap(id=>{
-    const page=proof(cards[id]);
-    return page?[{...page,id}]:[];
-  });
-  return {pages,index:0,order:[],missed:[],state:'set',skipped:ids.length-pages.length};
-}
-function act(book,action){
-  const {pages,index,order,missed,state}=book;
-  const page=pages[index];
-  if(!page)return book;
-  if(state==='printed'){
-    if(action!=='next')return book;
-    return {...book,index:index+1,order:[],state:'set'};
-  }
-  if(Number.isInteger(action)){
-    if(!page.tray[action]||order.includes(action))return book;
-    return {...book,order:[...order,action],state:'set'};
-  }
-  if(action==='reset'||action==='undo'){
-    return {...book,order:action==='reset'?[]:order.slice(0,-1),state:'set'};
-  }
-  const mark=missed.includes(page.id)?missed:[...missed,page.id];
-  if(action==='swap'&&state==='wrong'){
-    const pair=correction(page,order);
-    if(!pair)return book;
-    const [i,j]=pair,sorted=order.slice();
-    [sorted[i],sorted[j]]=[sorted[j],sorted[i]];
-    return {...book,order:sorted,state:prefix(page,sorted)===sorted.length?'corrected':'wrong',missed:mark};
-  }
-  if(action==='hint')return {...book,order:tip(page,order),missed:mark,state:'hint'};
-  if(action==='reveal')return {...book,state:'printed',missed:mark};
-  if(action==='check'&&order.length===page.letters.length){
-    if(prefix(page,order)===order.length)return {...book,state:'printed'};
-    return {...book,state:'wrong',missed:mark};
-  }
-  return book;
-}
-module.exports={proof,prefix,tip,round,act,correction};
+module.exports={proof,prefix,tip,solved};

@@ -1,23 +1,21 @@
 'use strict';
 
-const { openDictionary, openReference } = require('./dictionaryDb');
-const {commonMeaning,editorial,translatedWords}=require('./meaningGuide');
+const { openDictionary } = require('./dictionaryDb');
+const { nearest } = require('./meaning');
+const { translations, expandGloss } = require('./commonExpressions');
 const { normalize, inflection, notebookFields, spellingKey } = require('./exampleWords');
-const {guideFor,topicFor,matches,relatedTerms,studyRecord,englishFor,formGroups}=require('./readingGuide');
-const {phraseExact,phraseMatches,spokenSense}=require('./phraseGuide');
-const {spellingCost,allowed,alike}=require('./fuzzy');
-const {tokens,phraseSpellings}=require('./phrases');
+const { alike, alikeEnough, allowed, chinese, core, fold, likely, looseScore, pairsOf, patterns, sensesOf, slips, sure, together } = require('./fuzzy');
+const { ipa, cardPhonetic } = require('./ipa');
+const { phraseKeys, phraseSpellings, tokens } = require('./phrases');
+const { read, shown } = require('./transcription');
+const { builtIn, isExamDeck } = require('./decks');
 const book = require('../assets/book.json');
 const edition = require('../assets/reading-edition.json');
 const dictionaryName = '离线英汉词典';
 const cachedPages = new Map();
+const readings = new Map();
+let otherReadings;
 let opening;
-let supplement;
-const referencePages = new Map();
-function reference() {
-  if (!openReference) return Promise.resolve(null);
-  return supplement ||= openReference().catch(()=>{supplement=undefined;return null;});
-}
 let originalExamples;
 let stockMeanings;
 let indexedCards;
@@ -39,21 +37,21 @@ async function warmup() {
   catch { return false; }
 }
 
-function page(db, kind, number, cache=cachedPages) {
-  const name = kind + String(number).padStart(kind === 'e'||kind==='r' ? 4 : 3, '0');
-  let task = cache.get(name);
-  if (task) cache.delete(name);
+function page(db, kind, number) {
+  const name = kind + String(number).padStart(kind === 'e' ? 4 : 3, '0');
+  let task = cachedPages.get(name);
+  if (task) cachedPages.delete(name);
   else {
     task = db.read(name).then(rows => {
       if (kind === 'c') for (const row of rows) row.push(normalize(row[0]));
       return rows;
     }).catch(error => {
-      if (cache.get(name) === task) cache.delete(name);
+      if (cachedPages.get(name) === task) cachedPages.delete(name);
       throw error;
     });
   }
-  cache.set(name, task);
-  if (cache.size > 12) cache.delete(cache.keys().next().value);
+  cachedPages.set(name, task);
+  if (cachedPages.size > 12) cachedPages.delete(cachedPages.keys().next().value);
   return task;
 }
 
@@ -67,90 +65,117 @@ function lowerBound(rows, term, key = value => value) {
   return left;
 }
 
-const readings={render:'ˈren.də',renders:'ˈren.dəz',rendered:'ˈren.dəd',rendering:'ˈren.dər.ɪŋ'};
-const multiword=word=>/[\s-]/.test(word);
-function phraseGloss(word,fallback) {
-  if (!multiword(word)) return fallback;
-  const pair=phraseExact(word);
-  if (!pair) return fallback;
-  return /^phr\./i.test(pair[1])?pair[1]:'phr. '+pair[1];
-}
+// The dictionary was typed with English commas and has its own short names for
+// adjectives and adverbs. Everything else in the app is written like this.
+const tidy = text => text.replace(/^(ad?)\. /gm, (_, part) => (part === 'a' ? 'adj' : 'adv') + '. ')
+  .replace(/, *(?=[^\x00-\x7f])/g, '，').replace(/; *(?=[^\x00-\x7f])/g, '；').replace(/\.{3}/g, '……');
 function fromRow([word, phonetic, meaning = '', partCode = '', lemma = '']) {
-  const topic=topicFor(word);
-  const general=/^(population|median|register|inflation|outlier|correlation|wavelength)$/i.test(word);
-  const gloss=editorial(word)?.[1]||(topic && !(general&&meaning) ? topic[0] : phraseGloss(word,meaning));
-  const form=lemma==='render'&&/^(renders|rendered)$/.test(word);
-  return { word, phonetic:Object.hasOwn(readings,word)?readings[word]:phonetic, meaning:gloss, partCode, lemma, deck: dictionaryName, dictionary: true,
-    ...(form?{inferredForm:true}:{}) };
+  // "~" is a guess that may be wrong. Only the voice uses it.
+  return { word, phonetic: phonetic?.[0] === '~' ? '' : ipa(phonetic), meaning: expandGloss(word, tidy(meaning)), partCode, lemma, deck: dictionaryName, dictionary: true };
 }
 
-// Only use a colloquial definition as the primary one if the dictionary has
-// no such headword. Existing words keep their ordinary senses (slay, ate).
-function additionalEntry(term) {
-  if (topicFor(term)||multiword(term)&&phraseExact(term)) return fromRow([term,'']);
-  const slang=/^[a-z][a-z'-]*$/.test(term)&&spokenSense(term);
-  return slang?fromRow([term,'',slang[0]]):null;
-}
-
-async function extraRow(key) {
-  const db=await reference();
-  if (!db || !/^[a-z -]+$/.test(key)) return null;
-  const at=lowerBound(db.manifest.ends,key);
-  if (at===db.manifest.ends.length) return null;
-  const rows=await page(db,'r',at,referencePages);
-  const row=rows[lowerBound(rows,key,item=>item[0])];
-  return row?.[0]===key?row:null;
-}
-
-// Look up the reference separately, even for cards with personal meanings.
-// Never substitute an inflection's parent for an independent word like "rose".
-async function referenceEntry(card) {
-  const term=normalize(card.word);
-  const [entry,info]=await Promise.all([
-    dictionary().then(db=>exact(db,term)).catch(()=>null),extraRow(term).catch(()=>null),
-  ]);
-  const parent=normalize(card.lemma||entry?.lemma||inflection(term));
-  const useParent=!info?.[1]?.length && !topicFor(term) && !englishFor(term,[]).length &&
-    parent && parent!==term;
-  const root=useParent?await extraRow(parent).catch(()=>null):null;
-  const key=root?parent:term;
-  const data=root||info;
-  const stock=studyRecord(term);
-  const extra=stock?.meaning && card.meaning!==stock.meaning ? commonMeaning(stock).meaning : '';
-  return {key,forms:formGroups(data?.[2]),levels:data?.[3]||[],
-    senses:englishFor(key,data?.[1]),guide:guideFor(key),subject:topicFor(key)?.[2],
-    supplement:extra, dictionaryMeaning:entry?.meaning||'',
-    phonetic:card.phonetic||stock?.phonetic||entry?.phonetic||''};
-}
+const preview = (word, gloss) => ({word, meaning: expandGloss(word, tidy(gloss)), dictionary: true, deck: dictionaryName});
 
 const recordKey = row => normalize(row[0]);
-async function exact(db, term) {
-  if (!db) return null;
+// All entries with this spelling: "Polish" and "polish", the plain one first.
+async function entries(db, term) {
   const { ends } = db.manifest;
   const number = lowerBound(ends, term);
-  if (number === ends.length) return null;
-  const rows = await page(db, 'e', number);
-  const start = lowerBound(rows, term, recordKey);
-  let first;
-  for (let i = start; i < rows.length && recordKey(rows[i]) === term; i++) {
-    if (rows[i][0] === term) return fromRow(rows[i]);
-    first ||= rows[i];
-  }
+  if (number === ends.length) return [];
+  const rows = await page(db, 'e', number), start = lowerBound(rows, term, recordKey);
+  let end = start;
+  while (end < rows.length && recordKey(rows[end]) === term) end++;
+  return rows.slice(start, end).sort((a, b) => Number(b[0] === term) - Number(a[0] === term));
+}
+
+async function exact(db, term) {
+  const [first] = db ? await entries(db, term) : [];
   return first ? fromRow(first) : null;
 }
 
+// How a word is read, with "~" in front if this is a guess, or ''.
+async function reading(word) {
+  const term = normalize(word);
+  if (!readings.has(term)) {
+    const db = await dictionary();
+    let text = (await entries(db, term)).map(row => row[1]).find(Boolean);
+    if (!text) {
+      otherReadings ||= db.all('SELECT word, sound FROM sounds', []).then(rows => new Map(rows.map(row => [row.word, row.sound])), () => new Map());
+      text = (await otherReadings).get(term) || '';
+    }
+    if (readings.size > 4000) readings.clear();
+    readings.set(term, text[0] === '~' ? text : ipa(text).replace(/^\/|\/$/g, ''));
+  }
+  return readings.get(term);
+}
+
+// The transcription to show for a word or a phrase.
+async function phonetic(text) {
+  const own = await exact(await dictionary(), normalize(text));
+  return own?.phonetic || shown(await read(text, reading));
+}
+
+// Whether a word that was written after its sound is only another spelling of
+// it, such as "pier" for "peer". How the card itself puts it counts as well, and
+// "principal" with or without the weak vowel at its end.
+const bare = text => String(text || '').replace(/([bdfkpstvzðɡʃʒθ])ə(?=[ln])/g, '$1').replace(/（.*?）|[/[\]ˈˌ.\s]/g, '');
+async function soundsAlike(text, card) {
+  const sound = bare(await phonetic(text));
+  return !!sound && [cardPhonetic(card), await phonetic(card.word)].some(own => own.split('·').some(one => bare(one) === sound));
+}
+
+// The other words that belong to a word: success → succeed, successful, successfully.
+// First the other parts of speech, each word with what it means as such.
+const familyParts = { n: ['n.', 'n'], v: ['v.', 'v', 'vt', 'vi'], a: ['adj.', 'adj'], r: ['adv.', 'adv'] };
+async function family(card) {
+  const word = card?.word?.trim();
+  if (!word || /\s/.test(word)) return [];
+  const term = normalize(word), db = await dictionary();
+  // "succeeds" has no family of its own.
+  const names = [...new Set([word, term, card.lemma, inflection(term)].filter(Boolean))];
+  const found = await db.all('SELECT word, others FROM family WHERE word IN (' + names.map(() => '?').join() + ')', names);
+  const row = names.map(name => found.find(item => item.word === name)).find(Boolean);
+  if (!row) return [];
+  const places = row.others.split(' ').map(item => ({ part: item[0], rank: Number(item.slice(1)) }));
+  const entry = new Map((await db.all('SELECT rank, word, gloss FROM words WHERE rank IN (' + places.map(item => item.rank).join() + ')', []))
+    .map(item => [item.rank, item]));
+  return places.map(({ part, rank }) => {
+    const [label, ...wanted] = familyParts[part], { word: name, gloss } = entry.get(rank);
+    const senses = tidy(gloss.replace(/；(?=[a-z]+\. )/g, '\n')).split('\n').map(line => line.match(/^(?:([a-z]+)\. *(?:& *[a-z]+\. *)?)?(.*)$/));
+    const [, own, meaning] = senses.find(sense => wanted.includes(sense[1])) || senses[0];
+    return { word: name, part: own === 'num' ? 'num.' : label, meaning };
+  });
+}
+
+const worked = card => !!(card.schedule || card.familiar || card.inNotebook);
 function indexCards(cards) {
   if (indexedCards === cards) return;
   indexedCards = cards;
   localByWord = new Map();
-  localIndex = cards.map(card => {
-    const word = normalize(card.word);
+  localIndex = [];
+  // Lists that come with the app share many words. Show such a word once, with
+  // the record that has been worked on.
+  const stock = new Map();
+  for (const card of cards) {
+    const entry = { card, word: normalize(card.word), meaning: '', exam: isExamDeck(card.deck) };
+    if (builtIn(card.deck)) {
+      const twin = stock.get(entry.word);
+      if (twin) {
+        if (worked(card) && !worked(twin.card)) Object.assign(twin, entry);
+        continue;
+      }
+      stock.set(entry.word, entry);
+    }
+    localIndex.push(entry);
+  }
+  // A list of one's own comes before one of the app.
+  for (const { card, word } of localIndex) {
     const previous = localByWord.get(word);
-    if (!previous || (previous.deck === book.deck && card.deck !== book.deck)) localByWord.set(word, card);
-    const active=commonMeaning(card).meaning;
-    return { card, word, meaning: normalize(active===card.meaning?active:active+'\n'+card.meaning) };
-  });
+    if (!previous || builtIn(previous.deck) && !builtIn(card.deck)) localByWord.set(word, card);
+  }
 }
+// Only a search for a meaning needs this, so the first letter typed is quick.
+const foldedMeaning = entry => entry.meaning ||= fold(normalize(entry.card.meaning));
 
 function localBuckets(term, cards) {
   indexCards(cards);
@@ -159,9 +184,10 @@ function localBuckets(term, cards) {
     if (entry.word === term) buckets[0].push(entry.card);
     else if (entry.word.startsWith(term)) buckets[1].push(entry.card);
     else if (entry.word.includes(term)) buckets[2].push(entry.card);
-    else if (entry.meaning.includes(term)) buckets[3].push(entry.card);
+    // The exam lists come from the dictionary, which is searched as well.
+    else if (!entry.exam && foldedMeaning(entry).includes(term)) buckets[3].push(entry.card);
   }
-  buckets[0].sort((a, b) => Number(a.deck === book.deck) - Number(b.deck === book.deck));
+  buckets[0].sort((a, b) => Number(!!builtIn(a.deck)) - Number(!!builtIn(b.deck)));
   return buckets;
 }
 
@@ -175,11 +201,13 @@ function searchTerm(value,cards=[]) {
   // A period can sit outside the quotation marks or inside them. Leave
   // dotted abbreviations, possessives and contractions intact.
   for(let pass=0;pass<2;pass++){
-    term=term.replace(/^[\s“"「『《【(\[{]+/,'').replace(/[\s”"」』》】)\]},、。!?;:]+$/,'');
+    term=term.replace(/^[\s“"「『《【(\[{]+/,'').replace(/[\s”"」』》】)\]},、。;:]+$/,'');
     if(term.startsWith("'")&&term.endsWith("'")&&term.length>2)term=term.slice(1,-1).trim();
     if(term.endsWith('.')&&!/(?:\b[a-z]\.){2,}$|^(?:[a-z]|mr|mrs|ms|dr|prof|st|jr|sr|etc|no|vs|fig)\.$/.test(term))
       term=term.replace(/\.+$/,'').trimEnd();
   }
+  // "What's up?" is asked as it is written, but one word is not a question.
+  if(/^[^\s!?]+[!?]+$/.test(term))term=term.replace(/[!?]+$/,'');
   term=term.replace(/([\u3400-\u9fff]) (?=[\u3400-\u9fff])/g,'$1');
   if(!term||term===literal)return literal;
   indexCards(cards);
@@ -187,8 +215,13 @@ function searchTerm(value,cards=[]) {
 }
 
 function searchLocal(value, cards = [], limit = 30) {
-  const term = searchTerm(value,cards);
-  return term && limit > 0 ? localBuckets(term, cards).flat().slice(0, limit) : [];
+  const term = fold(searchTerm(value,cards));
+  if (!term || limit <= 0) return [];
+  const matches = localBuckets(term, cards).flat();
+  const words = chinese.test(term) ? translations(term) : [];
+  if (!words.length) return matches.slice(0, limit);
+  return words.map(word => localByWord.get(word)).filter(Boolean)
+    .concat(matches.filter(card => !words.includes(normalize(card.word)))).slice(0, limit);
 }
 
 const names = {
@@ -207,7 +240,7 @@ function partsOfSpeech(card) {
   if (card.partOfSpeech) return card.partOfSpeech;
   const labels = new Set();
   const pattern = /(?:^|[\s;；,，/])(adj|adv|pron|prep|conj|det|art|num|interj|int|aux|modal|abbr|phr|pl|vt|vi|ad|a|n|v)\.(?=[\s/\u3400-\u9fff]|$)/gi;
-  for (const match of commonMeaning(card).meaning.matchAll(pattern)) labels.add(names[match[1].toLowerCase()]);
+  for (const match of String(card.meaning || '').matchAll(pattern)) labels.add(names[match[1].toLowerCase()]);
   if (!labels.size && /的(?:过去式|过去分词|现在分词|第三人称单数)/.test(card.meaning)) labels.add('动词');
   if (!labels.size && /的复数(?:形式)?(?:[\s）),，;；。]|$)/.test(card.meaning)) labels.add('名词');
   if (!labels.size && /的(?:缩写|缩约形式|缩略形式)/.test(card.meaning)) labels.add('缩写');
@@ -246,9 +279,8 @@ async function lookup(word, cards = []) {
     failure = error;
     return null;
   });
-  const found = await exact(db, term)||additionalEntry(term);
+  const found = await exact(db, term);
   if (own) return { ...own, partOfSpeech: partsOfSpeech(found) };
-  if (found&&!db) return found;
   const candidates = found?.lemma ? [normalize(found.lemma)] : !found ? roots(term) : [];
   for (const key of candidates) {
     if (key === term) continue;
@@ -256,12 +288,20 @@ async function lookup(word, cards = []) {
     if (!base?.meaning) continue;
     return {
       ...(found || { word, phonetic: '', dictionary: true, deck: base.deck, inferredForm:true }),
-      lemma:base.word, rootMeaning:commonMeaning(base).meaning, rootPhonetic:base.phonetic || '', meaning:found?.meaning || commonMeaning(base).meaning,
+      lemma:base.word, rootMeaning:base.meaning, rootPhonetic:base.phonetic || '', meaning:found?.meaning || base.meaning,
       partOfSpeech: partsOfSpeech(found) || partsOfSpeech(base),
     };
   }
   if (failure) throw failure;
   return found;
+}
+
+// The words of a list that comes with the app, the most frequent first.
+async function deckCards(id) {
+  if (id === 'gaokao') return require('./readingBook').cards;
+  const db = await dictionary();
+  const rows = await db.read('deck-' + id);
+  return rows.map(([word, phonetic, meaning], i) => ({ id: id + '-' + String(i + 1).padStart(8, '0'), word, phonetic, meaning }));
 }
 
 // Prefix and Chinese candidates carry only a short gloss. Resolve the row
@@ -273,100 +313,163 @@ async function notebookEntry(result,cards=[]) {
   if (item?.id) return item;
   const entry=notebookFields(item||result,result.word);
   if (!entry.meaning) throw Error('没有可保存的释义');
+  if (!entry.phonetic) entry.phonetic=await phonetic(entry.word).catch(()=>'');
   return entry;
 }
 
-async function reverse(db, term, seen, limit, cache=cachedPages) {
-  const rows = await page(db, 'z', term.charCodeAt(0) % db.manifest.buckets,cache);
-  const start = lowerBound(rows, term, row => row[0]);
-  const results = [];
-  for (let i = start; i < rows.length && rows[i][0].startsWith(term); i++) {
-    for (const word of rows[i][1]) {
-      const key = normalize(word);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      results.push({ word, meaning: topicFor(word)?.[0]||phraseGloss(word,rows[i][0]), reverse:rows[i][0], dictionary: true, deck: dictionaryName });
-      if (results.length >= limit) return results;
+// All meanings that have something to do with a Chinese term, the closest
+// first. Two searches work together. One compares characters: 橘子 finds what is
+// called 桔子, then 柑橘 and 橘色. The other one compares what the words mean, so
+// 抠门 finds "stingy", which the dictionary only calls 小气的 and 吝啬的.
+async function byMeaning(db, term, cards, limit) {
+  indexCards(cards);
+  const personal = localByWord, local = localIndex;
+  const preferred = translations(term);
+  // Use the full entry even for phrases absent from the reverse index.
+  // A saved card keeps its own text and identity.
+  const direct = preferred.length ? await Promise.all(preferred.slice(0, limit).map(word =>
+    personal.get(word) || exact(db, word).catch(() => null))) : [];
+  const first = direct.filter(Boolean);
+  if (first.length === limit) return first;
+  const wanted = fold(term), main = core(wanted) || wanted;
+  // The best of these meanings, by its characters. What stands in brackets
+  // only explains a meaning, so it comes last.
+  function closest(senses, text = '') {
+    let score = text.includes(wanted) ? 7 : Infinity, sense = '';
+    senses.forEach((item, i) => {
+      const value = looseScore(item, wanted) + Math.min(i, 6) * .1;
+      if (value < score) [score, sense] = [value, item];
+    });
+    return {score, sense};
+  }
+  const pieces = main.length > 2 ? pairsOf(main) : [main[0]];
+  const own = new Map();
+  for (const entry of local) {
+    if (db && entry.exam) continue;
+    const text = foldedMeaning(entry);
+    if (!pieces.some(piece => text.includes(piece))) continue;
+    const {score} = closest(sensesOf(text), text);
+    if (score < (own.get(entry.word)?.score ?? Infinity)) own.set(entry.word, {card: entry.card, score});
+  }
+  const mine = [...own.values()].sort((a, b) => a.score - b.score).slice(0, limit + 50);
+  const found = new Map(mine.map(({card, score}) => [normalize(card.word), {card, score, sense: '', order: together(score, likely(score, 2500), 2500)}]));
+  if (db) {
+    const entries = (where, values) => db.all('SELECT rank, word, gloss, senses FROM words WHERE ' + where, values);
+    const marks = list => '(' + list.map(() => '?').join() + ')';
+    const likes = patterns(wanted), words = [...found.keys()];
+    const rows = new Map((await Promise.all([
+      entries(likes.map(() => 'senses LIKE ?').join(' OR ') +
+        ' ORDER BY CASE WHEN senses LIKE ? OR senses LIKE ? THEN 0 WHEN senses LIKE ? THEN 1 WHEN senses LIKE ? THEN 2 ELSE 3 END, rank LIMIT ?',
+        [...likes, '%;' + wanted + ';%', '%;' + main + ';%', '%' + wanted + '%', '%' + main + '%', limit + 120]),
+      nearest && words.length ? entries('word IN ' + marks(words), words) : [],
+    ])).flat().map(row => [row.rank, row]));
+    const close = await nearest?.(term, limit + 10, [...rows.keys()]).catch(() => null);
+    const enough = close ? alikeEnough([...close.values()].map(({value}) => value)) : 0;
+    const more = close ? [...close.keys()].filter(rank => !rows.has(rank) && close.get(rank).value >= enough) : [];
+    if (more.length) for (const row of await entries('rank IN ' + marks(more), more)) rows.set(row.rank, row);
+    for (const {rank, word, gloss, senses} of rows.values()) {
+      const key = normalize(word), list = senses.slice(1, -1).split(';'), near = close?.get(rank), before = found.get(key);
+      let {score, sense} = closest(list);
+      if (score >= 1 && near) sense = list[near.place];
+      score = Math.min(score, before?.score ?? Infinity);
+      // Keep literal extensions (加油站) and personal matches, but avoid
+      // accidental overlaps (祝你好运) and guesses such as 你好 → condition.
+      if (first.length && !before && score >= 1 &&
+          !list.some(item => item.startsWith(wanted) || item.endsWith(wanted))) continue;
+      if (near && !before && !sure(score) && near.value < enough) continue;
+      const order = together(score, near?.value ?? likely(score, rank), rank);
+      // The entry of the person's own list is shown with its own meaning.
+      if (!before || near || order < before.order) found.set(key, {order, score, sense, card: before?.card || personal.get(key) ||
+        preview(word, gloss)});
     }
   }
-  return results;
+  for (const card of first) found.delete(normalize(card.word));
+  const rest = [...found.values()].sort((a, b) => a.order - b.order).slice(0, limit - first.length)
+    .map(({card, sense}) => !card.dictionary || !sense || fold(card.meaning).includes(sense) ? card :
+      {...card, meaning: sense + '；' + card.meaning});
+  return first.concat(rest);
 }
 
-function curated(term,personal) {
-  const result=new Map();
-  for(const word of translatedWords(term)){
-    const item=personal.get(word);
-    if(item&&!commonMeaning(item).focus)continue;
-    result.set(word,item||fromRow([word,'']));
-  }
-  for (const word of relatedTerms(term)) {
-    const item=personal.get(word)||fromRow([word,'']);
-    result.set(word,item);
-  }
-  for (const {word,en,zh} of matches(term)) {
-    if (result.has(word)) continue;
-    const item=personal.get(word)||studyRecord(word);
-    // A book row not in the user's collection must have no persisted id.
-    const card=personal.get(word)||{word,meaning:item?.meaning||zh,phonetic:item?.phonetic||'',
-      dictionary:true,deck:dictionaryName};
-    result.set(word,{...card,matchedPattern:en+' · '+zh});
-  }
-  return [...result.values()];
+// The words that come closest to a Chinese text in meaning, for the lists of the
+// library: word → how close. The search by characters alone needs no database.
+async function related(text) {
+  const db = nearest && await dictionary().catch(() => null);
+  const close = db && await nearest(normalize(text), 600).catch(() => null);
+  if (!close?.size) return null;
+  const rows = await db.all('SELECT rank, word FROM words WHERE rank IN (' + [...close.keys()].join() + ')', []);
+  return new Map(rows.map(({rank, word}) => [normalize(word), close.get(rank).value]));
 }
 
-function mergeMatches(groups,limit) {
-  const seen=new Set(),list=[];
-  for (const group of groups) for (const card of group) {
-    const key=card.id?'id:'+card.id:'word:'+normalize(card.word);
-    if (seen.has(key)) continue;
-    seen.add(key);list.push(card);
-    if (list.length===limit) return list;
+// Words that somebody who wrote this may have meant.
+async function misspelled(db, term, seen, limit) {
+  const most = allowed(term);
+  if (!most || limit <= 0) return [];
+  const near = new Map();
+  function compare(key, card) {
+    if (seen.has(key) || near.has(key)) return;
+    let cost = slips(term, key, most);
+    // While the end of the word is still missing.
+    if (cost === Infinity && term.length > 4 && key.length > term.length) cost = slips(term, key.slice(0, term.length), 1) + .5;
+    if (cost < Infinity) near.set(key, {cost, order: near.size, card: localByWord.get(key) || card});
   }
-  return list;
+  const letters = [term[0]];
+  for (let i = 0; i < letters.length; i++) {
+    if (!/[a-z]/.test(letters[i])) continue;
+    for (const [word, meaning, key] of await page(db, 'c', letters[i].charCodeAt(0) - 97)) {
+      compare(key, preview(word, meaning));
+    }
+    // "fotograph" does not even begin with the right letter.
+    if (!i && !near.size) letters.push(...(alike[term[0]] || ''));
+  }
+  // Rare words of the person's own.
+  for (const {card, word} of localIndex) compare(word, card);
+  return [...near.values()].sort((a, b) => a.cost - b.cost || a.order - b.order)
+    .slice(0, Math.min(limit, 8)).map(({card}) => card);
 }
 
-// Only compare the common first-letter page and the learner's own vocabulary.
-// Skip the DP entirely when the existing prefix search already fills the list.
-async function misspelled(db,term,personal,seen,limit) {
-  const most=allowed(term);
-  if (!most||limit<=0||!/^[a-z]+$/.test(term)) return [];
-  const near=new Map(),distance=spellingCost(term);
-  function compare(key,word,meaning) {
-    if (seen.has(key)||near.has(key)||!/^[a-z]+$/.test(key)) return;
-    const cost=distance(key);
-    if (cost<Infinity) near.set(key,{cost,card:personal.get(key)||
-      {word,meaning:editorial(word)?.[1]||meaning,dictionary:true,deck:dictionaryName}});
+// A phrase in another form than the entry has: "lies in" is "lie in", "cut me
+// some slack" has "sb" there, "powerbank" is written in two words.
+async function otherForms(db, term, complete, corrected = false) {
+  if (term.length > 70) return [];
+  const {keys, open, apart} = phraseKeys(term);
+  const several = /[^\s-][\s-]+[^\s-]/.test(term);
+  if (!keys.length || !several && complete) return [];
+  const known = async wanted => {
+    const rows = await db.all('SELECT key, word FROM phrases WHERE ' + (several ? 'key IN (' + wanted.map(() => '?').join() + ')' :
+      "replace(key, ' ', '') = ?") + ' ORDER BY rank LIMIT 12', wanted);
+    return rows.sort((a, b) => wanted.indexOf(a.key) - wanted.indexOf(b.key)).map(row => row.word).slice(0, 4);
+  };
+  const same = await known(several ? keys : keys.slice(0, 1));
+  const cards = new Map();
+  async function take(words, found) {
+    for (const word of words) {
+      const key = normalize(word);
+      if (key === term && !corrected || cards.has(key)) continue;
+      const card = localByWord.get(key) || await exact(db, key);
+      if (card?.meaning) cards.set(key, found ? {...card, asked:corrected || term} : card);
+    }
   }
-  const letters=[term[0]];
-  for (const letter of letters) {
-    for (const [word,meaning,key] of await page(db,'c',letter.charCodeAt(0)-97))
-      compare(key,word,meaning);
-    // fotography → photography; nowledge → knowledge
-    if (!near.size&&letter===term[0]) letters.push(...(alike[letter]||''));
+  await take(same, true);
+  if (!several || complete) return [...cards.values()];
+  // The rest of the dictionary has no keys.
+  if (!cards.size) for (const spelling of phraseSpellings(term)) {
+    await take([spelling], true);
+    if (cards.size) break;
   }
-  for (const [key,card] of personal) compare(key,card.word,card.meaning);
-  return [...near.values()].sort((a,b)=>a.cost-b.cost).slice(0,Math.min(8,limit)).map(row=>row.card);
-}
-
-// Only search offers guesses. lookup() and adding a word always use the actual
-// tapped headword; an approximate match must never redefine a learner's card.
-async function otherPhrases(db,term,personal) {
-  const words=tokens(term);
-  if (words.length<2) return [];
-  // Outside the core phrase list, try a small number of inflection spellings.
-  for (const spelling of phraseSpellings(term,5)) {
-    const entry=personal.get(spelling)||await exact(db,spelling);
-    if (entry?.meaning) return [entry];
+  if (!cards.size && apart) await take(await known([apart]), true);
+  if (cards.size < 3 && open) {
+    await take((await db.all('SELECT word FROM phrases WHERE key LIKE ? ORDER BY rank LIMIT 5', [open + '%'])).map(row => row.word), false);
   }
-  if (words.length>7) return [];
-  for (const [i,word] of words.entries()) {
-    if (!allowed(word)||!/^[a-z]+$/.test(word)||inflection(word)!==word||personal.has(word)) continue;
-    const common=await page(db,'c',word.charCodeAt(0)-97);
-    if (common.some(row=>row[2]===word)) continue;
-    for (const card of await misspelled(db,word,personal,new Set([word]),6)) {
-      const fixed=words.map((value,at)=>at===i?normalize(card.word):value).join(' ');
-      const pairs=phraseMatches(fixed,2);
-      if (pairs.length) return pairs.map(([en,zh])=>personal.get(normalize(en))||fromRow([en,'',zh]));
+  if (cards.size || corrected) return [...cards.values()];
+  // A slip in one of the words.
+  const words = tokens(term);
+  for (const [i, word] of words.entries()) {
+    if (word.length < 4 || !/^[a-z]/.test(word)) continue;
+    const common = await page(db, 'c', word.charCodeAt(0) - 97);
+    if (inflection(word) !== word || common.some(row => row[2] === word)) continue;
+    for (const {word: meant} of await misspelled(db, word, new Set([word]), 8)) {
+      const found = await otherForms(db, words.map((other, at) => at === i ? normalize(meant) : other).join(' '), false, term);
+      if (found.length) return found;
     }
     break;
   }
@@ -374,64 +477,46 @@ async function otherPhrases(db,term,personal) {
 }
 
 async function search(value, cards = [], limit = 30) {
+  const found = await results(value, cards, limit), [first] = found, term = searchTerm(value,cards);
+  // The exact match also says how it is read. Phrases have to be put together.
+  if (first?.dictionary && !first.phonetic && (first.asked || normalize(first.word)) === term) {
+    const text = await phonetic(first.word).catch(() => '');
+    if (text) found[0] = { ...first, phonetic: text };
+  }
+  return found;
+}
+
+async function results(value, cards, limit) {
   const term = searchTerm(value,cards);
   if (!term || limit <= 0) return [];
+  if (chinese.test(term)) {
+    const db = await dictionary().catch(() => null);
+    return byMeaning(db, term, cards, limit).catch(() => byMeaning(null, term, cards, limit));
+  }
   const buckets = localBuckets(term, cards);
   const [exactLocal, prefixes, contains, meanings] = buckets;
   if (exactLocal.length >= limit) return exactLocal.slice(0, limit);
   const local = buckets.flat();
-  // Another search can re-index a different deck while this one is awaiting I/O.
-  const personal=localByWord;
-  const suggested=curated(term,personal);
-  const chinese=/^[\u3400-\u9fff]/.test(term);
-  const phrases=multiword(term)||chinese&&term.length>1?
-    phraseMatches(term).map(([en,zh])=>personal.get(normalize(en))||fromRow([en,'',zh])):[];
-  const fallback=()=>mergeMatches([exactLocal,suggested,phrases,prefixes,contains,meanings],limit);
   const seen = new Set(local.map(card => normalize(card.word)));
   try {
     const db = await dictionary();
-    if (!db) return fallback();
-    if (chinese) {
-      // The keyboard asks for one row; the list asks for a page. Both need
-      // the same exact reverse matches before incidental local substrings.
-      const candidates=Math.max(32,limit);
-      const [primary,more]=await Promise.all([
-        reverse(db,term,new Set(),candidates),
-        term.length<2?[]:reference().then(ref=>ref?reverse(ref,term,new Set(),candidates,referencePages):[]).catch(()=>[]),
-      ]);
-      const direct=[...primary,...more].filter(c=>c.reverse===term);
-      const precise=new Set(direct.map(c=>normalize(c.word)));
-      const whole=c=>precise.has(normalize(c.word))||
-        c.meaning.split(/[;；、，,\n]/).some(line=>line.replace(/^\s*[a-z]+\.\s*/i,'').trim()===term);
-      const foreign=c=>!seen.has(normalize(c.word));
-      const revised=translatedWords(term);
-      const specific=suggested.filter(c=>revised.includes(normalize(c.word))||
-        topicFor(c.word)?.[0].split(' ')[1]?.split(/[，；]/)[0]===term);
-      return mergeMatches([exactLocal,specific,local.filter(whole),direct.filter(foreign),
-        suggested,phrases,local,primary.filter(foreign),more.filter(foreign)],limit);
-    }
+    if (!db) return local.slice(0, limit);
     const [head, common] = await Promise.all([
-      exactLocal.length ? null : exact(db, term).then(hit=>hit||additionalEntry(term)),
+      exactLocal.length ? null : exact(db, term),
       /^[a-z]/.test(term) ? page(db, 'c', term.charCodeAt(0) - 97) : [],
     ]);
     const list = [...exactLocal];
     if (head) list.push(head);
     seen.add(term);
-    const included=new Set([term]);
-    if (multiword(term)) {
-      if (!list.length&&!suggested.length&&!phrases.length)
-        phrases.push(...await otherPhrases(db,term,personal));
-      for (const row of [...suggested,...phrases]) {
-        const key=normalize(row.word);
-        if (included.has(key)) continue;
-        list.push(row);seen.add(key);included.add(key);
-      }
+    const forms = await otherForms(db, term, list.length > 0);
+    for (const card of forms) {
+      if (!seen.has(normalize(card.word)) || !list.length) list.push(card);
+      seen.add(normalize(card.word));
     }
+    const known = exactLocal.length || forms.length || common.some(row => row[2] === term);
     const byPrefix = new Map();
-    for (const card of [...prefixes,...suggested.filter(s=>!s.id&&!seen.has(normalize(s.word)))]) {
+    for (const card of prefixes) {
       const key = normalize(card.word);
-      if (included.has(key)) continue;
-      seen.add(key);
       if (!byPrefix.has(key)) byPrefix.set(key, []);
       byPrefix.get(key).push(card);
     }
@@ -443,35 +528,48 @@ async function search(value, cards = [], limit = 30) {
         list.push(...byPrefix.get(key));
         byPrefix.delete(key);
       } else if (!seen.has(key)) {
-        list.push({ word, meaning:editorial(word)?.[1]||phraseGloss(word,meaning), dictionary: true, deck: dictionaryName });
+        list.push(preview(word, meaning));
         seen.add(key);
       }
       if (list.length >= limit) return list.slice(0, limit);
     }
     for (const group of byPrefix.values()) list.push(...group);
     if (list.length >= limit) return list.slice(0, limit);
-    if (!exactLocal.length&&!multiword(term)&&list.length<6) {
-      const lemma=normalize(head?.lemma)||inflection(term);
-      const bases=lemma!==term?[lemma]:!list.length&&/(?:s'|'s|ies|es|s|ing|ed)$/.test(term)?roots(term):[];
-      let resolved=false;
-      for (const base of bases) {
-        const form=personal.get(base)||await exact(db,base);
-        if (!form?.meaning) continue;
-        if (!list.some(card=>normalize(card.word)===base)) list.push(form);
-        seen.add(base);
-        resolved=true;
+    // "believed" leads to "believe", which is not a slip.
+    const base = normalize(head?.lemma);
+    let form = known || !base || base === term ? null : await lookup(base, cards);
+    // The dictionary does not have every form, such as "slayed".
+    if (!known && !list.length && /(?:s'|'s|ies|es|s|ing|ed)$/.test(term)) for (const key of roots(term)) {
+      const card = localByWord.get(key) || await exact(db, key);
+      if (card?.meaning) {
+        form = {...card, asked: term};
         break;
       }
-      if (!resolved&&!common.some(row=>row[2]===term)) {
-        for (const card of await misspelled(db,term,personal,seen,limit-list.length)) {
-          list.push(card);
-          seen.add(normalize(card.word));
-        }
-      }
-      if (list.length>=limit) return list.slice(0,limit);
     }
+    if (form && !seen.has(normalize(form.word))) {
+      list.push(form);
+      seen.add(normalize(form.word));
+    }
+    // Nothing common is written like this, so it is probably a slip.
+    if (!known && !form && list.length < 6) {
+      for (const card of await misspelled(db, term, seen, limit - list.length)) {
+        list.push(card);
+        seen.add(normalize(card.word));
+      }
+    }
+    // Then rare entries, and words that have the term inside.
     const { ends } = db.manifest;
-    pages: for (let n = lowerBound(ends, term); n < ends.length; n++) {
+    const inside = [...contains];
+    if (term.length > 2) {
+      for (const {word, gloss} of await db.all("SELECT word, gloss FROM words WHERE word LIKE ? AND word NOT LIKE ? ORDER BY rank LIMIT ?",
+        ['%' + term + '%', term + '%', 12])) {
+        const key = normalize(word);
+        if (!seen.has(key)) inside.push(preview(word, gloss));
+        seen.add(key);
+      }
+    }
+    const room = limit - inside.length - meanings.length;
+    pages: for (let n = lowerBound(ends, term); n < ends.length && list.length < room; n++) {
       const records = await page(db, 'e', n);
       for (let i = lowerBound(records, term, recordKey); i < records.length; i++) {
         const key = recordKey(records[i]);
@@ -479,12 +577,12 @@ async function search(value, cards = [], limit = 30) {
         if (seen.has(key)) continue;
         seen.add(key);
         list.push(fromRow(records[i]));
-        if (list.length >= limit) return list;
+        if (list.length >= room) break pages;
       }
     }
-    return mergeMatches([list,contains,meanings],limit);
+    return list.concat(inside, meanings).slice(0, limit);
   } catch {
-    return fallback();
+    return local.slice(0, limit);
   }
 }
 
@@ -522,9 +620,18 @@ function examples(card) {
     return result;
   }
   const word = clean(card.word).toLowerCase();
-  const pairs = card.deck === book.deck && (Object.hasOwn(edition.examples,word)
-    ? edition.examples[word] : require('../assets/examples.json')[word]);
-  if (Array.isArray(pairs) && pairs.length) {
+  const own = card.deck === book.deck;
+  let pairs;
+  if (own || isExamDeck(card.deck)) {
+    if (Object.hasOwn(edition.examples, word)) pairs = edition.examples[word];
+    else {
+      const common = require('../assets/examples.json');
+      const more = own || Object.hasOwn(common, word) ? common : require('../assets/deck-examples.json');
+      if (Object.hasOwn(more, word)) pairs = more[word];
+    }
+  }
+  if (!own && pairs) pairs.forEach(add);
+  else if (Array.isArray(pairs) && pairs.length) {
     originalExamples ||= new Map([...book.cards,...edition.additions].map(entry => [entry.word.toLowerCase(), sentenceKey(entry.example)]));
     if (sentenceKey(card.example) !== originalExamples.get(word)) add(card.example);
     pairs.forEach(add);
@@ -537,12 +644,14 @@ function examples(card) {
 // own examples. Attribution stays attached when a translation is revised.
 function readingExamples(card) {
   const rows = examples(card);
-  if (card?.deck !== book.deck || card.examples) return rows;
+  const own = card?.deck === book.deck;
+  if (!own && !isExamDeck(card?.deck) || card.examples) return rows;
   const word = clean(card.word).toLowerCase();
   const notes = Object.hasOwn(edition.notes,word) ? edition.notes[word] : {};
   stockMeanings ||= new Map(require('./readingBook').cards.map(entry=>[entry.word.toLowerCase(),entry.meaning.trim()]));
-  const edited = card.meaning && stockMeanings.has(word) && card.meaning.trim()!==stockMeanings.get(word);
-  const supplied = sentenceKey(card.example);
+  // Notes about one sense fit the wording of the first list only.
+  const edited = !own || card.meaning && stockMeanings.has(word) && card.meaning.trim()!==stockMeanings.get(word);
+  const supplied = own && sentenceKey(card.example);
   const custom = supplied && supplied !== originalExamples?.get(word);
   return rows.map(row => {
     if (custom && sentenceKey(row.en)===supplied) return row;
@@ -564,7 +673,7 @@ function studyExamples(card) {
   const rows = readingExamples(card);
   const chosen = rows.find(row => row.priority);
   if (chosen) return [chosen,...rows.filter(row => row !== chosen)];
-  if (card?.deck !== book.deck || card.examples || rows.length < 2 ||
+  if (card?.deck !== book.deck && !isExamDeck(card?.deck) || card.examples || rows.length < 2 ||
       !rows[0].source || rows[0].en.length <= 90) return rows;
   const score = row => Math.abs(row.en.length - 64) + (row.zh ? 0 : 120) - (row.usage ? 9 : 0);
   const best = rows.reduce((a,b) => score(b) < score(a) ? b : a);
@@ -572,10 +681,6 @@ function studyExamples(card) {
 }
 
 const alternateLemmas = {
-  findings:['finding'], weeds:['weed'], bookings:['booking'], warnings:['warning'], savings:['saving'], settings:['setting'],
-  enrolled:['enroll','enrol'], enrolling:['enroll','enrol'], fulfilled:['fulfill','fulfil'], fulfilling:['fulfill','fulfil'],
-  endeavored:['endeavor'], endeavoured:['endeavour','endeavor'], buzzed:['buzz'], buzzing:['buzz'],
-  vacuumed:['vacuum'], avalanches:['avalanche'], anchored:['anchor'], outshone:['outshine'], antennae:['antenna'],
   leaves: ['leaf', 'leave'], lives: ['life', 'live'], axes: ['ax', 'axe', 'axis'], bases: ['base', 'basis'],
   does: ['do', 'doe'], better: ['good', 'well'], best: ['good', 'well'], worse: ['bad', 'ill'], worst: ['bad', 'ill'],
 };
@@ -642,4 +747,4 @@ function concealedMatch(token, hidden, sentence, offset) {
     (target==='fulfill'||target==='fulfil') && /^fulfil(?:l|led|ling|s|ls)?$/.test(part));
 }
 
-module.exports = { search, searchLocal, searchTerm, lookup, notebookEntry, partsOfSpeech, examples, readingExamples, studyExamples, normalize, isTarget, concealedMatch, warmup, referenceEntry };
+module.exports = { search, searchLocal, searchTerm, related, family, lookup, reading, phonetic, soundsAlike, notebookEntry, deckCards, partsOfSpeech, examples, readingExamples, studyExamples, normalize, isTarget, concealedMatch, warmup };

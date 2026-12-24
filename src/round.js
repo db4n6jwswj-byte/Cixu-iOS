@@ -1,6 +1,6 @@
 'use strict';
 
-const {queue, getLatest, daily, status, readyForReview} = require('./model');
+const {queue, getLatest, daily, status} = require('./model');
 const groupSize=5;
 
 // Keep "mix" readable for old shortcuts and saved rounds. Automatic starts
@@ -34,7 +34,8 @@ function fitRound(state, round, now=Date.now(), discardId=undefined) {
     const card=state.cards.find(c=>c.id===item.id);
     if (!card || (round.deck && card.deck!==round.deck)) return false;
     const kind=status(card);
-    if (kind==='learning') return round.mode!=='learn' && readyForReview(card,now);
+    // A word that was learned elsewhere since is asked when it is due.
+    if (kind==='learning') return round.mode!=='learn';
     if (kind!=='new' || round.mode==='review') return false;
     slots??=daily(state,now).learn;
     if (!slots) return false;

@@ -11,7 +11,6 @@ const leaving=2000;  // Longer than a sheet needs to arrive and leave again.
 
 const initial={stack:[],phase:'idle',id:0,at:0,popped:false,waiting:null};
 const same=(a,b)=>a.type===b.type&&a.event===b.event&&a.data===b.data&&
-  a.memo?.day===b.memo?.day&&a.memo?.mode===b.memo?.mode&&a.memo?.source===b.memo?.source&&a.memo?.ids===b.memo?.ids&&
   (a.card===b.card||!!a.card&&!!b.card&&(a.card.id||a.card.word)===(b.card.id||b.card.word));
 const show=(panel,at,id)=>({...initial,stack:[panel],phase:'open',id,at});
 

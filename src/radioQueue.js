@@ -25,13 +25,13 @@ function radioPlayer(stopVoice){
     owner=null;
     stopVoice();
   }
-  async function play(cues,rate,speak,onStep,onEnd){
+  async function play(cues,slow,speak,onStep,onEnd){
     stop();
     if(!cues.length){onEnd(false);return;}
     const token=owner={};
     let ok=false;
     try{
-      ok=await speak(cues.map(c=>c.text),{rate,gapMs:cues[0].pass?2800:900,onStep:n=>{
+      ok=await speak(cues.map(c=>c.text),{slow,gap:cues[0].pass?2800:900,onStep:n=>{
         if(owner===token&&cues[n])onStep(cues[n]);
       }});
     }catch{/* The retry control must stay available even if narration fails. */}

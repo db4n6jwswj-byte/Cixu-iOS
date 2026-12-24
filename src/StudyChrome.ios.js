@@ -1,20 +1,20 @@
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { isLiquidGlassAvailable } from 'expo-glass-effect';
-import { Button, Group, Host, HStack, Menu, Section, Text, VStack } from '@expo/ui/swift-ui';
-import { StudyTrack } from './StudyPixels';
+import { Button, Group, Host, HStack, Menu, RoundedRectangle, Section, Text, VStack } from '@expo/ui/swift-ui';
+import {typeStyle} from './typeStyle.ios';
 import { SwiftMark } from './Symbols.ios';
-import { typeStyle, titleFace } from './typeStyle.ios';
 import {
-  accessibilityHidden, accessibilityHint, accessibilityLabel,
-  background, buttonStyle, contentShape, disabled, dynamicTypeSize, font,
-  foregroundStyle, frame, glassEffect, lineLimit, minimumScaleFactor, monospacedDigit,
+  Animation, accessibilityElement, accessibilityHidden, accessibilityHint, accessibilityLabel, accessibilityValue,
+  animation, background, buttonStyle, contentShape, disabled, dynamicTypeSize, font,
+  foregroundStyle, frame, glassEffect, lineLimit, fixedSize, minimumScaleFactor, monospacedDigit,
   opacity, shapes,
 } from '@expo/ui/swift-ui/modifiers';
 import { Action, SlidePicker, useTheme } from './ui';
 
 const supportsGlass = isLiquidGlassAvailable();
-const fitLabel = [lineLimit(1), minimumScaleFactor(.7)];
+// Only a title that is too wide gets smaller, not one that is a hair too tall.
+const fitLabel = [lineLimit(1), minimumScaleFactor(.7), fixedSize({horizontal:false,vertical:true})];
 const gradeOptions = [{ id: 1, title: '不认识' }, { id: 3, title: '认识' }];
 
 // The label owns the hit area. A frame outside a SwiftUI Button only affects
@@ -27,7 +27,7 @@ function ButtonLabel({ title, symbol, color, bounds }) {
         <SwiftMark t={t} name={symbol} size={17} color={color}/>
       ) : null}
       <Text modifiers={[
-        font(typeStyle(t,{textStyle:'body',weight:'medium'},titleFace(title))),
+        font(typeStyle(t,{ textStyle: 'body', weight: 'medium' })),
         foregroundStyle(color), ...fitLabel,
       ]}>{title}</Text>
     </HStack>
@@ -47,8 +47,7 @@ function toolSurface(t) {
 }
 const leftTools=frame({width:92,alignment:'leading'});
 const rightTools=frame({width:92,alignment:'trailing'});
-const centre=(t,title)=>[font(typeStyle(t,{textStyle:'headline'},titleFace(title))),
-  ...fitLabel,frame({maxWidth:Infinity})];
+const centre=t=>[font(typeStyle(t,{textStyle:'headline'})),...fitLabel,frame({maxWidth:Infinity})];
 const plain=buttonStyle('plain');
 
 export function DetailHeader({card,nested,onClose,onEdit,onDelete,onReset,busy}) {
@@ -56,7 +55,10 @@ export function DetailHeader({card,nested,onClose,onEdit,onDelete,onReset,busy})
   const surface=toolSurface(t);
   const hasMenu=Boolean(card.id&&onEdit&&onDelete);
   const side=hasMenu?96:44;
-  return <Host style={styles.detailHeader} alignment="center" colorScheme={t.dark?'dark':'light'}
+  // In the place of the system's toolbar, which the other panels have. It
+  // keeps 4 points more on the wide phones, from the side and from the top.
+  const wide=useWindowDimensions().width<414?0:4;
+  return <Host style={[styles.detailHeader,{marginHorizontal:16+wide,marginTop:wide}]} alignment="center" colorScheme={t.dark?'dark':'light'}
     seedColor={t.accent} ignoreSafeArea="all">
     <HStack spacing={5} modifiers={[dynamicTypeSize({max:'xxLarge'})]}>
       <HStack modifiers={[frame({width:side,alignment:'leading'})]}>
@@ -64,7 +66,7 @@ export function DetailHeader({card,nested,onClose,onEdit,onDelete,onReset,busy})
           <Group modifiers={surface}><SwiftMark t={t} name={nested?'chevron.left':'xmark'} color={t.ink} size={18}/></Group>
         </Button>
       </HStack>
-      <Text modifiers={[...centre(t,card.deck),foregroundStyle(t.ink)]}>{card.deck}</Text>
+      <Text modifiers={[...centre(t),foregroundStyle(t.ink)]}>{card.deck}</Text>
       <HStack spacing={8} modifiers={[frame({width:side,alignment:'trailing'}),disabled(!!busy)]}>
         {onEdit?<Button onPress={onEdit} modifiers={[plain,accessibilityLabel(card.id?'编辑':'加入词库')]}>
           <Group modifiers={surface}><SwiftMark t={t} name={card.id?'square.and.pencil':'plus'} color={t.ink} size={19}/></Group>
@@ -84,12 +86,12 @@ export function Header({
 }) {
   const t=useTheme();
   const { ink, muted, accent, dark } = t;
+  const progress = index * 2 + Number(revealed);
   const surface=toolSurface(t);
   return (
     // The round buttons stay in the line of the toolbar on the other pages.
-    <View style={styles.header}>
     <Host
-      style={styles.toolbar}
+      style={styles.header}
       alignment="top"
       colorScheme={dark ? 'dark' : 'light'}
       seedColor={accent}
@@ -103,7 +105,7 @@ export function Header({
             </Button>
           </HStack>
           <VStack spacing={1} modifiers={[frame({maxWidth:Infinity})]}>
-            <Text modifiers={[...centre(t,title),foregroundStyle(ink)]}>{title}</Text>
+            <Text modifiers={[...centre(t),foregroundStyle(ink)]}>{title}</Text>
             <Text modifiers={[
               font(typeStyle(t,{textStyle:'caption',weight:'medium'})),monospacedDigit(),
               foregroundStyle(muted),...fitLabel,accessibilityHidden(),
@@ -128,16 +130,26 @@ export function Header({
             ]}
           >
             <Text modifiers={[
-              font(typeStyle(t,{textStyle:'subheadline',weight:'medium'})), foregroundStyle(accent),
+              font(typeStyle(t,{ textStyle: 'subheadline', weight: 'medium' })), foregroundStyle(accent),
               frame({width:44,height:44,alignment:'trailing'}),contentShape(shapes.rectangle()),
             ]}>熟词</Text>
           </Button>
           </HStack>
         </HStack>
+        <HStack spacing={5} modifiers={[
+          frame({ maxWidth: Infinity }), accessibilityElement('ignore'), accessibilityLabel('本轮进度'),
+          accessibilityValue('第 ' + (index + 1) + ' 个，共 ' + total + ' 个，已答 ' + completed + ' 个'),
+          ...(reduced ? [] : [animation(Animation.smooth({ duration: .23 }), progress)]),
+        ]}>
+          {Array.from({ length: total }, (_, slot) => (
+            <RoundedRectangle key={slot} cornerRadius={1.5} modifiers={[
+              frame({ height: 3 }), frame({ maxWidth: Infinity }), foregroundStyle(accent),
+              opacity(slot < completed ? 1 : slot === index ? .42 : .14),
+            ]}/>
+          ))}
+        </HStack>
       </VStack>
     </Host>
-    <StudyTrack {...{index,completed,total,reduced}} color={accent} />
-    </View>
   );
 }
 
@@ -204,9 +216,7 @@ export function GradeChoice({ selectedGrade, hasRating, busy, onRegrade }) {
 
 const styles = StyleSheet.create({
   header: { marginHorizontal: 24, height: 70, alignSelf: 'stretch' },
-  toolbar: { height: 54, alignSelf: 'stretch' },
-  // In the place of the system's toolbar, which the other panels have.
-  detailHeader: { marginHorizontal: 16, height: 52, alignSelf:'stretch' },
+  detailHeader: { height: 52, alignSelf:'stretch' },
   correction: { flex: 1, height: 57 },
   firstChoice: { flexDirection: 'row', gap: 10 },
   firstButton: { minHeight: 48 },

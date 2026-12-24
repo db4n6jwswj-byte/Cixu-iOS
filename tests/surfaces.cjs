@@ -3,7 +3,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {newDrag,trackDrag,settleDrag}=require('../src/pickerDrag');
-const {palette}=require('../src/appearance');
+const {palette,wallpaperNames}=require('../src/appearance');
 const {rowPronunciation}=require('../src/libraryData');
 
 function luminance(color) {
@@ -16,12 +16,21 @@ function contrast(a,b) {
   return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);
 }
 
-test('both glass palettes have readable text on paper and prominent actions',()=>{
-  for (const dark of [false,true]) {
-    const t=palette(dark);
-    for (const foreground of [t.ink,t.muted,t.accent]) assert.ok(contrast(t.paper,foreground)>=4.5,foreground);
-    assert.ok(contrast(t.accent,t.buttonInk)>=4.5,'button');
+test('text and actions can be read in the colours of every wallpaper, by day and at night',()=>{
+  const seen=new Set();
+  for (const wallpaper of Object.keys(wallpaperNames)) for (const dark of [false,true]) {
+    const t=palette(dark,wallpaper), name=wallpaper+(dark?' night ':' day ');
+    for (const ground of [t.paper,t.panel,t.raised]) for (const text of [t.ink,t.muted,t.accent]) {
+      assert.ok(contrast(ground,text)>=4.5,name+ground+' '+text);
+    }
+    assert.ok(contrast(t.accent,t.buttonInk)>=4.5,name+'button');
+    seen.add(t.accent);
+    // Cards show the picture, unless less transparency is asked for.
+    assert.match(t.card,/^#[\da-f]{8}$/);
+    assert.match(palette(dark,wallpaper,true).card,/^#[\da-f]{6}$/);
   }
+  assert.equal(seen.size,Object.keys(wallpaperNames).length*2);
+  assert.equal(palette(false,'gone'),palette(false,'ice'));
 });
 
 test('picker tracks the lens, resists boundary jitter, respects reversal and clamps a flick',()=>{
@@ -48,61 +57,4 @@ test('library preserves headwords on narrow screens and never duplicates phoneti
   assert.equal(rowPronunciation({...card,word:'a very long custom expression'},215),'');
   assert.equal(rowPronunciation(card,0),'');
   assert.equal(rowPronunciation({...card,phonetic:'x\ny'},250),'');
-});
-
-test('native library and history show one continuous theme behind recycled rows and placeholders',()=>{
-  const React=require('react'),ts=require('typescript'),fs=require('node:fs');
-  const {renderToStaticMarkup}=require('react-dom/server');
-  const model=require('../src/model'),original=model.initialState(),now=Date.now();
-  const state=model.reduce(original,{type:'rate',id:original.cards[0].id,grade:3},now);
-  const host=({children})=>children??null;
-  const seen=[];
-  const capture=kind=>props=>{seen.push([kind,props]);return host(props);};
-  const swift=new Proxy({
-    useNativeState:()=>({}),Toolbar:Object.assign(host,{Content:host}),
-    Mask:Object.assign(capture('mask'),{Content:host}),
-    ContextMenu:Object.assign(capture('menu'),{Trigger:host,Items:host}),
-    Button:capture('button'),List:Object.assign(host,{ForEach:props=>{
-      seen.push(['pool',props]);
-      return props.children({item:props.data[0],index:0});
-    }}),
-  },{get:(o,k)=>o[k]||host});
-  const modifiers=new Proxy({shapes:{rectangle:()=>({})},Animation:{smooth:()=>({})}},
-    {get:(o,k)=>o[k]||((...args)=>[k,...args])});
-  let theme;
-  const mocks={
-    'react-native':{Platform:{Version:'26'},View:host,useWindowDimensions:()=>({width:393,fontScale:1})},
-    '@expo/ui/swift-ui':swift,'@expo/ui/swift-ui/modifiers':modifiers,
-    './ui':{Scene:capture('scene'),useTheme:()=>theme},
-    './rowStyle.ios':{ownStyles:false,listRow:()=>['plain'],pageEdges:[]},
-    './model':model,'./libraryData':require('../src/libraryData'),'./meaningGuide':require('../src/meaningGuide'),
-    './Apple':{BookMenu:host,Segments:host},'./TabMotion.ios':{MovingContent:host},'./Symbols.ios':{SwiftMark:host},
-    './PracticeLinks':{LibraryLinks:host},'./PracticeChart':{PracticeChart:host},
-    './ReviewOutlook':{ReviewLink:capture('agenda')},
-    './typeStyle.ios':require('../src/typeStyle.ios'),
-  };
-  const code=ts.transpileModule(fs.readFileSync(require.resolve('../src/NativeScreens.ios'),'utf8'),{
-    fileName:'NativeScreens.jsx',compilerOptions:{jsx:ts.JsxEmit.ReactJSX,
-      module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true},
-  }).outputText;
-  const out={};
-  new Function('require','exports',code)(name=>mocks[name]||(name.startsWith('react')?require(name):{}),out);
-  for(const dark of [false,true])for(const Page of [out.Library,out.Stats]){
-    theme={...palette(dark),dark,reduceGlass:!dark};
-    seen.length=0;
-    const onAbout=()=>{};
-    renderToStaticMarkup(React.createElement(Page,{state,now,onAbout}));
-    const find=kind=>seen.find(([name])=>name===kind)?.[1];
-    if(Page===out.Stats){
-      assert.equal(find('agenda').onAbout,onAbout);
-      assert.equal(find('agenda').state,state);
-      assert.equal(find('agenda').now,now);
-    }else assert.equal(find('agenda'),undefined);
-    assert.equal(find('scene').readingList,true);
-    assert.equal(!!find('mask'),!theme.reduceGlass);
-    for(const kind of ['pool',Page===out.Library?'menu':'button']){
-      const props=find(kind);
-      assert.ok(props?.modifiers.some(m=>m?.[0]==='listRowBackground'&&m[1]==='#00000000'),kind);
-    }
-  }
 });

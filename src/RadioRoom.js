@@ -1,341 +1,241 @@
-import React,{memo as memoize,useEffect,useId,useMemo,useRef,useState} from 'react';
-import {Animated,AppState,Easing,Platform,Pressable,ScrollView,StyleSheet,View,useWindowDimensions} from 'react-native';
-import {PanelScroll} from './PanelScroll';
-import Svg,{Circle,Defs,G,LinearGradient,Path,Rect,Stop} from 'react-native-svg';
-import {Glyph,Label,pressedText,useTheme,feedback} from './ui';
-import {observeTouchAxis} from './gestureAxis';
-import {studyExamples} from './dictionary';
-import {guideExamples} from './readingGuide';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
+import {Animated, AppState, Easing, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
+import Svg, {Circle, G, Path} from 'react-native-svg';
+import {Glyph, Label, pressedText, useTheme} from './ui';
+import {PixelSurface} from './PixelSurface';
+import {RoomBar} from './Room';
+import {useNativeDriver} from './Strip';
+import {feedback} from './feedback';
 import {stopVoice} from './pronunciation';
-import {radioCues,radioPlayer} from './radioQueue';
+import {studyExamples} from './dictionary';
+import {useBack} from './back';
+import {radioCues, radioPlayer} from './radioQueue';
 
-const native=Platform.OS!=='web';
-const skyline=Array.from({length:32},(_,i)=>({x:i*10,y:66+(i*19+i*i*7)%27}));
-const Stamp=memoize(function Stamp(/** @type {{dark:boolean}} */ {dark}){
-  const key='tower'+useId().replace(/[^a-z0-9]/gi,'');
-  const sky=dark?['#222444','#763E56','#FC9059']:['#EB855A','#FFBC79','#FFDB94'];
-  const ink=dark?'#231F31':'#773B38';
-  return <Svg width="100%" height="100%" viewBox="0 0 320 134" preserveAspectRatio="xMidYMid slice">
-    <Defs><LinearGradient id={key} x1="0%" x2="0%" y1="0%" y2="100%">
-      <Stop offset="0" stopColor={sky[0]}/><Stop offset=".52" stopColor={sky[1]}/><Stop offset="1" stopColor={sky[2]}/>
-    </LinearGradient></Defs>
-    <Rect width="320" height="134" fill={'url(#'+key+')'}/>
-    <Path fill={dark?'#FFDE9F':'#FFF3C2'} d="M29 26h16v2h6v4h4v5h3v16h-3v5h-4v4h-6v2H29v-2h-6v-4h-4v-5h-3V37h3v-5h4v-4h6z"/>
-    <Path fill={sky[1]} d="M14 51h31v2H14zm8 7h31v2H22z"/>
-    <Path fill="#FFE6C4" opacity={dark?.33:.74} d="M0 41h9v-4h19v3h12v2H0zm60-21h16v-4h9v-3h18v4h10v3h19v2H60zm132-6h36v2h-36zm52 31h16v-4h11v-3h13v3h7v3h29v3h-76z"/>
-    {[[15,17],[56,9],[303,56],[238,29],[151,15],[288,9],[265,24],[66,39],[312,30]].map(([x,y])=>
-      <Path key={x} fill="#FFFAD5" d={`M${x} ${y}h2v2h-2z`}/>)}
-    <G fill={ink}>
-      {skyline.map(({x,y},i)=><G key={i}><Rect x={x} y={y} width={11} height={116-y} opacity={i%3===1?.69:.42}/>
-        <Path d={`M${x+1} ${y+4}h2v2h-2zm4 0h2v2h-2zm0 6h2v2h-2z`} fill="#FFD18A"/></G>)}
-      <Path d="M0 82h19v6h11V73h17v15h15v8h200V80h15v13h22V78h12v10h9v46H0z"/>
-      <Path d="M280 19l-11 76h4l7-58 7 58h4zM279 9h2v23h-2zm-6 24h14v4h-14zm0 23h14v3h-14zm-4 18h22v3h-22z"/>
-      <Path d="M277 39l8 17-12 20m10-37-8 17 12 20" stroke={ink} strokeWidth="1.5" fill="none"/>
-      <Rect x="278" y="12" width="4" height="5" fill="#FFF0A4"/>
-      <Path d="M263 8l-5 7 5 7m34-14 5 7-5 7M270 11l-3 4 3 4m20-8 3 4-3 4" stroke="#FFF3D2" strokeWidth="1.7" fill="none"/>
-      <Path fill="#FFAC56" d="M4 88h4v4H4zm8 0h4v4h-4zm22-10h4v6h-4zm6 0h4v6h-4zm264 8h4v4h-4zm-18 15h6v4h-6z"/>
-    </G>
-    <Path fill="#EC8351" opacity=".6" d="M0 112h320v22H0z"/>
-    <Path fill={ink} d="M0 117h320v4H0zm0 8h110v2H0zm246 2h74v2h-74z"/>
-  </Svg>;
-});
-function Spool({spin,left}){
-  return <Animated.View style={{position:'absolute',left,top:'34%',width:'14%',aspectRatio:1,transform:[{rotate:spin}]}}>
-    <Svg width="100%" height="100%" viewBox="0 0 26 26">
-      <Circle cx={13} cy={13} r={12} fill="#FDE1AC"/>
-      <Circle cx={13} cy={13} r={7} fill="#34232A"/>
-      {[0,60,120,180,240,300].map(a=><Rect key={a} x={11.6} y={4} width={2.8} height={5}
-        fill="#FDE1AC" transform={'rotate('+a+' 13 13)'}/>)}
-    </Svg>
-  </Animated.View>;
-}
-export function RadioArt({dark,compact=false,playing=false,progress=0}){
-  const tape=useRef(new Animated.Value(0)).current;
-  useEffect(()=>{
-    if(!playing||compact)return;
-    const run=Animated.loop(Animated.timing(tape,{toValue:1,duration:2900,easing:Easing.linear,
-      isInteraction:false,useNativeDriver:native}));
-    run.start();
-    return ()=>run.stop();
-  },[playing,compact,tape]);
-  const spin=tape.interpolate({inputRange:[0,1],outputRange:['0deg','360deg']});
-  const p=Math.min(1,Math.max(0,progress));
-  return <View pointerEvents="none" accessible={false} style={[StyleSheet.absoluteFill,{alignItems:'center',justifyContent:'center',overflow:'hidden'}]}>
-    <View style={StyleSheet.absoluteFill}><Stamp dark={dark}/></View>
-    <View style={{width:'55%',aspectRatio:1.76,top:'4%'}}>
-      <Svg width="100%" height="100%" viewBox="0 0 176 100">
-        <Rect x={2} y={5} width={174} height={95} rx={7} fill="#24212A"/>
-        <Rect width={174} height={95} rx={7} fill="#CA6440"/>
-        <Rect width={174} height={91} rx={7} fill="#FFEDBE"/>
-        <Rect x={9} y={8} width={156} height={65} rx={4} fill="#662F30"/>
-        <Path fill="#FFA640" d="M9 18h156v9H9z"/><Path fill="#F2672F" d="M9 27h156v13H9z"/>
-        <Path fill="#BD3522" d="M9 40h156v11H9z"/><Path fill="#E57A46" d="M9 67h156v3H9z"/>
-        <Path fill="#FFE1A2" d="M13 12h21v2H13zm26 0h4v2h-4zm96 0h26v2h-26z"/>
-        <Rect x={27} y={24} width={120} height={45} rx={22} fill="#231F2A"/>
-        <Circle cx={49} cy={46.4} r={20-5*p} fill="#855342"/>
-        <Circle cx={125} cy={46.4} r={15+5*p} fill="#855342"/>
-        <Rect x={73} y={39} width={28} height={14} rx={2} fill="#DEAC70"/>
-        <Rect x={75+22*p} y={39} width={2.3} height={14} fill="#E34619"/>
-        <Path fill="#E3A35F" d="M31 91l6-15h100l6 15z"/>
-        {[7,167].map(x=><G key={x}>{[6,85].map(y=><Circle key={y} cx={x} cy={y} r={2} fill="#7E493B"/>)}</G>)}
-        <Circle cx={48} cy={85} r={3.5} fill="#231F2A"/><Circle cx={126} cy={85} r={3.5} fill="#231F2A"/>
-        <Rect x={62} y={82} width={9} height={6} rx={1} fill="#231F2A"/><Rect x={103} y={82} width={9} height={6} rx={1} fill="#231F2A"/>
-      </Svg>
-      <Spool spin={spin} left="21%"/><Spool spin={spin} left="64%"/>
-    </View>
-  </View>;
-}
-
-const light={paper:'#FFF1D3',ink:'#211F1C',muted:'#674C3D',accent:'#A53912',dial:'#DCA77C',flare:'#EA4814'};
-const night={paper:'#282026',ink:'#FFF1D7',muted:'#DBBCA3',accent:'#FFAC77',dial:'#744939',flare:'#FF804B'};
-const modes=[.8,1,1.2];
 const symbols={
   prev:'M4 4h3v16H4z M20 4L8 12l12 8z',next:'M17 4h3v16h-3z M4 4l12 8L4 20z',
   play:'M5 3l15 9L5 21z',stop:'M5 5h14v14H5z',
 };
-const mono=Platform.OS==='ios'?'Menlo':'monospace';
-const stationWidth=66;
-function Button({name,icon,press,c,large=false,disabled=false}){
-  const size=large?55:30;
+const station=66;
+const marks=[13,20,13,19,13,37,13,19,13,20,13];
+
+function Button({name,icon,onPress,large=false,disabled=false}) {
+  const t=useTheme(), size=large?58:30;
   return <Pressable accessibilityRole="button" accessibilityLabel={name} disabled={disabled} accessibilityState={{disabled}}
-    onPress={press} style={({pressed})=>[s.transport,{opacity:disabled?.26:pressed?.5:1}]}>
-    <Svg width={size} height={size} viewBox="0 0 24 24">
-      <Path fill={large?c.flare:c.ink} d={symbols[icon]}/>
-    </Svg>
+    onPress={onPress} style={({pressed})=>[styles.transport,{opacity:disabled?.26:1},pressed&&pressedText]}>
+    <Svg width={size} height={size} viewBox="0 0 24 24"><Path fill={large?t.flare:t.ink} d={symbols[icon]}/></Svg>
   </Pressable>;
 }
 
-// The two winds of tape share a single transport. The same belt follows the
-// changing diameters, while the spindles rotate independently of the lettering.
-function Drive({playing,progress,c}){
-  const tape=useRef(new Animated.Value(0)).current;
+// The tape leaves the edge of a reel in a straight line, turns around the small
+// roller below it and runs through the head. Both ends touch, whatever the size
+// of the reel. `side` is -1 on the left and 1 on the right.
+const axle=44, roller={x:32,y:88,r:4};
+function run(radius,side) {
+  // The middle of the tape lies inside the edge, so that the outsides meet.
+  const r=radius-1, down=roller.y-axle;
+  const turn=Math.atan2(down,roller.x)-Math.acos((r-roller.r)/Math.hypot(roller.x,down));
+  const at=(x,y,r)=>(100+side*(50+x+r*Math.cos(turn))).toFixed(2)+' '+(y+r*Math.sin(turn)).toFixed(2);
+  return {reel:at(0,axle,r),bend:at(roller.x,roller.y,roller.r),end:100+side*(50+roller.x)+' '+(roller.y+roller.r)};
+}
+
+// The tape goes from one reel to the other as the group is read.
+function Tape({playing,progress}) {
+  const t=useTheme();
+  const reel=useRef(new Animated.Value(0)).current;
   useEffect(()=>{
-    if(!playing)return;
-    const run=Animated.loop(Animated.timing(tape,{toValue:1,duration:3000,easing:Easing.linear,
-      isInteraction:false,useNativeDriver:native}));
-    run.start();
-    return ()=>run.stop();
-  },[playing,tape]);
-  const spin=tape.interpolate({inputRange:[0,1],outputRange:['0deg','360deg']});
-  const left=46-progress*13,right=79-left;
+    if (!playing) return;
+    const spin=Animated.loop(Animated.timing(reel,{toValue:1,duration:3000,easing:Easing.linear,isInteraction:false,useNativeDriver}));
+    spin.start();
+    return ()=>spin.stop();
+  },[playing,reel]);
+  const rotate=reel.interpolate({inputRange:[0,1],outputRange:['0deg','360deg']});
+  // Even the full reel stays above the tape at the bottom.
+  const left=42-progress*10, right=74-left;
+  const from=run(left,-1), to=run(right,1), bend='A'+roller.r+' '+roller.r+' 0 0 0 ';
   return <View style={{width:'100%',aspectRatio:2}}>
     <Svg width="100%" height="100%" viewBox="0 0 200 100">
-      <Path d={`M${50-left} 48 Q${50-left} 72 17 92 L183 92 Q${150+right} 72 ${150+right} 48`}
-        strokeWidth={2} stroke={c.ink} fill="none"/>
+      <Path d={'M'+from.reel+'L'+from.bend+bend+from.end+'L'+to.end+bend+to.bend+'L'+to.reel} strokeWidth={2} stroke={t.ink} fill="none"/>
       {[[50,left],[150,right]].map(([x,r])=><G key={x}>
-        <Circle cx={x} cy={48} r={r} fill={c.ink}/>
-        <Circle cx={x} cy={48} r={r-4} fill="none" stroke={c.paper} opacity={.25}/>
-        <Circle cx={x} cy={48} r={r-7} fill="none" stroke={c.paper} opacity={.16}/>
-        <Circle cx={x} cy={48} r={24} fill={c.paper}/>
-        <Circle cx={x} cy={48} r={10} fill={c.ink}/>
-        <Circle cx={x} cy={48} r={4} fill={c.flare}/>
+        <Circle cx={x} cy={axle} r={r} fill={t.ink}/>
+        <Circle cx={x} cy={axle} r={r-3} fill="none" stroke={t.paper} opacity={.25}/>
+        <Circle cx={x} cy={axle} r={r-6} fill="none" stroke={t.paper} opacity={.16}/>
+        <Circle cx={x} cy={axle} r={24} fill={t.raised}/>
+        <Circle cx={x} cy={axle} r={10} fill={t.ink}/>
+        <Circle cx={x} cy={axle} r={4} fill={t.flare}/>
       </G>)}
-      <Path fill={c.flare} d="M81 85h38v12H81z"/>
-      <Path fill={c.ink} d="M85 85h3v12h-3zm26 0h3v12h-3z"/>
-      <Circle cx={18} cy={88} r={4} fill={c.ink}/><Circle cx={182} cy={88} r={4} fill={c.ink}/>
+      <Path fill={t.flare} d="M81 86h38v12H81z"/>
+      <Path fill={t.ink} d="M85 86h3v12h-3zm27 0h3v12h-3z"/>
+      {[-1,1].map(side=><Circle key={side} cx={100+side*(50+roller.x)} cy={roller.y} r={roller.r} fill={t.ink}/>)}
     </Svg>
-    {['12%','62%'].map((left,i)=><Animated.View key={left}
-      style={{position:'absolute',left:i?'62%':'12%',top:'22%',width:'26%',aspectRatio:1,transform:[{rotate:spin}]}}>
+    {/** @type {const} */ (['12%','62%']).map((left,i)=><Animated.View key={left} style={[styles.spokes,{left,transform:[{rotate}]}]}>
       <Svg width="100%" height="100%" viewBox="0 0 52 52">
-        {[0,120,240].map(angle=><Path key={angle} transform={'rotate('+(angle+i*60)+' 26 26)'}
-          d="M19 7Q26 4 33 7L29 14H23z" fill={c.ink}/>)}
+        {[0,120,240].map(angle=><Path key={angle} transform={'rotate('+(angle+i*60)+' 26 26)'} d="M19 7Q26 4 33 7L29 14H23z" fill={t.ink}/>)}
       </Svg>
     </Animated.View>)}
   </View>;
 }
-function Grille({c}){
-  return <View accessible={false} pointerEvents="none" style={{flex:1,aspectRatio:1.16}}>
-    <Svg width="100%" height="100%" viewBox="0 0 116 100">
-      {Array.from({length:15},(_,i)=><Path key={i}
-        d={`M${4+Math.floor(Math.abs(i-7)**1.7)} ${8+i*6} H${112-Math.floor(Math.abs(i-7)**1.7)}`}
-        stroke={c.ink} strokeWidth={3.5} strokeDasharray="3.5 3.5"/>)}
-    </Svg>
-  </View>;
-}
-function Ticks({selected=false,c}){
-  return <View style={{flexDirection:'row',alignItems:'flex-end',height:52}}>
-    {[13,20,13,19,13,37,13,19,13,20,13].map((length,i)=>
-      <View key={i} style={{width:6,alignItems:'center'}}>
-        <View style={{height:i===5&&selected?52:length,width:i===5?(selected?4:2):1,
-          backgroundColor:i===5&&selected?c.flare:c.ink}}/>
-      </View>)}
+
+// Holes in rows, fewer of them towards the top and the bottom.
+const speaker=Array.from({length:13},(_,row)=>{
+  const side=8-Math.floor(Math.abs(row-6)**1.7/7+.3);
+  return Array.from({length:side*2-1},(_,i)=>'M'+((i-side+1)*7+56)+' '+(8+row*7)+'h4').join('');
+}).join('');
+function Ticks({selected=false}) {
+  const t=useTheme();
+  return <View style={styles.ticks}>
+    {marks.map((length,i)=>{
+      const needle=i===5&&selected;
+      return <View key={i} style={{width:6,alignItems:'center'}}>
+        <View style={{height:needle?52:length,width:i===5?(needle?4:2):1,backgroundColor:needle?t.flare:t.ink,opacity:needle?1:.55}}/></View>;
+    })}
   </View>;
 }
 
-export function RadioRoom({cards,onSpeak,onClose,onDetail,memo,sourceLabel,onSource,switcher=null,active=true}){
-  const key=JSON.stringify(cards.map(x=>[x.id,x.word,x.example]));
-  if(!cards.length)return null;
-  return <Player key={key} {...{cards,onSpeak,onClose,onDetail,memo,sourceLabel,onSource,switcher,active}}/>;
+const choices=/** @type {const} */ ([['continuous','连播'],['examples','例句'],['blind','盲听'],['slow','慢速']]);
+
+/** Reads words and their sentences one after the other, like a radio. To speak
+ * along, everything comes twice, with time after it. */
+export function RadioRoom({mode,first,again,onHome,onDetail,onSequence,active}) {
+  const recent=useRef(new Set()).current;
+  const [{round,at},setRound]=useState({round:first,at:0});
+  return <Player key={at} {...{round,shadow:mode==='shadow',onHome,onDetail,onSequence,active}} onAgain={()=>{
+    for (const {id} of round) recent.add(id);
+    const next=again(recent);
+    if (next.length) setRound({round:next,at:at+1});
+  }}/>;
 }
-function Player({cards,onSpeak,onClose,onDetail,memo,sourceLabel,onSource,switcher,active}){
-  const t=useTheme(),c=t.dark?night:light;
+
+function Player({round,shadow,onHome,onDetail,onSequence,active,onAgain}) {
+  const t=useTheme();
   const {height,width}=useWindowDimensions();
-  const small=height<740;
-  const items=useMemo(()=>cards.map(card=>({card,line:guideExamples(card,studyExamples(card),false)[0]})),[cards]);
-  const saved=memo?.radio||{};
-  const [index,setIndex]=useState(()=>Math.max(0,cards.findIndex(v=>v.id===saved.id)));
-  const [opts,settings]=useState({examples:true,continuous:true,rate:1,blind:false,shadow:false,...saved.options});
-  const [pass,setPass]=useState(1);
-  const [reveal,show]=useState(false);
+  const small=height<740, inset=24, count=round.length;
+  const items=useMemo(()=>round.map(card=>({card,line:studyExamples(card)[0]})),[round]);
+  const [index,setIndex]=useState(0);
+  const [options,setOptions]=useState({continuous:true,examples:true,blind:false,slow:false});
   const [status,setStatus]=useState('idle');
-  const [lineLive,highlight]=useState(false);
+  const [step,setStep]=useState({example:false,pass:1});
+  const [shown,setShown]=useState(false);
   const player=useMemo(()=>radioPlayer(stopVoice),[]);
   const current=useRef(index);
-  const queue=useRef(null);
-  const row=items[index],n=items.length;
-  const playing=status==='playing';
-  const visible=!opts.blind||reveal;
-  const [deckWidth,setDeckWidth]=useState(0);
-  const [axis,setAxis]=useState(null);
-  const tuneTouch=useMemo(()=>observeTouchAxis(setAxis),[]);
-  useEffect(()=>{tuneTouch.onTouchCancel();},[active,tuneTouch]);
-  const inset=width<365?19:25;
-  const padding=Math.max(0,(deckWidth-n*stationWidth)/2);
-  const scrollTo=i=>queue.current?.scrollTo({x:Math.max(0,(i+.5)*stationWidth-deckWidth/2),animated:!t.lessMotion});
-  useEffect(()=>{scrollTo(index);},[index,deckWidth,t.lessMotion]);
+  const {card,line}=items[index], playing=status==='playing', visible=!options.blind||shown;
+  const strip=useRef(null);
+  const [room,setRoom]=useState(0);
+  const padding=Math.max(0,room/2-station/2);
   useEffect(()=>{
-    if(memo)memo.radio={id:row.card.id,options:opts};
-  },[row.card.id,opts,memo]);
+    if (room) strip.current?.scrollTo({x:index*station,animated:!t.lessMotion});
+  },[index,room,t.lessMotion]);
+  function stop() {player.stop();setStatus('idle');setStep({example:false,pass:1});}
   useEffect(()=>{
-    if(!active)stop();
-    const sub=AppState.addEventListener('change',s=>{if(s!=='active')stop();});
+    if (!active) stop();
+    const sub=AppState.addEventListener('change',state=>{if (state!=='active') stop();});
     return ()=>{sub.remove();player.stop();};
   },[player,active]);
-  function stop(){
-    player.stop();setStatus('idle');highlight(false);
+  function tune(to) {
+    if (current.current===to) return;
+    current.current=to;setShown(false);setIndex(to);
   }
-  function tune(i){
-    if(current.current!==i){current.current=i;show(false);setIndex(i);}
+  function play(from,config=options) {
+    if (!active) return;
+    tune(from);setStatus('playing');setStep({example:false,pass:1});
+    void player.play(radioCues(items,from,config.examples,config.continuous,shadow),config.slow,onSequence,cue=>{
+      tune(cue.index);setStep({example:cue.example,pass:cue.pass||1});
+    },ok=>{setStep({example:false,pass:1});setStatus(ok&&config.continuous?'finished':'idle');});
   }
-  function play(i,config=opts){
-    if(!active)return;
-    tune(i);highlight(false);setStatus('playing');
-    setPass(1);
-    const plan=radioCues(items,i,config.examples,config.continuous,config.shadow);
-    void player.play(plan,config.rate,onSpeak,cue=>{
-      tune(cue.index);highlight(cue.example);setPass(cue.pass||1);
-    },ok=>{highlight(false);setStatus(ok?(config.continuous?'finished':'done'):'failed');});
-  }
-  function change(key,value){
+  function change(key) {
     feedback('select');
-    const newOpts={...opts,[key]:value};settings(newOpts);
-    if(key==='blind'){show(false);return;}
-    if(playing)play(current.current,newOpts);
-    else setStatus('idle');
+    const next={...options,[key]:!options[key]};
+    setOptions(next);
+    if (key==='blind') setShown(false);else if (playing) play(current.current,next);
   }
-  function seek(i){
-    if(i<0||i>=n)return;
+  function seek(to) {
+    if (to<0||to>=count) return;
     feedback('detent');
-    if(playing)play(i);
-    else {tune(i);setStatus('idle');}
+    if (playing) play(to);else {tune(to);setStatus('idle');}
   }
-  const end=status==='finished';
-  const playLabel=playing?'停止播放':end?'从头播放':status==='failed'?'重新播放':status==='done'?'重听当前词':'开始播放';
-  const word=row.card.word;
-  const line=opts.examples&&row.line;
-  return <View style={{flex:1,backgroundColor:c.paper}}>
-    <View style={[s.row,{paddingHorizontal:12,minHeight:58}]}>
-      <Pressable onPress={()=>{stop();onClose();}} accessibilityRole="button" accessibilityLabel="返回" style={s.key}>
-        <Glyph name="chevron.left" size={19} color={c.ink}/>
-      </Pressable>
-      <Label accessibilityRole="header" style={{fontSize:18,fontWeight:'700',color:c.ink}}>词频电台</Label>
-      {switcher}
-    </View>
-    <PanelScroll directionalLockEnabled scrollEnabled={axis!=='x'} showsVerticalScrollIndicator={false} contentContainerStyle={{paddingBottom:t.bottom+20}}>
-      <View style={{width:'100%',alignSelf:'center',maxWidth:600}}>
-        <View style={[s.row,{gap:10,paddingHorizontal:inset,marginTop:small?0:10}]}>
-          <Pressable accessibilityRole="button" accessibilityLabel="切换词源" onPress={()=>{stop();onSource();}}
-            style={({pressed})=>[s.source,pressed&&pressedText]}>
-            <Label numberOfLines={1} style={{flexShrink:1,fontSize:15,color:c.accent,fontWeight:'700'}}>{sourceLabel}</Label>
-            <Glyph name="chevron.down" size={13} color={c.accent}/>
-          </Pressable>
-          <Label style={{fontFamily:mono,color:c.ink,fontSize:15,fontWeight:'700',fontVariant:['tabular-nums']}}>{index+1} / {n} 轨</Label>
-        </View>
-        <View style={{justifyContent:'center',minHeight:small?69:91,paddingHorizontal:inset-3}}>
-          {visible?<Label testID="radio-current-word" selectable numberOfLines={word.length>18?2:1}
-            adjustsFontSizeToFit minimumFontScale={.4} style={{fontFamily:Platform.OS==='ios'?'HelveticaNeue-CondensedBlack':undefined,
-            color:c.ink,fontSize:Math.min(small?62:80,Math.max(22,(Math.min(width,600)-2*inset)/(Math.min(word.length,18)*.55))),
-            letterSpacing:word.length>12?-.8:-1.9,fontWeight:Platform.OS==='ios'?'normal':'900'}}>{word}</Label>:
-            <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between'}}>
-              {[4,12,20,12,22,34,21,15,22,7,10,22,36,28,10,25,8,5,14,12,24,34,16,29,17,4,6].map((h,i)=>
-                <View key={i} style={{height:h*1.6,width:5,backgroundColor:c.flare,opacity:playing?1:.65}}/>)}
-            </View>}
-        </View>
-        <ScrollView horizontal ref={queue} directionalLockEnabled alwaysBounceVertical={false}
-          {...tuneTouch} scrollEnabled={axis!=='y'} showsHorizontalScrollIndicator={false} onLayout={e=>setDeckWidth(e.nativeEvent.layout.width)}
-          style={{flexGrow:0,marginTop:small?5:9}} contentContainerStyle={{alignItems:'flex-start'}}>
-          {padding>0&&<View pointerEvents="none" style={{width:padding,flexDirection:'row-reverse',overflow:'hidden'}}>
-            {Array.from({length:5},(_,i)=><Ticks key={i} c={c}/>)}
+  const finished=status==='finished';
+  const close=()=>{stop();onHome();};
+  useBack(true,close);
+  const said=finished?'这组听完了':!playing?(shadow?'每句两遍，留出跟读的时间':'点播放，一个接一个地听'):
+    (step.example?'例句':'单词')+(shadow?' · 第 '+step.pass+' 遍':'');
+  const word=card.word;
+  return <View style={styles.fill} onAccessibilityEscape={close}>
+    <RoomBar title={(shadow?'跟读　':'听单词　')+(index+1)+' / '+count} onClose={close} thing={shadow?'shadow':''}/>
+    <ScrollView style={styles.fill} contentInsetAdjustmentBehavior="never" directionalLockEnabled bounces={false} showsVerticalScrollIndicator={false}
+      contentContainerStyle={[styles.content,{paddingBottom:Math.max(t.bottom+8,24)}]}>
+      <View style={[styles.word,{minHeight:small?74:104,paddingHorizontal:inset}]}>
+        {visible?<Label numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.3} style={{fontFamily:Platform.OS==='ios'?'HelveticaNeue-CondensedBlack':undefined,
+          fontWeight:Platform.OS==='ios'?'normal':'900',fontSize:small?60:78,letterSpacing:-1.2}}>{word}</Label>:
+          <View style={styles.wave} accessible accessibilityLabel="单词已隐藏">
+            {[4,12,20,12,22,34,21,15,22,7,10,22,36,28,10,25,8,5,14,12,24,34,16,29,17,4,6].map((h,i)=>
+              <View key={i} style={{height:h*1.6,width:5,borderRadius:2.5,backgroundColor:t.flare,opacity:playing?1:.6}}/>)}
           </View>}
-          {items.map((item,i)=><Pressable accessibilityRole="button" key={i} accessibilityLabel={'跳到第 '+(i+1)+' 轨'}
-            accessibilityState={{selected:i===index}} style={({pressed})=>[s.station,pressed&&pressedText]} onPress={()=>seek(i)}>
-            <Ticks selected={i===index} c={c}/>
-            <Label style={{color:i===index?c.accent:c.ink,fontSize:18,fontFamily:mono,fontWeight:i===index?'800':'400'}}>
-              {String(i+1).padStart(2,'0')}
-            </Label>
-          </Pressable>)}
-          {padding>0&&<View pointerEvents="none" style={{width:padding,flexDirection:'row',overflow:'hidden'}}>
-            {Array.from({length:5},(_,i)=><Ticks key={i} c={c}/>)}
-          </View>}
-        </ScrollView>
-        <View style={{paddingHorizontal:inset}}>
-          <View style={[s.row,{gap:small?16:23,marginTop:small?12:22}]}>
-            <Pressable onPress={()=>{feedback('listen');play(index,{...opts,continuous:false});}} accessibilityRole="button"
-              accessibilityLabel="重听这一轨" style={({pressed})=>[{width:'60%'},pressed&&pressedText]}>
-              <Drive c={c} playing={playing&&!t.lessMotion&&!t.reader} progress={n===1?0:index/(n-1)}/>
-            </Pressable>
-            <Grille c={c}/>
-          </View>
-          <View style={[s.row,{gap:small?16:23,marginTop:small?4:10}]}>
-            <View style={[s.row,{width:'60%'}]}>
-              <Button c={c} name="上一词" icon="prev" disabled={!index} press={()=>seek(index-1)}/>
-              <Button c={c} name={playLabel} large icon={playing?'stop':'play'} press={()=>{
-                feedback('listen');if(playing)stop();else play(end?0:index);
-              }}/>
-              <Button c={c} name="下一词" icon="next" disabled={index===n-1} press={()=>seek(index+1)}/>
-            </View>
-            <View style={{flex:1}}>
-              <Label style={{color:c.accent,fontSize:18,fontFamily:mono,fontWeight:'800',letterSpacing:1}}>CX/FM</Label>
-              <Label accessibilityLiveRegion="polite" style={{color:c.muted,fontSize:13,lineHeight:18,marginTop:4}}>
-                {status==='failed'?'播放中断，点播放重试':playing?
-                  (opts.shadow?(lineLive?'例句 ':'单词 ')+pass+' / 2 遍':lineLive?'正在读例句':'正在读单词'):
-                  end?'本组已播完':opts.shadow?'间隔 2.8 秒':'点卷轴重听'}
-              </Label>
-            </View>
-          </View>
-        </View>
-        <View style={[s.row,{flexWrap:'wrap',justifyContent:'space-between',paddingHorizontal:inset,paddingTop:small?6:12,paddingBottom:small?12:22}]}>
-          {[['continuous',opts.continuous?'连播':'单词'],['examples','例句'],['blind','盲听'],['shadow','跟读'],['rate',opts.rate+'×']].map(([key,label])=>
-            <Pressable key={key} accessibilityRole="button" accessibilityLabel={key==='rate'?'语速 '+label:key==='continuous'?(opts.continuous?'切到单词播放':'切到连续播放'):label}
-              accessibilityHint={key==='shadow'?'开启后每个单词和例句读两遍，中间留出 2.8 秒跟读':undefined}
-              accessibilityState={key==='rate'?{}:{selected:!!opts[key]}} onPress={()=>change(key,key==='rate'?modes[(modes.indexOf(opts.rate)+1)%modes.length]:!opts[key])}
-              style={({pressed})=>[s.option,pressed&&pressedText]}>
-              <View style={{width:6,height:6,backgroundColor:opts[key]?c.accent:c.dial}}/>
-              <Label style={{fontSize:15,color:opts[key]?c.accent:c.muted,fontWeight:opts[key]?'700':'400'}}>{label}</Label>
-            </Pressable>)}
-        </View>
-        <View style={{paddingHorizontal:inset}}>
-          {visible?<View style={{gap:10}}>
-            <Label style={{fontSize:18,lineHeight:27,color:c.ink,fontWeight:'600'}}>{row.card.meaning}</Label>
-            {line&&<Label style={{fontSize:20,fontFamily:t.serif,lineHeight:28,marginTop:4,color:lineLive?c.accent:c.ink}}>{line.en}</Label>}
-            {!!line?.zh&&<Label style={{fontSize:16,lineHeight:24,color:c.muted}}>{line.zh}</Label>}
-            <Pressable accessibilityRole="button" accessibilityLabel="查看词条" onPress={()=>{stop();onDetail(row.card);}} style={s.link}>
-              <Label style={{fontSize:15,color:c.accent}}>查看词条</Label><Glyph name="arrow.right" color={c.accent} size={15}/>
-            </Pressable>
-          </View>:<Pressable accessibilityRole="button" style={[s.link,{minHeight:64}]} onPress={()=>{feedback('select');show(true);}}>
-            <Label style={{fontSize:18,fontWeight:'600',color:c.accent}}>揭晓这一词</Label>
-          </Pressable>}
-        </View>
       </View>
-    </PanelScroll>
+      <ScrollView horizontal ref={strip} showsHorizontalScrollIndicator={false} onLayout={e=>setRoom(e.nativeEvent.layout.width)} style={{flexGrow:0,marginTop:4}}
+        contentContainerStyle={{alignItems:'flex-start'}}>
+        <View pointerEvents="none" style={[styles.margin,{width:padding,flexDirection:'row-reverse'}]}>{[0,1,2].map(i=><Ticks key={i}/>)}</View>
+        {items.map((item,i)=><Pressable accessibilityRole="button" key={i} accessibilityLabel={'第 '+(i+1)+' 个'} accessibilityState={{selected:i===index}}
+          style={({pressed})=>[styles.station,pressed&&pressedText]} onPress={()=>seek(i)}>
+          <Ticks selected={i===index}/>
+          <Label maxFontSizeMultiplier={1.3} style={{color:i===index?t.accent:t.muted,fontSize:15,fontVariant:['tabular-nums'],fontWeight:i===index?'700':'400'}}>{i+1}</Label>
+        </Pressable>)}
+        <View pointerEvents="none" style={[styles.margin,{width:padding,flexDirection:'row'}]}>{[0,1,2].map(i=><Ticks key={i}/>)}</View>
+      </ScrollView>
+      <View style={{paddingHorizontal:inset}}>
+        <View style={[styles.row,{gap:22,marginTop:small?10:20}]}>
+          <Pressable onPress={()=>{feedback('select');play(index,{...options,continuous:false});}} accessibilityRole="button"
+            accessibilityLabel="重听这个词" style={({pressed})=>[{width:'62%'},pressed&&pressedText]}>
+            <Tape playing={playing&&!t.lessMotion&&!t.reader} progress={count===1?0:index/(count-1)}/>
+          </Pressable>
+          <View accessible={false} pointerEvents="none" style={{flex:1,aspectRatio:1.16}}>
+            <Svg width="100%" height="100%" viewBox="0 0 116 100"><Path d={speaker} stroke={t.ink} opacity={.7} strokeWidth={4}/></Svg>
+          </View>
+        </View>
+        <View style={[styles.row,styles.controls]}>
+          <Button name="上一个" icon="prev" disabled={!index} onPress={()=>seek(index-1)}/>
+          <Button name={playing?'停止播放':'播放'} large icon={playing?'stop':'play'}
+            onPress={()=>{feedback('select');if (playing) stop();else play(finished?0:index);}}/>
+          <Button name="下一个" icon="next" disabled={index===count-1} onPress={()=>seek(index+1)}/>
+        </View>
+        <Label accessibilityLiveRegion="polite" style={[styles.said,{color:t.muted}]}>{said}</Label>
+        <View style={styles.choices}>
+          {choices.filter(([key])=>!shadow||key!=='examples').map(([key,label])=><Pressable key={key} accessibilityRole="switch" accessibilityState={{checked:options[key]}} accessibilityLabel={label}
+            onPress={()=>change(key)} style={({pressed})=>[styles.choice,pressed&&pressedText]}>
+            {options[key]?<PixelSurface t={t} tone="action" compact flat/>:null}
+            <Label maxFontSizeMultiplier={1.25} numberOfLines={1} style={{fontSize:15,color:options[key]?t.buttonInk:t.muted,fontWeight:options[key]?'600':'400'}}>{label}</Label>
+          </Pressable>)}
+        </View>
+        {visible?<Pressable accessibilityRole="button" accessibilityHint="查看词条" onPress={()=>{stop();onDetail(card);}}
+          style={({pressed})=>[{gap:9},pressed&&pressedText]}>
+          <View style={[styles.row,{alignItems:'flex-start',gap:10}]}>
+            <Label style={{flex:1,fontSize:18,lineHeight:27,fontWeight:'600'}}>{card.meaning}</Label>
+            <Glyph name="chevron.right" color={t.muted} size={13} style={{marginTop:7}}/>
+          </View>
+          {line?<Label style={{fontSize:19,lineHeight:28,fontFamily:t.serif,color:step.example?t.accent:t.ink}}>{line.en}</Label>:null}
+          {line?.zh?<Label style={{fontSize:16,lineHeight:24,color:t.muted}}>{line.zh}</Label>:null}
+        </Pressable>:<Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&pressedText]} onPress={()=>{feedback('select');setShown(true);}}>
+          <Label style={{fontSize:17,fontWeight:'600',color:t.accent}}>看看是什么词</Label>
+        </Pressable>}
+        {finished?<Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&pressedText]} onPress={()=>{feedback('start');onAgain();}}>
+          <Label style={{fontSize:17,fontWeight:'600',color:t.accent}}>换一组</Label></Pressable>:null}
+      </View>
+    </ScrollView>
   </View>;
 }
-const s=StyleSheet.create({
-  transport:{minHeight:58,minWidth:44,alignItems:'center',justifyContent:'center'},
+
+const styles=StyleSheet.create({
+  fill:{flex:1},
+  content:{flexGrow:1,maxWidth:620,width:'100%',alignSelf:'center'},
   row:{flexDirection:'row',alignItems:'center',justifyContent:'space-between'},
-  option:{minHeight:46,minWidth:50,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:7},
-  source:{flexDirection:'row',alignItems:'center',gap:6,minHeight:44,flexShrink:1},
-  key:{width:52,height:52,justifyContent:'center',alignItems:'center'},
-  link:{minHeight:44,alignItems:'center',flexDirection:'row',gap:9,alignSelf:'flex-start'},
-  station:{width:stationWidth,minHeight:49,alignItems:'center',justifyContent:'center',gap:6,paddingBottom:7},
+  word:{justifyContent:'center'},
+  wave:{flexDirection:'row',alignItems:'center',justifyContent:'space-between'},
+  ticks:{width:66,flexShrink:0,flexDirection:'row',alignItems:'flex-end',height:52},
+  margin:{overflow:'hidden'},
+  station:{width:station,alignItems:'center',gap:6,paddingBottom:7},
+  spokes:{position:'absolute',top:'18%',width:'26%',aspectRatio:1},
+  transport:{minHeight:62,minWidth:62,alignItems:'center',justifyContent:'center'},
+  controls:{justifyContent:'center',gap:26,marginTop:10},
+  said:{fontSize:14,textAlign:'center',marginTop:2},
+  choices:{flexDirection:'row',gap:7,marginTop:16,marginBottom:20},
+  choice:{flex:1,minHeight:40,alignItems:'center',justifyContent:'center'},
+  link:{minHeight:48,justifyContent:'center',alignSelf:'flex-start'},
 });

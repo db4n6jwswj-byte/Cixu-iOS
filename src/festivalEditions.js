@@ -8,12 +8,6 @@ const shelves=[
   ['纪念',['women','arbor','labor','youth','children','teachers','national']],
   ['世界',['valentine','easter','mother','father','halloween','thanks','christmas']],
 ];
-const profiles={
-  spring:'scroll',moon:'orbit',dragon:'current',christmas:'post',
-  newyear:'ticker',laba:'post',kitchen:'scroll',eve:'table',lantern:'scroll',
-  qingming:'current',qixi:'orbit',double9:'scroll',solstice:'post',
-  women:'ticker',arbor:'table',labor:'current',youth:'post',children:'orbit',
-  teachers:'desk',national:'scroll',valentine:'desk',easter:'table',
-  mother:'desk',father:'current',halloween:'ticker',thanks:'table',
-};
-module.exports={shelves,profiles};
+const {festivals}=require('./festivalPolicy');
+const names=Object.fromEntries(festivals.map(({id,title})=>[id,title]));
+module.exports={shelves,names};

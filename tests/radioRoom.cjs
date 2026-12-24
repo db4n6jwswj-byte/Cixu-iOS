@@ -21,11 +21,11 @@ test('a delayed finish cannot override a seek or a stop',async()=>{
   const events=[],jobs=[];
   const player=radioPlayer(()=>events.push('stop'));
   function launch(from){
-    return player.play(radioCues(items,from,true,true),.8,(texts,opts)=>new Promise(resolve=>jobs.push({texts,opts,resolve})),
+    return player.play(radioCues(items,from,true,true),true,(texts,opts)=>new Promise(resolve=>jobs.push({texts,opts,resolve})),
       cue=>events.push(cue.text),ok=>events.push(ok?'end':'error'));
   }
   const first=launch(0);
-  assert.equal(jobs[0].opts.rate,.8);
+  assert.equal(jobs[0].opts.slow,true);
   jobs[0].opts.onStep(0);
   const next=launch(1);
   jobs[0].opts.onStep(1);jobs[0].resolve(true);
@@ -53,9 +53,9 @@ test('shadowing echoes every available cue before moving on, including single-tr
   ]);
   assert.deepEqual(radioCues(items,1,false,false,true).map(s=>s.text),['custom','custom']);
   const player=radioPlayer(()=>{}),events=[];
-  await player.play(cues,.8,async(texts,options)=>{
-    assert.equal(options.gapMs,2800);
-    assert.equal(options.rate,.8);
+  await player.play(cues,true,async(texts,options)=>{
+    assert.equal(options.gap,2800);
+    assert.equal(options.slow,true);
     assert.equal(texts[0],texts[1]);
     options.onStep(0);
     player.stop();

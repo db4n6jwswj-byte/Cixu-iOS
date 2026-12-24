@@ -37,21 +37,13 @@ const bookmark='verdantiaWalk';
 const noteIndex=word=>Math.max(0,notes.findIndex(note=>note.word===word));
 const step=(index,delta)=>((index+delta)%notes.length+notes.length)%notes.length;
 
-// Always resolve a tap against the result of the preceding tap, including
-// multiple presses delivered to React before the next native frame.
-function turn(position,action){
-  const {index,story}=position;
-  if(action.type==='step')return story?position:{index:step(index,action.by),story:false};
-  if(action.type==='story')return {index,story:!story};
-  if(action.type==='pin'){
-    const group=stops[action.stop].notes;
-    const current=notes[index];
-    const i=!story&&current.stop===action.stop
-      ?(group.findIndex(row=>row[0]===current.word)+1)%group.length:0;
-    if(story&&current.stop===action.stop)return {index,story:false};
-    return {index:noteIndex(group[i][0]),story:false};
-  }
-  return position;
+// Always resolve a tap against the result of the one before, also when several
+// come before the next frame. A second tap on a place reads its next word.
+function turn(index,action){
+  if(action.by)return step(index,action.by);
+  const group=stops[action.stop].notes,here=notes[index];
+  const i=here.stop===action.stop?(group.findIndex(([word])=>word===here.word)+1)%group.length:0;
+  return noteIndex(group[i][0]);
 }
 
-module.exports={stops,notes,bookmark,noteIndex,step,turn};
+module.exports={stops,notes,bookmark,noteIndex,turn};

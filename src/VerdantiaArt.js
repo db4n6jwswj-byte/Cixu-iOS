@@ -2,32 +2,13 @@ import React,{memo,useEffect,useMemo,useRef,useState} from 'react';
 import {Animated,Easing,Platform,StyleSheet,View} from 'react-native';
 import {Image} from 'expo-image';
 import Svg,{G,Path} from 'react-native-svg';
-import {Wash} from './GlassField';
-import {SceneLight} from './SceneLight';
 
 const light=require('../assets/verdantia/day.webp');
 const dusk=require('../assets/verdantia/night.webp');
-export const verdantiaPlate=dark=>dark?dusk:light;
+const verdantiaPlate=dark=>dark?dusk:light;
 // iOS can initially lay out a SwiftUI bottom sheet in a 1pt host. Never
 // cache a decode at that size, even when the same art is also a thumbnail.
 const fullSize={allowDownscaling:false,useAppleWebpCodec:false,transition:0,accessible:false};
-export const skyColor=dark=>dark?'#122B42':'#E1F1E9';
-// The three reading surfaces look towards the falls, the track and the
-// cafe respectively. Keep the centre of the page free of image contrast.
-export function VerdantiaBackdrop({t,route,home}){
-  const sky=skyColor(t.dark);
-  return <View pointerEvents="none" style={[StyleSheet.absoluteFill,{backgroundColor:t.paper,overflow:'hidden'}]}>
-    <Wash colors={[sky,t.paper]} locations={[0,.46]}/>
-    {!t.reduceGlass&&<SceneLight id="verdantia" dark={t.dark} home={home} bottom={t.bottom} glow={t.glow}/>}
-    {!home&&!t.reduceGlass&&<View style={{position:'absolute',top:0,left:0,right:0,height:route===3?270:322,overflow:'hidden'}}>
-      <Image source={verdantiaPlate(t.dark)} {...fullSize} contentFit="cover"
-        style={{position:'absolute',width:'185%',height:'160%',left:route===2?'-85%':route===1?'-21%':'0%',
-          top:route===3?'-55%':'-19%',opacity:t.dark?.37:.31}}/>
-      <Wash colors={[sky+'99',sky+'41',t.paper+'a6',t.paper]} locations={[0,.27,.61,1]}/>
-      <Wash angle={90} colors={[sky+'9c',sky+'40',sky+'00']} locations={[0,.42,1]}/>
-    </View>}
-  </View>;
-}
 const native=Platform.OS!=='web';
 const lerp=(clock,inputRange,outputRange)=>clock.interpolate({inputRange,outputRange});
 

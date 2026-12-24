@@ -18,7 +18,9 @@ function visitWord(trail,item) {
 
 // SheetStage unmounts the atlas while a detail or editor is above it. Resolve
 // every saved id again, including earlier stops that can still be revisited.
+/** @param {any[]|null|undefined} saved @param {any[]} cards @param {any} [initial] */
 function restoreTrail(saved,cards,initial) {
+  /** @type {any[]} */
   const trail=[];
   for (const frame of saved?.length?saved:initial?[start(initial)]:[]) {
     const old=frame.card;
@@ -37,7 +39,7 @@ const stop=new Set(('the this that these those have has had get got should would
   'into from with without over under where when what why whom who whose how through about onto off than and but '+
   'not nor for its was are will were been being your you one ones two done doing did does make take sth somebody '+
   'something someone really very all only also such other another oneself himself herself them myself can may must').split(' '));
-const keywords=text=>new Set((normalize(text).match(/[a-z]+(?:-[a-z]+)*/g)||[]).filter(w=>w.length>2&&!stop.has(w)));
+const keywords=text=>new Set([...normalize(text).match(/[a-z]+(?:-[a-z]+)*/g)||[]].filter(w=>w.length>2&&!stop.has(w)));
 const isBeijing=p=>p.province==='北京'||p.region?.startsWith('北京')||/^(?:bj-|beijing-|\d{4}-beijing$)/.test(p.id);
 
 // The book, never the learner's cards, is the source of exam and usage evidence.
@@ -70,7 +72,7 @@ async function buildIndex(book,guideFor,pause) {
 
 let pending;
 function atlasIndex() {
-  if (!pending) pending=buildIndex(require('./readingBook'),require('./readingGuide').guideFor,
+  if (!pending) pending=buildIndex(require('./readingBook'),require('./reference').guideFor,
     ()=>new Promise(resolve=>setTimeout(resolve,0))).catch(error=>{pending=null;throw error;});
   return pending;
 }

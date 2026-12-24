@@ -137,7 +137,7 @@ function motionStyle(clock,inputRange,{width,height,frames}) {
   return {width,height,opacity,transform};
 }
 
-function actorStyle(clock,inputRange,{kind,frames,width,height,count}){
+function actorStyle(clock,inputRange,{kind,frames,width,height,count,lifted}){
   function field(key,suffix=''){
     return clock.interpolate({inputRange,outputRange:frames.map(f=>suffix?f[key]+suffix:f[key])});
   }
@@ -147,22 +147,28 @@ function actorStyle(clock,inputRange,{kind,frames,width,height,count}){
   const transform=[{translateX:field('x')},{translateY:field('y')}];
   if(kind==='carp')transform.push({rotate:field('angle','deg')});
   const shift=pixelField(clock,frames.map(f=>({u:-f.cell*width})),'u');
-  return {kind,box:{width,height,opacity:field('opacity'),transform},
+  return {kind,lifted,box:{width,height,opacity:field('opacity'),transform},
     strip:{width:width*count,height,transform:[{translateX:shift}]}};
 }
 
-function Particles({id,dark,top,active=true}) {
+/** @param {{id:string,dark:boolean,top:number,active?:boolean,horizon?:any}} props `horizon` is where the words of the page begin. */
+function Particles({id,dark,top,active=true,horizon=undefined}) {
   const {width,height,fontScale}=useWindowDimensions();
   const [clock]=useState(()=>new Animated.Value(0));
   const paused=useRef(0);
   const plan=useMemo(()=>{
     const spec=particlesFor(id,{width,height,fontScale},top);
     if (!spec) return null;
-    return {ms:spec.ms,actors:spec.actors.map(a=>actorStyle(clock,spec.inputRange,a)),
+    // Whoever crosses the picture stays above the words, wherever they begin,
+    // but never climbs as far as the houses.
+    const {text,highest}=spec;
+    const lift=horizon&&{transform:[{translateY:horizon.interpolate({
+      inputRange:[text+highest,text],outputRange:[highest,0],extrapolateLeft:'clamp'})}]};
+    return {ms:spec.ms,lift,actors:spec.actors.map(a=>actorStyle(clock,spec.inputRange,a)),
       tracks:[...spec.tracks,...spec.near].map(track=>({
       kind:track.kind,style:motionStyle(clock,spec.inputRange,track),
     }))};
-  },[clock,id,width,height,fontScale,top]);
+  },[clock,id,width,height,fontScale,top,horizon]);
 
   useEffect(()=>{
     if (!plan||!active) return;
@@ -195,11 +201,13 @@ function Particles({id,dark,top,active=true}) {
   if (!plan) return null;
   return <View pointerEvents="none" accessible={false} accessibilityElementsHidden
     importantForAccessibility="no-hide-descendants" style={styles.layer}>
-    {plan.actors.map(({kind,box,strip},index)=>
-      <Animated.View key={kind+index} style={[styles.sprite,styles.mask,box]}>
-        <Animated.View style={[styles.sprite,strip]}>
-          <Image source={strips[kind]} transition={0} contentFit="fill" accessible={false}
-            allowDownscaling={false} style={StyleSheet.absoluteFill}/>
+    {plan.actors.map(({kind,lifted,box,strip},index)=>
+      <Animated.View key={kind+index} style={[StyleSheet.absoluteFill,lifted&&plan.lift]}>
+        <Animated.View style={[styles.sprite,styles.mask,box]}>
+          <Animated.View style={[styles.sprite,strip]}>
+            <Image source={strips[kind]} transition={0} contentFit="fill" accessible={false}
+              allowDownscaling={false} style={StyleSheet.absoluteFill}/>
+          </Animated.View>
         </Animated.View>
       </Animated.View>)}
     {plan.tracks.map(({kind,style},index)=>

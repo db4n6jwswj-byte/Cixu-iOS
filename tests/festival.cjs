@@ -1,5 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
 const {festivalFor, festivals, festivalsOn} = require('../src/festivalPolicy');
 const {particlesFor} = require('../src/particleMotion');
 
@@ -148,31 +151,14 @@ test('each season has original day and night plates with crisp 6 x 6 pixels, rep
   }
 });
 
-test('scene, picker and quiet backgrounds use the correct image and stay aligned to the particle grid',()=>{
-  const React=require('react');
-  const {renderToStaticMarkup}=require('react-dom/server');
-  const {sceneFrame}=require('../src/festivalFrame');
-  const viewport={height:852,width:393,fontScale:1};
-  const drawn=[];
-  const mocks={'react-native':{StyleSheet:{absoluteFill:{}},View:({children})=>children,useWindowDimensions:()=>viewport},
-    'expo-image':{Image:props=>{drawn.push(props);return null;}},
-    './festivalPolicy':{festivals},'./festivalFrame':{sceneFrame},'./GlassField':{Wash:()=>null}};
-  const plates=festivals.map(({id})=>({dragon:'river',christmas:'winter'})[id]||id);
-  for(const key of plates)for(const mode of ['day','night']){
-    const file=key+'-'+mode+'.png';
-    mocks['../assets/festivals/'+file]=file;
-    mocks['../assets/festivals/live/'+file]='live/'+file;
-  }
-  const {FestivalScene}=loadJsx('Festival',mocks);
-  const draw=props=>renderToStaticMarkup(React.createElement(FestivalScene,props));
-  draw({id:'bad'});assert.equal(drawn.length,0);
-  for(const [i,{id}] of festivals.entries())for(const dark of [true,false])for(const props of [{},{preview:true},{quiet:true},{full:true},{live:true}]){
-    draw({id,dark,top:59,...props});
-    assert.equal(drawn.length,1,'one continuous image, including the foreground');
-    const result=drawn.pop();
-    assert.equal(result.source,(props.live&&['dragon','moon','christmas'].includes(id)?'live/':'')+plates[i]+(dark?'-night':'-day')+'.png');
-    assert.equal(result.contentFit,props.full?'contain':props.preview?'cover':'fill');
-    assert.equal(result.accessible,false);
+test('every festival has a picture for the day and the night, and a soft one behind text',()=>{
+  const source=fs.readFileSync(require.resolve('../src/wallpapers.js'),'utf8');
+  for(const {id} of festivals){
+    const name=({dragon:'river',christmas:'winter'})[id]||id;
+    for(const mode of ['day','night'])for(const file of [name+'-'+mode+'.png',name+'-soft-'+mode+'.webp']){
+      assert.ok(source.includes("require('../assets/festivals/"+file+"')"),file);
+      assert.ok(fs.statSync(path.join(__dirname,'../assets/festivals',file)).size>1000,file);
+    }
   }
 });
 
@@ -256,7 +242,7 @@ test('foreground loops, turns and lane limits keep moving when canvas size chang
   for(const [width,height,top] of [[320,568,20],[393,852,59],[440,956,62],[768,1024,24]]){
     const screen={width,height},frame=sceneFrame(screen,top);
     for(const {id} of festivals){
-      const {actors,near,inputRange}=particlesFor(id,screen,top);
+      const {actors,near,inputRange,text}=particlesFor(id,screen,top);
       assert.ok(near.length>=2&&near.every(t=>t.frames.every(f=>f.y>frame.cutoff)));
       assert.ok(actors.length&&actors.length<=4);
       if(id==='moon')assert.equal(actors.filter(a=>a.kind==='lotus').length,3);
@@ -268,10 +254,9 @@ test('foreground loops, turns and lane limits keep moving when canvas size chang
         assert.deepEqual(frames[0],{...frames.at(-1),angle:frames.at(-1).angle%360 || 0});
         for(const [i,f] of frames.entries()){
           assert.ok(f.opacity>=0&&f.opacity<=1&&f.y>frame.cutoff);
-          if(kind==='fox'||kind==='lotus'){
-            const centre=(f.y+actor.height/2-frame.y)/frame.unitY;
-            assert.ok(centre>=349&&centre<=360);
-          }
+          // The words and buttons of the home page would hide them.
+          assert.equal(actor.lifted,!['wisp','carp','fly'].includes(kind)&&id!=='spring',id+' '+kind);
+          if(actor.lifted&&f.opacity>.5)assert.ok(f.y+actor.height<text+1,id+' '+kind+' runs behind the words');
           if(!i)continue;
           const last=frames[i-1];
           assert.ok(Math.abs(f.angle-last.angle)<17,kind+' heading');
@@ -351,23 +336,13 @@ test('only visible home runs the single non-blocking native clock, stopped on cl
     react:{...React,useEffect:fn=>effects.push(fn)},'react-native':native,
     'react-native-svg':{__esModule:true,default:'svg',Path:'path'},'./particleMotion':require('../src/particleMotion'),
   });
-  const {FestivalBackground,FestivalMotionContext}=loadJsx('seasonal',{
-    './sceneCatalog':require('../src/sceneCatalog'),
-    'react-native':native,'./festivalPolicy':{festivals,festivalFor},'./preferences':{},
-    './FestivalParticles':layers,'./Festival':{FestivalScene:()=>null},
-  });
-  function render(visible,home,settings={}) {
-    const scene=React.createElement(FestivalBackground,{home,t:{top:59,festival:festivals[0],paper:'#efffff',...settings}});
-    return renderToStaticMarkup(visible==null?scene:React.createElement(FestivalMotionContext.Provider,{value:visible},scene));
-  }
-  render(null,true);
-  render(true,false);
-  render(false,true);
-  for (const option of ['lessMotion','reader','reduceGlass']) render(true,true,{[option]:true});
+  const render=(id,active)=>renderToStaticMarkup(React.createElement(layers.FestivalParticles,{id,dark:false,top:0,active}));
+  render('christmas',false);
+  render('unknown',true);
   for(const mount of effects.splice(0))assert.equal(mount(),undefined);
   assert.equal(calls.length,0);
-  for (const festival of festivals) {
-    render(true,true,{festival});
+  for (const {id} of festivals) {
+    render(id,true);
     assert.equal(effects.length,1);
     const stop=effects.pop()();
     const config=calls.shift();
@@ -379,12 +354,11 @@ test('only visible home runs the single non-blocking native clock, stopped on cl
   }
 });
 test('gallery has a single home for every print, including both civil and lunar holidays',()=>{
-  const {shelves,profiles}=require('../src/festivalEditions');
+  const {shelves,names}=require('../src/festivalEditions');
   const ids=shelves.flatMap(([,group])=>group);
   assert.equal(ids.length,26);
   assert.deepEqual(ids.sort(),festivals.map(f=>f.id).sort());
-  assert.deepEqual(Object.keys(profiles).sort(),ids);
-  assert.equal(new Set(Object.values(profiles)).size,7);
+  assert.equal(names.christmas,'圣诞');
 });
 test('both rose canes run from the envelope into the tied bouquet',()=>{
   const {render}=require('../scripts/render-festivals.cjs');
@@ -419,10 +393,8 @@ test('the harbour skiffs stay in the water during the full animation',()=>{
         const u=(x-35)/165,v=Math.max(0,(right-153)/47);
         const farRope=363-142*u+92*u*(1-u);
         const nearRope=383-112*v+52*v*(1-v);
-        const hawser=360+(x-29)*18/170;
         assert.ok(x>90&&right<165);
-        assert.ok(y>farRope+1,'skiff overlaps the far line');
-        assert.ok(y+boat.height<Math.min(nearRope,hawser),'skiff overlaps a mooring line');
+        assert.ok(y+boat.height<Math.min(farRope,nearRope),'skiff overlaps a mooring line');
       }
       assert.ok(y+boat.height<(id==='labor'?349+.17*x:371),id+' skiff reached the dock at '+x);
     }

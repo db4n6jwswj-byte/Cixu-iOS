@@ -1,41 +1,45 @@
 import React, {createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {
-  AccessibilityInfo, Animated, Appearance, Easing, PanResponder, Platform, Pressable, StyleSheet, Text,
+  AccessibilityInfo, Animated, Appearance, Easing, PanResponder, Platform, Pressable, StyleSheet, Text as PlainText, TextInput,
   useColorScheme, View,
 } from 'react-native';
-import {useFonts} from 'expo-font';
-import {labelFace,pixelName,typefaces} from './typography';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import {GlassField,Wash} from './GlassField';
-import {alpha,blend,glassRecipe,panelPalette} from './glassPalette';
-import {getWallpaper} from './wallpapers';
-import {createAxisLock} from './gestureAxis';
-import {VerdantiaBackdrop} from './VerdantiaArt';
-import {SceneLight} from './SceneLight';
-import {GlassView, isLiquidGlassAvailable} from 'expo-glass-effect';
-import {BlurView} from 'expo-blur';
-import {PixelGlyph,PixelShine} from './PixelGlyph';
+import {GlassField} from './GlassField';
+import {faceFor, pixelText, typefaces} from './typography';
+import {usePixelFont} from './pixelFont';
+import {PixelGlyph, PixelShine} from './PixelGlyph';
 import {PixelKey} from './PixelKey';
 import {pixelMark} from './pixelMarks';
+import {GlassView, isLiquidGlassAvailable} from 'expo-glass-effect';
+import {BlurView} from 'expo-blur';
 import {SvgXml} from 'react-native-svg';
 import {feedback,setFeedbackMode} from './feedback';
 import {newDrag,trackDrag,settleDrag} from './pickerDrag';
-import {readAppearance,palette} from './appearance';
-import {useFestival,FestivalBackground} from './seasonal';
+import {readAppearance,palette,dress} from './appearance';
+import {setChime} from './chime';
 import {readPreference, writePreference} from './preferences';
+import {useSeason} from './season';
+import {dissolve} from './dissolve';
 import {apple} from './Apple';
 import paths from '../assets/icons.json';
 
 const Theme = createContext(null);
 const ios = Platform.OS === 'ios';
 const web = Platform.OS === 'web';
-const localFonts={[pixelName]:require('../assets/fonts/CixuPixel12-Quill.ttf')};
 const hasGlass = ios && isLiquidGlassAvailable();
 export const useTheme = () => useContext(Theme);
 
 function loadAppearance() {
-  try { return readAppearance(JSON.parse(readPreference('appearance')||'{}')); }
-  catch { return readAppearance(null); }
+  try {
+    const saved=JSON.parse(readPreference('appearance')||'{}');
+    // An earlier version kept one choice for festivals and scenes.
+    const scene=readPreference('festival');
+    if (scene&&saved.festive===undefined) {
+      saved.festive=scene!=='off';
+      if (['cape','folio'].includes(scene)) saved.wallpaper=scene;
+    }
+    return readAppearance(saved);
+  } catch { return readAppearance(null); }
 }
 
 export function ThemeProvider({children}) {
@@ -43,12 +47,11 @@ export function ThemeProvider({children}) {
   const [lessMotion,setLessMotion]=useState(false);
   const [reduceGlass,setReduceGlass]=useState(false);
   const [reader,setReader]=useState(false);
-  const [fontsReady]=useFonts(localFonts);
-  const faces=useMemo(()=>typefaces(Platform.OS,fontsReady,reader),[fontsReady,reader]);
   const scheme=useColorScheme();
   const insets=useSafeAreaInsets();
   const dark=appearance.scheme==='auto'?scheme==='dark':appearance.scheme==='dark';
   useLayoutEffect(()=>setFeedbackMode(appearance.haptics),[appearance.haptics]);
+  useLayoutEffect(()=>setChime(appearance.chime),[appearance.chime]);
   // Panels, menus and the keyboard belong to UIKit. Tell it too, or a panel
   // hardly dims a page that is dark while the system is light.
   useLayoutEffect(()=>{
@@ -56,7 +59,10 @@ export function ThemeProvider({children}) {
   },[appearance.scheme]);
   const setOption=(key,value)=>{
     if (key==='haptics') setFeedbackMode(value,true);
-    setAppearance(prev=>!Object.hasOwn(prev,key)||prev[key]===value?prev:readAppearance({...prev,[key]:value}));
+    if (key==='chime') setChime(value,true);
+    const save=()=>setAppearance(prev=>!Object.hasOwn(prev,key)||prev[key]===value?prev:readAppearance({...prev,[key]:value}));
+    // These change every colour that can be seen.
+    if (['scheme','wallpaper','festive'].includes(key)) void dissolve(save);else save();
   };
   useEffect(()=>{
     try {
@@ -91,15 +97,24 @@ export function ThemeProvider({children}) {
     }
     return ()=>subs.forEach(sub=>sub.remove());
   },[]);
-  const season=useFestival(dark);
-  const colors={...palette(dark),...season,dark};
-  const surfaces=panelPalette(colors,getWallpaper(appearance.wallpaper)[dark?'dark':'light']);
-  const value={...appearance, setOption,dark,top:insets.top,bottom:insets.bottom,lessMotion,reduceGlass,reader,
-    ...colors,...surfaces,...faces};
+  const drawn=usePixelFont();
+  const faces=useMemo(()=>typefaces(Platform.OS,drawn,reader),[drawn,reader]);
+  const festival=useSeason(appearance.festive);
+  // What the pages look like now. The chosen wallpaper comes back afterwards.
+  const look=festival||appearance.wallpaper;
+  const value={...appearance, setOption,look,festival,...faces,dark,top:insets.top,bottom:insets.bottom,lessMotion,reduceGlass,reader,
+    ...palette(dark,look,reduceGlass)};
   return <Theme.Provider value={value}>{children}</Theme.Provider>;
 }
 
 export {feedback};
+
+// A room of its own has its own colours, everything in it follows them.
+export function Dressed({colors,children}) {
+  const t=useTheme();
+  const value=useMemo(()=>({...t,...dress(colors,t.dark,t.reduceGlass)}),[t,colors]);
+  return <Theme.Provider value={value}>{children}</Theme.Provider>;
+}
 
 // Everything in a panel stands on the panel, not on the page behind it.
 export function OnPanel({children}) {
@@ -108,24 +123,16 @@ export function OnPanel({children}) {
   return <Theme.Provider value={value}>{children}</Theme.Provider>;
 }
 
-// Keep system controls and definition emphasis in the local exercise colour.
-export function WithAccent({accent,children}) {
-  const t=useTheme();
-  const value=useMemo(()=>({...t,accent}),[t,accent]);
-  return <Theme.Provider value={value}>{children}</Theme.Provider>;
-}
-
-// A definition or toast can sit above running text. Use the densest
-// neutral material here so the letters never share a contrast layer.
+// A word card or a message lies on the text of the page for a moment. It has a
+// piece of the picture of its own, and hides the text below it. Glass is not
+// even drawn in a view that fades in from nothing.
 export function Raised({children,style=undefined}) {
-  return <Glass tone="popup" radius={22} style={style}>{children}</Glass>;
-}
-
-// Text that scrolls fades at the edge of its area. Cut off, it would look like
-// it slides below something that nobody can see.
-export function Fade({edge,color,height}) {
-  return <Wash angle={edge==='top'?180:0} colors={[color,color+'00']}
-    style={{position:'absolute',left:0,right:0,height,[edge]:0}}/>;
+  const t=useTheme();
+  return <View style={[{backgroundColor:t.raised,borderColor:t.line,borderWidth:StyleSheet.hairlineWidth,
+    borderRadius:22,borderCurve:'continuous',boxShadow:t.shadow},style]}>
+    <View pointerEvents="none" style={styles.raised}><Scene kind="raised"/></View>
+    {children}
+  </View>;
 }
 
 // What is being pressed looks the same everywhere: text and rows, or a picture.
@@ -172,26 +179,26 @@ export function Appear({shown,style=undefined,children=null}) {
 const icons={'sunrise':'sunrise','sun.max':'sun','chart.bar':'chart','chart.xyaxis.line':'activity','book':'book',
   'slider.horizontal.3':'tune','gearshape':'tune','magnifyingglass':'search','speaker.wave.2':'volume',
   'arrow.down.doc':'download','arrow.up.doc':'upload','square.and.arrow.up':'upload','square.and.arrow.down':'download',
-  'arrow.uturn.backward':'refresh','arrow.counterclockwise':'refresh','arrow.clockwise':'refresh','xmark':'close','xmark.circle':'close','arrow.down.circle':'download',
+  'arrow.uturn.backward':'undo','arrow.counterclockwise':'restore','arrow.clockwise':'refresh','xmark':'close','xmark.circle':'close','arrow.down.circle':'download',
   'checkmark':'check','checkmark.circle':'check','plus':'plus','chevron.right':'right','chevron.left':'right',
   'chevron.down':'right','chevron.up':'right','arrow.right':'arrow','ellipsis':'grid','pencil':'edit',
   'info.circle':'info','calendar':'calendar','books.vertical':'book','doc.text':'cards',
-  'leaf':'leaf','clock':'clock','waveform':'volume','rectangle.stack':'cards','tray':'archiveBox','scope':'target',
+  'leaf':'leaf','clock':'clock','waveform':'wave','circle.lefthalf.filled':'sun','rectangle.stack':'cards','tray':'archiveBox','scope':'target',
   'bookmark':'badge','arrow.up.right':'arrow','arrow.triangle.2.circlepath':'refresh','square.and.pencil':'edit',
   'clock.arrow.circlepath':'clock','arrow.up.left':'arrow','book.closed':'book',
-  'plus.circle':'plus','hand.tap':'target','line.3.horizontal.decrease':'tune','paintpalette':'leaf'};
+  'plus.circle':'plus','hand.tap':'vibrate','line.3.horizontal.decrease':'tune','paintpalette':'leaf'};
 /** @param {{name:any,size?:number,color?:string,weight?:import('expo-symbols').SymbolWeight,style?:any}} props */
 export function Glyph({name,size=22,color,weight='regular',style=undefined}) {
   const t=useTheme(), {ink}=t;
-  if (pixelMark(name))return <PixelGlyph name={name} size={size} color={color||ink} style={style}/>;
+  if (pixelMark(name)) return <PixelGlyph {...{name,size,style}} color={color||ink}/>;
   if (apple) return <apple.Mark {...{t,name,size,weight,style}} color={color||ink}/>;
   const base=name.replace(/\.fill$/,'');
   const rotate={'chevron.left':'180deg','chevron.down':'90deg','chevron.up':'-90deg','arrow.up.right':'-45deg','arrow.up.left':'-135deg'}[base];
-  const drawing=base==='paintpalette'
-    ?'<path d="M12 2.5a9.5 9.5 0 1 0 0 19c3 0 .1-4.4 2.6-5.7 1.9-.9 6.9.6 6.9-5.3 0-4.4-4.3-8-9.5-8Z"/><path d="M7 10h.1M11 6.8h.1M16.3 8.6h.1M6.9 15h.1" stroke-width="2.8"/>'
-    :base==='play'?'<path d="M6 3v18l15-9Z" fill="'+(color||ink)+'"/>'
-    :base==='questionmark.circle'
+  const drawing=base==='questionmark.circle'
     ?'<circle cx="12" cy="12" r="9.3"/><path d="M9 9a3.1 3.1 0 1 1 4.7 2.6Q12 12.6 12 14m0 2.7v.03"/>'
+    :base==='checklist'?'<path d="M11 6h10M11 12h10M11 18h10M3 6l1.7 1.7L8 4.4M3 12l1.7 1.7L8 10.4M3 18l1.7 1.7L8 16.4"/>'
+    // The sign for the vowel of "the", between the two strokes.
+    :base==='character.phonetic'?'<path d="M6.5 5 3 19M21 5l-3.5 14M9 10.4c1.7-2.1 6-1.7 6 1.9 0 2.3-1.3 3.7-3 3.7s-2.9-1.3-2.9-3.4H15"/>'
     :base==='trash'?'<path d="M3 6h18m-13 0 1-3h6l1 3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>'
     :paths[icons[base]]||paths[base]||paths.info;
   const xml='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="'+(color||ink)+'" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round">'+drawing+'</svg>';
@@ -199,33 +206,26 @@ export function Glyph({name,size=22,color,weight='regular',style=undefined}) {
     <SvgXml xml={xml} width={size} height={size}/></View>;
 }
 
-// Keep refraction behind the content. No material can intercept a touch
-// or reduce the opacity of text. iOS supplies its own highlights.
-function frost(t,recipe,action) {
-  const rim=t.dark?'#fff8fa4a':'#ffffffdc';
-  const shadow=alpha(t.dark?'#08050d':t.ink,action?.13:.085);
-  return {
-    backdropFilter:'blur('+recipe.radius+'px) saturate(135%)',
-    backgroundColor:recipe.back,
-    backgroundImage:action?'linear-gradient(160deg,#ffffff27,#ffffff00 46%,#00000010 90%,#ffffff1d)':
-      'linear-gradient(156deg,'+(t.dark?'#ffffff12':'#ffffff65')+',#ffffff00 42%,#00000004 80%,#ffffff12)',
-    boxShadow:'inset 0 1px 1px '+rim+', inset 0 -1px 1px #ffffff25, 0 4px 14px '+shadow,
-  };
-}
-export function Glass({children=null,style=undefined,radius=25,tint=undefined,tone=tint?'action':'control'}) {
+// Browser previews lack Apple's compositor. Use a translucent highlight
+// here only, leaving the iOS lens and its shadows entirely system-drawn.
+const frost=dark=>({
+  backdropFilter:'blur(22px) saturate(150%)',
+  backgroundImage:dark?'linear-gradient(155deg,#5d77947d,#1e314a96)':'linear-gradient(150deg,#ffffffc9,#f4faff69)',
+  boxShadow:dark?'inset 0 1px 1px #e0f4ff47,0 3px 16px #09284b24':
+    'inset 0 1px 2px #ffffff,inset 0 -1px 1px #93b2db33,0 3px 15px #264f8712',
+});
+
+export function Glass({children=null,style=undefined,radius=25,shine=false}) {
   const t=useTheme();
   const shape=/** @type {const} */ ({borderRadius:radius,borderCurve:'continuous'});
-  const recipe=glassRecipe(t,tone,tint);
-  const action=tone==='action';
-  const surface=[StyleSheet.absoluteFill,shape];
   return <View style={[shape,style]}>
-    {t.reduceGlass ? <View pointerEvents="none" style={[surface,{backgroundColor:recipe.color}]} /> :
-      web ? <View pointerEvents="none" style={[surface,frost(t,recipe,action)]}/> :
-      hasGlass ? <GlassView pointerEvents="none" colorScheme={t.dark?'dark':'light'} glassEffectStyle="regular"
-        tintColor={recipe.native} style={surface}/> :
-      <BlurView pointerEvents="none" tint={t.dark?'systemThinMaterialDark':'systemThinMaterialLight'} intensity={recipe.blur}
-        style={[surface,{overflow:'hidden',backgroundColor:recipe.back}]}/>}
-    {!t.reduceGlass&&(action&&radius>=21||tone==='field')&&<PixelShine field={!action}/>}
+    {t.reduceGlass ? <View pointerEvents="none" style={[StyleSheet.absoluteFill,shape,{backgroundColor:t.paper}]} /> :
+      web ? <View pointerEvents="none" style={[StyleSheet.absoluteFill,shape,frost(t.dark)]}/> :
+      hasGlass ? <GlassView pointerEvents="none" colorScheme={t.dark?'dark':'light'} glassEffectStyle="regular" style={[StyleSheet.absoluteFill,shape]} /> :
+      !ios ? <View pointerEvents="none" style={[StyleSheet.absoluteFill,shape,{backgroundColor:t.card}]}/> :
+      <BlurView pointerEvents="none" tint={t.dark?'systemThinMaterialDark':'systemThinMaterialLight'} intensity={65}
+        style={[StyleSheet.absoluteFill,shape,{overflow:'hidden',backgroundColor:t.dark?'rgba(43,59,79,.72)':'rgba(255,255,255,.67)'}]}/>}
+    {shine&&!t.reduceGlass?<PixelShine/>:null}
     {children}
   </View>;
 }
@@ -235,65 +235,92 @@ export function IconButton({name,label,onPress,disabled=false,size=20,glass=fals
   const glyph=<Glyph name={name} size={size} color={color||t.ink}/>;
   return <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={label}
     style={({pressed})=>[styles.hit,style,{opacity:disabled?.38:1},pressed&&pressedText]}>
-    {glass?<Glass tone="lens" style={styles.hit} radius={23}>{glyph}</Glass>:glyph}
+    {glass?<Glass style={styles.hit} radius={23}>{glyph}</Glass>:glyph}
   </Pressable>;
 }
-export function Action({title,onPress,disabled=false,primary=false,style=undefined,icon=undefined,accessibilityLabel=title,ownFeedback=false}) {
+// What went wrong, and what cannot be taken back.
+export const alarm=t=>t.dark?'#f7b5a3':'#a1322a';
+export function Action({title,onPress,disabled=false,primary=false,style=undefined,icon=undefined,accessibilityLabel=title,color=undefined}) {
   const t=useTheme();
-  if (apple) return <apple.Action {...{t,title,onPress,disabled,primary,style,icon,accessibilityLabel,ownFeedback}}/>;
-  const color=primary&&!disabled?t.buttonInk:t.ink;
-  return <PixelKey t={t} label={accessibilityLabel||title} disabled={disabled} ownFeedback={ownFeedback}
-    onPress={onPress} tone={primary&&!disabled?'action':'control'} style={[disabled&&{opacity:.58},style]}
-    faceStyle={[styles.button,{minHeight:StyleSheet.flatten(style)?.minHeight||54}]}>
-    {icon && <Glyph name={icon} size={19} color={color}/>}
-    <Label adjustsFontSizeToFit numberOfLines={1} style={{fontWeight:'600',fontSize:17,color}}>{title}</Label>
+  // What cannot be pressed yet is grey, so its title needs the colour of text.
+  const active=primary&&!disabled;
+  color??=active?t.buttonInk:t.ink;
+  return <PixelKey {...{t,onPress,disabled}} label={accessibilityLabel||title} tone={active?'action':'control'}
+    style={[disabled&&{opacity:.55},style]} faceStyle={[styles.button,{minHeight:StyleSheet.flatten(style)?.minHeight||54}]}>
+    {icon&&<Glyph name={icon} size={19} color={color}/>}
+    <Label adjustsFontSizeToFit numberOfLines={1} style={{fontWeight:'600',fontSize:17,flexShrink:1,color}}>{title}</Label>
   </PixelKey>;
 }
+// About how wide a word is, in units of its size.
+export const textUnits=(word,mono=false)=>Array.from(word).reduce((sum,letter)=>
+  sum+(/[^\x00-\x7f]/.test(letter)?1:mono?.61:/[mwA-Z]/.test(letter)?.84:/[iljtfr]/.test(letter)?.38:.56),0);
 export function fittedHeading(word,width,maximum,family) {
-  const mono=/mono|menlo/i.test(family);
-  const units=Array.from(word).reduce((sum,letter)=>
-    sum+(/[^\x00-\x7f]/.test(letter)?1:mono?.61:/[mwA-Z]/.test(letter)?.84:/[iljtfr]/.test(letter)?.38:.56),0);
-  return Math.min(maximum,Math.max(24,width/Math.max(1,units)));
+  return Math.min(maximum,Math.max(24,width/Math.max(1,textUnits(word,/mono|menlo/i.test(family)))));
 }
 
+// Text that keeps to the grid wherever it is drawn in pixels.
+export function Text({style=undefined,...rest}) {
+  const {pixel}=useTheme();
+  const own=StyleSheet.flatten(style);
+  return <PlainText {...rest} style={pixel&&own?.fontFamily===pixel?[own,pixelText(own.fontSize)]:own}/>;
+}
 export function Label({children,style=undefined,...rest}) {
   const t=useTheme();
-  const face=labelFace(t,children,StyleSheet.flatten(style)?.fontFamily);
-  return <Text {...rest} style={[{fontFamily:t.body,color:t.ink,fontSize:16},style,face]}>{children}</Text>;
+  return <Text {...rest} style={[{fontFamily:faceFor(t,children),color:t.ink,fontSize:16},style]}>{children}</Text>;
 }
-export function SectionTitle({children,style=undefined}) {
-  return <Label accessibilityRole="header" style={[{fontSize:20,fontWeight:'600',letterSpacing:-.35,marginBottom:13},style]}>{children}</Label>;
+// Android also colours the handles beside the caret, and draws what is selected
+// just as strong as it is told to.
+export function Input({style=undefined,...rest}) {
+  const t=useTheme();
+  return <TextInput placeholderTextColor={t.muted} keyboardAppearance={t.dark?'dark':'light'} cursorColor={t.accent}
+    selectionHandleColor={t.accent} selectionColor={ios?t.accent:t.accent+'40'} {...rest}
+    style={[{fontFamily:t.body,color:t.ink},style]}/>;
 }
-export function Row({label,detail=undefined,onPress=undefined,icon=undefined,children=null,style=undefined,disabled=false}) {
+export function Row({label,detail=undefined,onPress=undefined,icon=undefined,children=null,style=undefined,disabled=false,arrow=true}) {
   const t=useTheme();
   if (apple&&!children) return <apple.Row {...{t,label,detail,onPress,icon,style,disabled}}/>;
-  const Wrapper=onPress?Pressable:View;
-  return <Wrapper onPress={onPress} disabled={disabled} accessibilityRole={onPress?'button':undefined} style={[styles.row,style]}>
-    {icon&&<Glyph name={icon} size={19} color={t.muted}/>}
-    <Label style={{flex:1,fontSize:16}}>{label}</Label>
-    {detail!=null&&<Label numberOfLines={1} style={{color:t.muted,fontSize:14,maxWidth:'57%'}}>{detail}</Label>}
+  const content=<>
+    {icon&&<Glyph name={icon} size={20} color={t.muted}/>}
+    <Label style={[detail==null?{flex:1}:{flexGrow:1},{fontSize:16}]}>{label}</Label>
+    {detail!=null&&<Label numberOfLines={1} style={{flexShrink:1,color:t.muted,fontSize:14}}>{detail}</Label>}
     {children}
-    {!!onPress&&<Glyph name="chevron.right" size={14} color={t.muted}/>}
-  </Wrapper>;
+  </>;
+  if (!onPress) return <View style={[styles.row,style]}>{content}</View>;
+  return <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button"
+    style={({pressed})=>[styles.row,style,disabled&&{opacity:.4},pressed&&pressedText]}>
+    {content}
+    {arrow&&<Glyph name="chevron.right" size={14} color={t.muted}/>}
+  </Pressable>;
 }
 
-// The background of a page. Only the first page shows the whole picture.
-export function Scene({home=false,readingList=false,route=0}) {
+// Rows with a fine line between them.
+export function Lined({children}) {
   const t=useTheme();
-  if(t.scene?.walk)return <VerdantiaBackdrop {...{t,route,home}}/>;
-  if(t.scene)return <View pointerEvents="none" style={[StyleSheet.absoluteFill,{backgroundColor:t.paper}]}>
-    {!t.reduceGlass&&<SceneLight id={t.scene.id} dark={t.dark} bottom={t.bottom} home={home} glow={t.glow}/>}
+  return React.Children.toArray(children).map((child,i)=><React.Fragment key={i}>
+    {i>0&&<View style={{height:StyleSheet.hairlineWidth,backgroundColor:t.line}}/>}
+    {child}
+  </React.Fragment>);
+}
+// Rows that belong together lie on one clear sheet.
+export function Card({title='',footer='',children,style=undefined}) {
+  const t=useTheme();
+  return <View style={[{marginBottom:22},style]}>
+    {!!title&&<Label accessibilityRole="header" style={[styles.cardNote,{color:t.muted,fontWeight:'600',marginBottom:8}]}>{title}</Label>}
+    <View style={[styles.card,{backgroundColor:t.card}]}>
+      <Lined>{children}</Lined>
+    </View>
+    {!!footer&&<Label style={[styles.cardNote,{color:t.muted,lineHeight:20,marginTop:8}]}>{footer}</Label>}
   </View>;
-  const backdrop=t.festival?<FestivalBackground {...{t,home}}/>:
-    <GlassField dark={t.dark} solid={t.reduceGlass} home={home} wallpaper={t.wallpaper} reducedMotion={t.lessMotion}/>;
-  const reflected=readingList||route===3;
-  if (!reflected||t.reduceGlass) return backdrop;
-  // A single fixed reflection reaches below the last row and behind the tab
-  // bar. Tying its stops to cells would restart the gradient as they recycle.
-  const hue=t.festival?t.accent:getWallpaper(t.wallpaper)[t.dark?'dark':'light'];
-  const alpha=t.festival?(t.dark?['00','03','0e','18','1b']:['00','02','0a','11','13']):
-    ['00','05','18','2b','32'];
-  return <>{backdrop}<Wash colors={alpha.map(a=>hue+a)} locations={[.29,.45,.67,.87,1]}/></>;
+}
+
+// The picture behind a page, a panel or a card. The first page shows it as it
+// is, down to where its text begins. Everywhere else it is soft.
+/** @param {{kind?:import('./GlassField').Kind,horizon?:any}} props */
+export function Scene({kind='page',horizon=undefined}) {
+  const t=useTheme();
+  const paper=kind==='raised'?t.raised:kind==='panel'?t.panel:kind==='home'&&!t.reduceGlass?t.veil:t.paper;
+  return <GlassField dark={t.dark} solid={t.reduceGlass} look={t.look} reducedMotion={t.lessMotion} still={t.lessMotion||t.reader}
+    top={kind==='home'?t.top:0} {...{kind,horizon,paper}}/>;
 }
 
 export function Progress({value,label}) {
@@ -318,11 +345,15 @@ function VisualPicker({items,value,onChange,style,accessibilityLabel}) {
   const lastWidth=useRef(0);
   const latest=useRef(null);
   const start=useRef({i:0,offset:0});
+  // A value of its own, such as a filter beside the bar, leaves the lens away.
+  const none=!items.some(i=>i.id===value);
   const selected=Math.max(0,items.findIndex(i=>i.id===value));
-  const current=hover??selected;
-  latest.current={items,onChange,selected,reduced:t.lessMotion};
+  const current=hover??(none?-1:selected);
+  // All labels follow a larger system font together, as far as the longest one
+  // still has a margin inside the lens.
+  const room=size?Math.max(1,(size/items.length-14)/(14*Math.max(...items.map(item=>item.title.length)))):undefined;
+  latest.current={items,onChange,selected,none,reduced:t.lessMotion};
   const responder=React.useMemo(()=>{
-    const intent=createAxisLock();
     let drag=null,initial=0;
     function cancel(){
       drag=null;
@@ -335,9 +366,9 @@ function VisualPicker({items,value,onChange,style,accessibilityLabel}) {
       x.setValue(latest.current.reduced?drag.index*drag.step:sample.x);
     }
     return PanResponder.create({
-      onStartShouldSetPanResponderCapture:()=>{intent.reset();return false;},
+      onStartShouldSetPanResponder:()=>false,
       onMoveShouldSetPanResponderCapture:(_,g)=>{
-        if(g.numberActiveTouches!==1||intent.update(g.dx,g.dy)!=='x'||Math.abs(g.dx)<6)return false;
+        if(g.numberActiveTouches!==1||Math.abs(g.dx)<=5||Math.abs(g.dx)<=Math.abs(g.dy)*1.25)return false;
         initial=g.dx;
         return true;
       },
@@ -355,17 +386,15 @@ function VisualPicker({items,value,onChange,style,accessibilityLabel}) {
       },
       onPanResponderRelease:(_,g)=>{
         if(!drag)return;
-        const {items,onChange,selected}=latest.current;
+        const {items,onChange,selected,none}=latest.current;
         const ticked=drag.ticked;
         const i=settleDrag(drag,initial+g.dx,selected);
         cancel();
-        if (items[i]&&i!==selected) {
+        if (items[i]&&(none||i!==selected)) {
           if (!ticked) feedback('select');
           onChange(items[i].id);
         }
       },
-      onPanResponderTerminationRequest:()=>!drag,
-      onPanResponderReject:cancel,
       onPanResponderTerminate:cancel,
     });
   },[x]);
@@ -382,8 +411,8 @@ function VisualPicker({items,value,onChange,style,accessibilityLabel}) {
   },[selected,size,items.length,t.lessMotion,hover,x]);
   return <View collapsable={false} style={[styles.picker,{backgroundColor:t.soft},style]} accessibilityLabel={accessibilityLabel}
     onLayout={e=>{const w=e.nativeEvent.layout.width;width.current=Math.max(1,w);setSize(w);}} {...responder.panHandlers}>
-    {size>0&&<Animated.View pointerEvents="none" style={{position:'absolute',left:3,top:3,bottom:3,
-      width:size/items.length-6,transform:[{translateX:x}]}}><View style={{flex:1,borderRadius:17,borderCurve:'continuous',backgroundColor:t.dark?blend(t.raised,t.accent,.13):t.raised}}/></Animated.View>}
+    {size>0&&current>=0&&<Animated.View pointerEvents="none" style={{position:'absolute',left:3,top:3,bottom:3,
+      width:size/items.length-6,transform:[{translateX:x}]}}><View style={{flex:1,borderRadius:17,borderCurve:'continuous',backgroundColor:t.dark?t.ink+'33':t.raised}}/></Animated.View>}
     {items.map((item,i)=><Pressable key={item.id} accessibilityRole="radio" accessibilityState={{checked:value===item.id}}
       accessibilityLabel={item.title} style={[styles.choice,{width:`${100/items.length}%`}]}
       onTouchStart={({nativeEvent:{locationX}})=>{
@@ -394,16 +423,19 @@ function VisualPicker({items,value,onChange,style,accessibilityLabel}) {
       }}
       onPress={()=>{if(value!==item.id){feedback('select');onChange(item.id);}}}>
       <View pointerEvents="none" style={{alignItems:'center',width:'100%'}}>
-        <Label numberOfLines={1} adjustsFontSizeToFit style={{fontSize:14,color:i===current?t.ink:t.muted,fontWeight:i===current?'600':'400'}}>{item.title}</Label>
+        <Label numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={room} style={{fontSize:14,color:i===current?t.ink:t.muted,fontWeight:i===current?'600':'400'}}>{item.title}</Label>
       </View>
     </Pressable>)}
   </View>;
 }
 const styles=StyleSheet.create({
-  button:{minHeight:54,paddingHorizontal:18,paddingTop:11,paddingBottom:13,
+  button:{minHeight:54,flexGrow:1,paddingHorizontal:14,paddingTop:10,paddingBottom:13,
     flexDirection:'row',alignItems:'center',justifyContent:'center',gap:7},
   hit:{height:44,width:44,justifyContent:'center',alignItems:'center'},
-  row:{flexDirection:'row',minHeight:53,alignItems:'center',gap:11},
+  raised:{position:'absolute',top:0,left:0,right:0,bottom:0,borderRadius:22,borderCurve:'continuous',overflow:'hidden'},
+  row:{flexDirection:'row',minHeight:54,alignItems:'center',gap:13},
+  card:{borderRadius:22,borderCurve:'continuous',paddingHorizontal:16,overflow:'hidden'},
+  cardNote:{fontSize:14,paddingHorizontal:4},
   picker:{flexDirection:'row',borderRadius:20,borderCurve:'continuous',minHeight:45,alignItems:'stretch'},
   choice:{minWidth:0,flexGrow:0,flexShrink:0,alignItems:'center',justifyContent:'center',minHeight:45,paddingVertical:5},
 });

@@ -1,50 +1,50 @@
-import React, {memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
+import React, {memo, useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
   Animated, Easing, FlatList, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View, useWindowDimensions,
 } from 'react-native';
 import {
-  Action, fittedHeading, Glass, Glyph, IconButton, Label, pressedText, Progress, Row, SectionTitle, SlidePicker, useTheme,
+  Action, Card, fittedHeading, Glass, Glyph, IconButton, Label, pressedText, Progress, Row, SlidePicker, useTheme,
 } from './ui';
+import {Fading} from './Fading';
 import {SearchField} from './SearchField';
 import {apple} from './Apple';
-import {daily, history, status} from './model';
-import {studyExamples, isTarget} from './dictionary';
-import {guideExamples} from './readingGuide';
+import {daily, history, queue, standing, status} from './model';
+import {isTarget} from './dictionary';
+import {dailyCard, wordOfDay} from './dailyWord';
+import {readPreference, writePreference} from './preferences';
 import {libraryIndex,previewMeaning,rowPronunciation} from './libraryData';
+import {useRelated} from './related';
 import {actionTitle} from './studyPlan';
-import {feedback,getCompletionSound,setCompletionSound} from './feedback';
+import {feedback} from './feedback';
+import {listening} from './listening';
+import {modes} from './feedbackPolicy';
 import {PracticeChart} from './PracticeChart';
-import {ReviewLink} from './ReviewOutlook';
+import {names as festivalNames} from './festivalEditions';
 import {WallpaperPicker} from './WallpaperPicker';
-import {profiles} from './festivalEditions';
-import {FestivalHome} from './FestivalHome';
-import {InteractiveHome} from './InteractiveHome';
-import {VerdantiaHome} from './VerdantiaHome';
-import {StillHome} from './StillHome';
-import {FestivalBackground} from './seasonal';
-import {TodayLink,LibraryLinks} from './PracticeLinks';
-import {commonMeaning} from './meaningGuide';
+import {expo} from '../app.json';
 
 const routes=['学习','词库','统计','设置'];
 const names={all:'全部',new:'未学',learning:'在学',graduated:'掌握',familiar:'熟词',notebook:'单词本'};
 const horizontal=24;
 const dayNames=['日','一','二','三','四','五','六'];
-const bottomSpace=t=>Math.max(14,t.bottom)+96;
+// The bar of the iPhone lies on the page. Elsewhere the page ends above it.
+const bottomSpace=t=>apple?Math.max(14,t.bottom)+96:24;
+const voices={alba:'Alba · 英式',us:'系统 · 美式',gb:'系统 · 英式'};
+const schemes=[{id:'auto',title:'跟随系统'},{id:'light',title:'浅色'},{id:'dark',title:'深色'}];
+const edges={top:14,bottom:26};
 const libraryFilters=Object.entries(names).map(([id,title])=>({id,title}));
 
-export function ScreenHeader({route,children=null,sub='',onSearch}) {
+// The title and its buttons keep their place. What scrolls fades out below them.
+function ScreenHeader({route,children=null,onSearch}) {
   const t=useTheme();
   return <View style={[styles.heading,{paddingTop:t.top+12}]}>
-    <View style={{flex:1}}>
-      <Label accessibilityRole="header" style={styles.title}>{routes[route]}</Label>
-      {!!sub&&<Label style={[styles.sub,{color:t.muted}]}>{sub}</Label>}
-    </View>
+    <Label accessibilityRole="header" style={styles.title}>{routes[route]}</Label>
     {children}
     {onSearch&&<IconButton name="magnifyingglass" label="查单词" onPress={onSearch} glass/>}
   </View>;
 }
 
-function PreviewLine({text,word,t,mini,lines,style=undefined}) {
+function PreviewLine({text,word,t,mini}) {
   const pieces=useMemo(()=>{
     let offset=0;
     return text.split(/([a-zA-Z]+(?:[-'’][a-zA-Z]+)*)/g).map((part,i)=>{
@@ -54,21 +54,71 @@ function PreviewLine({text,word,t,mini,lines,style=undefined}) {
         <Text key={i} style={{color:t.ink,fontWeight:'600'}}>{part}</Text>:part;
     });
   },[text,word,t.ink]);
-  return <Label accessibilityLabel={text} maxFontSizeMultiplier={1.35} numberOfLines={lines} style={[styles.preview,{color:t.muted,fontFamily:t.latin},mini&&{fontSize:15,lineHeight:20},style]}>{pieces}</Label>;
+  return <Label numberOfLines={mini?2:3} style={[styles.preview,{color:t.muted}]}>{pieces}</Label>;
 }
 
-export function Home({state,plan,onStart,onEndPractice,onSearch,onDeck,onBook,onAdd,onSpeak,onRoute,now,onAbout,onDaily}) {
+// One rare word a day, chosen at the moment this person first opens the app on
+// that day. It stays until midnight, also when the app is closed in between.
+function useDailyWord(now) {
+  const day=new Date(now).toDateString();
+  return useMemo(()=>{
+    let saved=null;
+    try {saved=JSON.parse(readPreference('daily-word')||'null');} catch { /* Any other word will do. */ }
+    const today=wordOfDay(saved,now);
+    if (today!==saved) try {writePreference('daily-word',JSON.stringify(today));} catch { /* It lasts until the app is closed. */ }
+    return dailyCard(today.word);
+  },[day]);
+}
+
+// One tap puts the word among the next ones to learn. After that, or if this
+// person has learned it before, there is nothing left to tap.
+function LearnButton({card,kind,onLearn}) {
+  const t=useTheme();
+  if (kind!=='open') return <View style={[styles.learn,{paddingHorizontal:0}]} accessible accessibilityLiveRegion="polite">
+    <Glyph name="checkmark" size={14} color={t.muted}/>
+    <Label numberOfLines={1} maxFontSizeMultiplier={1.3} style={[styles.learnTitle,{color:t.muted}]}>{kind==='next'?'已加入':'已学过'}</Label>
+  </View>;
+  return <Pressable accessibilityRole="button" accessibilityLabel={'把 '+card.word+' 加入学习'} accessibilityHint="学新词时优先安排"
+    hitSlop={5} onPress={()=>onLearn(card)} style={({pressed})=>[styles.learn,{backgroundColor:t.soft},pressed&&pressedText]}>
+    <Glyph name="plus" size={15} color={t.accent}/>
+    <Label numberOfLines={1} maxFontSizeMultiplier={1.3} style={[styles.learnTitle,{color:t.accent}]}>加入学习</Label>
+  </Pressable>;
+}
+
+function DailyWord({card,kind,size,mini,onOpen,onLearn,onSpeak}) {
+  const t=useTheme();
+  const open=()=>onOpen(card);
+  return <View style={styles.daily}>
+    <Pressable onPress={open} accessibilityRole="button" accessibilityLabel={'今日推荐 '+card.word+'，'+card.meaning}
+      accessibilityHint="查看词条" style={({pressed})=>pressed&&pressedText}>
+      <Label style={[styles.caption,{color:t.muted}]}>今日推荐</Label>
+      <Label numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.42} style={{fontFamily:t.serif,fontSize:size,
+        fontWeight:'600',letterSpacing:-1.65}}>{card.word}</Label>
+    </Pressable>
+    <View style={styles.sound}>
+      <Pressable accessibilityLabel={'朗读单词 '+card.word} accessibilityRole="button"
+        {...listening(card.word,onSpeak)} style={({pressed})=>[styles.listen,pressed&&pressedText]}>
+        <Label numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.7} style={{fontSize:17,color:t.muted,flexShrink:1}}>{card.phonetic}</Label>
+        <Glyph name="speaker.wave.2.fill" color={t.accent} size={18}/>
+      </Pressable>
+      <LearnButton {...{card,kind,onLearn}}/>
+    </View>
+    <Pressable onPress={open} accessible={false} style={({pressed})=>pressed&&pressedText}>
+      <Label numberOfLines={1} style={styles.gloss}>{card.meaning}</Label>
+      <PreviewLine text={card.example} word={card.word} t={t} mini={mini}/>
+    </Pressable>
+  </View>;
+}
+
+export function Home({state,plan,onStart,onEndPractice,onSearch,onDeck,onBook,onAdd,onSpeak,onRoute,onWord,onLearn,onPractice,now,onScroll,horizon=null}) {
   const t=useTheme();
   const {height,width,fontScale}=useWindowDimensions();
   const date=new Date(now);
-
-  const edition=profiles[t.festival?.id];
-  const alignment=edition==='orbit'||edition==='table'?'center':edition==='current'?'right':'left';
+  const mini=height<740||fontScale>1.16;
   const data=useMemo(()=>daily(state,now),[state,now]);
-  const hasDay=!!(data.count.learn||data.count.review);
+  const word=useDailyWord(now);
+  const {kind}=useMemo(()=>standing(state,word.word),[state,word]);
   const deck=state.homeDeck;
-  const shift=useRef(new Animated.Value(0)).current;
-  const lastPreview=useRef('');
   // Lead with whatever is ready. The other queue is one direct tap away.
   const preferred=plan[plan.preferred];
   const alternate=plan[plan.preferred==='review'?'learn':'review'];
@@ -76,94 +126,55 @@ export function Home({state,plan,onStart,onEndPractice,onSearch,onDeck,onBook,on
   const other=preferred.first&&alternate.first?alternate:null;
   // Either of the two may be a practice that was left halfway.
   const practice=[option,other].map(o=>o?.saved).find(r=>r?.items[r.position].practice);
-  const {mode,first,context:exampleIndex}=option;
+  const {mode,first}=option;
   const switchDeck=!first&&!!deck&&(data.learn+data.due)>0;
   const emptyDeck=!state.cards.length;
   const empty=emptyDeck?'还没有单词':switchDeck?'这个词库今天学完了':'今天学完了';
-  const hint=emptyDeck?'Add words or import a deck.':switchDeck?'More words await in other decks.':'See you tomorrow.';
-  const alternative=emptyDeck?'添加或导入单词':switchDeck?'切换词库':'查看统计';
-  // Keep the progress row and the two actions still when a sentence changes
-  // length. Only the word, pronunciation and example move together.
-  const preview=mode+'-'+deck+'-'+(first?.id||'');
-  useLayoutEffect(()=>{
-    const previous=lastPreview.current;
-    lastPreview.current=preview;
-    if (!previous||previous===preview||t.lessMotion) {shift.setValue(0);return;}
-    shift.setValue(mode==='review'?-1:1);
-    const motion=Animated.timing(shift,{toValue:0,duration:212,easing:Easing.out(Easing.cubic),
-      useNativeDriver:Platform.OS!=='web'});
-    motion.start();
-    return ()=>motion.stop();
-  },[preview,shift,mode,t.lessMotion]);
-  const contexts=useMemo(()=>first?guideExamples(first,studyExamples(first),false):[],[first]);
-  const sentence=contexts.length?contexts[exampleIndex%contexts.length]:null;
+  const hint=emptyDeck?'选一个内置词库，或导入自己的单词。':switchDeck?'其他词库还有词要学。':'明天再来。';
+  const alternative=emptyDeck?'选择词库':switchDeck?'切换词库':'查看统计';
   const shortDate=(date.getMonth()+1)+'月'+date.getDate()+'日';
   const goal=Math.max(1,state.settings.goal);
   const surface=width<365?18:24;
-  // Leave the safe areas and the tab bar out of the artwork budget. The
-  // controls stay in the layout, the illustration gives up space first.
-  const dock=bottomSpace(t);
-  const bleed=Math.max(surface,(Math.min(700,width)-520)/2);
-  const header=t.top+(apple?46:56);
-  const room=height-header-dock-5-(practice?44:0);
-  const mini=room<545||fontScale>1.16||width<365;
-  const compact=room<420||fontScale>1.45;
-  const lines=room<360||fontScale>1.6?1:mini?2:3;
   const heading=mini?44:54;
-  const previewSize=Platform.OS==='web'&&first?
-    fittedHeading(first.word,Math.min(520,width-2*surface),heading,t.serif):heading;
-  const primaryTitle=first?actionTitle(option):alternative;
-  const launch=()=>first?onStart(mode):emptyDeck?onAdd():switchDeck?onDeck():onRoute(2);
-  return <View style={[styles.home,{paddingHorizontal:surface,paddingBottom:dock}]}>
-    {t.festival&&<FestivalBackground t={t} home/>}
+  const size=Platform.OS==='web'?fittedHeading(word.word,Math.min(520,width-2*surface),heading,t.serif):heading;
+  // The picture ends where the text begins. Once the day is done there is less
+  // text, so the shade sinks with it and uncovers the rest of the picture.
+  const placed=useRef(false);
+  function place({nativeEvent:{layout:{y}}}) {
+    if (!horizon) return;
+    if (!placed.current||t.lessMotion) horizon.setValue(y);
+    else Animated.timing(horizon,{toValue:y,duration:460,easing:Easing.inOut(Easing.cubic),
+      useNativeDriver:Platform.OS!=='web'}).start();
+    placed.current=true;
+  }
+  // Two titles in one row need the room.
+  const beside=width>=360&&fontScale<=1.2;
+  // The page keeps still under the finger. Only very large text needs to scroll.
+  const [tall,setTall]=useState(false);
+  const room=useRef({box:0,content:0});
+  function measure(size) {
+    const {box,content}=Object.assign(room.current,size);
+    if (box&&content) setTall(content>box+1);
+  }
+  return <ScrollView style={styles.flex} contentContainerStyle={[styles.home,{paddingHorizontal:surface,paddingBottom:bottomSpace(t)}]}
+    contentInsetAdjustmentBehavior="never" automaticallyAdjustKeyboardInsets={false} scrollEnabled={tall} bounces={false}
+    alwaysBounceVertical={false} overScrollMode="never" onLayout={e=>measure({box:e.nativeEvent.layout.height})}
+    onContentSizeChange={(_,content)=>measure({content})}
+    showsVerticalScrollIndicator={false} scrollEventThrottle={24} onScroll={onScroll}>
     <View style={[styles.heroTop,apple?{paddingTop:t.top-2,marginRight:(width<414?16:20)-surface}:{paddingTop:t.top+12}]}>
-      {apple?<apple.DeckButton {...{t,state,onDeck,onBook,onAdd}}/>:t.scene?
+      {apple?<apple.DeckButton {...{t,state,onDeck,onBook,onAdd}}/>:<Glass radius={24} style={{flexShrink:1}}>
         <Pressable onPress={onDeck} accessibilityLabel="选择学习词库" accessibilityRole="button"
-          style={({pressed})=>[styles.deck,{paddingHorizontal:0,flex:1},pressed&&pressedText]}>
-          <Glyph name="book" size={17}/><Label numberOfLines={1} style={{flexShrink:1,fontSize:15,fontWeight:'600'}}>{deck||'全部词库'}</Label>
-          <Glyph name="chevron.down" size={12}/>
-        </Pressable>:<Glass radius={24} style={{flexShrink:1}}>
-        <Pressable onPress={onDeck} accessibilityLabel="选择学习词库" accessibilityRole="button" style={styles.deck}>
+          style={({pressed})=>[styles.deck,pressed&&pressedText]}>
           <Glyph name="book" size={17}/><Label numberOfLines={1} style={{maxWidth:'82%',fontSize:14,fontWeight:'500'}}>{deck||'全部词库'}</Label>
           <Glyph name="chevron.down" size={12}/>
         </Pressable>
       </Glass>}
-      <View style={{flexDirection:'row',alignItems:'center',gap:6}}>
-        <IconButton name="paintpalette" label="主题画廊" glass onPress={()=>onAbout('festivals')}/>
-        <IconButton name="rectangle.stack" label="打开练习室" glass onPress={()=>onAbout('studio')}/>
+      <View style={styles.tools}>
         <IconButton name="magnifyingglass" label="查单词" glass onPress={onSearch}/>
       </View>
     </View>
-    {t.festival?<FestivalHome key={t.festival.id}
-      {...{first,empty,goal,onRoute,onDaily,onSpeak,hasDay,shortDate,primaryTitle,launch,shift,practice,onEndPractice,room,header}}
-      learn={data.count.learn} due={plan.review.left}
-      other={other?{title:actionTitle(other),launch:()=>onStart(other.mode)}:null}
-      example={sentence?<PreviewLine text={sentence.en} word={first.word} t={t} mini={mini} lines={lines}
-        style={{color:t.ink,textAlign:alignment,
-          fontFamily:['post','orbit','desk'].includes(edition)?t.serif:t.latin,
-          fontSize:mini?15:t.festival.id==='christmas'?19:17,lineHeight:mini?20:25}}/>:
-        !first?<Label style={[styles.preview,{color:t.ink,textAlign:alignment}]}>{hint}</Label>:null}/>:t.scene?.walk?<VerdantiaHome
-      {...{first,empty,goal,onRoute,onDaily,onSpeak,hasDay,onAbout,primaryTitle,launch,shift,practice,onEndPractice,room,bleed}}
-      learn={data.count.learn} due={plan.review.left}
-      other={other?{title:actionTitle(other),launch:()=>onStart(other.mode)}:null}
-      example={sentence?<PreviewLine text={sentence.en} word={first.word} t={t} mini={mini} lines={lines}
-        style={{fontFamily:t.latin,fontSize:mini?16:19,lineHeight:mini?21:26}}/>:
-        !first?<Label style={[styles.preview,{color:t.muted}]}>{hint}</Label>:null}/>:t.scene?.action?<InteractiveHome
-      {...{first,empty,goal,onRoute,onDaily,onSpeak,hasDay,shortDate,onAbout,primaryTitle,launch,shift,practice,onEndPractice,room}}
-      learn={data.count.learn} due={plan.review.left}
-      other={other?{title:actionTitle(other),launch:()=>onStart(other.mode)}:null}
-      example={sentence?<PreviewLine text={sentence.en} word={first.word} t={t} mini={mini} lines={lines}
-        style={t.scene.id==='stars'?{textAlign:'center',paddingHorizontal:9}:
-          t.scene.id==='press'?{fontFamily:t.latin,fontSize:mini?17:20,lineHeight:mini?22:28}:undefined}/>:
-        !first?<Label style={[styles.preview,{color:t.muted,textAlign:t.scene.id==='stars'?'center':'left'}]}>{hint}</Label>:null}/>:t.scene?<StillHome
-      {...{first,empty,goal,onRoute,onDaily,onSpeak,hasDay,primaryTitle,launch,shift,practice,onEndPractice,mini,compact}}
-      learn={data.count.learn} due={plan.review.left}
-      other={other?{title:actionTitle(other),launch:()=>onStart(other.mode)}:null}
-      example={sentence?<PreviewLine text={sentence.en} word={first.word} t={t} mini={mini} lines={lines}
-        style={{textAlign:t.scene.id==='cape'?'center':'left',fontFamily:t.latin}}/>:
-        !first?<Label style={[styles.preview,{color:t.muted}]}>{hint}</Label>:null}/>:<>
-    <View style={{height:mini?20:Math.min(142,height*.16),flexGrow:1,flexShrink:1}}/>
-    <View style={styles.homeContent}>
+    <View style={{minHeight:mini?20:Math.min(142,height*.16),flexGrow:1}}/>
+    <View style={styles.homeContent} onLayout={place}>
       {apple?<apple.Today t={t} date={shortDate+'  周'+dayNames[date.getDay()]} shortDate={shortDate}
         learn={data.count.learn} goal={goal} due={plan.review.left} onPress={()=>onRoute(2)}/>:
         <Pressable onPress={()=>onRoute(2)} accessibilityRole="button" accessibilityLabel="查看今天的统计" style={styles.progressLine}>
@@ -171,135 +182,131 @@ export function Home({state,plan,onStart,onEndPractice,onSearch,onDeck,onBook,on
           <Progress value={Math.min(1,data.count.learn/goal)} label="今日新词进度"/>
           <Label style={{fontSize:13,color:t.muted}}>待复习 {plan.review.left}</Label>
         </Pressable>}
-      <Animated.View style={{minHeight:!first||compact?0:mini?150:186,justifyContent:'center',
-        transform:[{translateX:Animated.multiply(shift,13)}],
-        opacity:shift.interpolate({inputRange:[-1,0,1],outputRange:[.4,1,.4]})}}>
-      <View style={[styles.heroWord,{minHeight:compact?42:mini?52:64}]}>
-        <Label numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.16} minimumFontScale={.38} style={{fontFamily:first?t.serif:t.body,
-          fontSize:first?previewSize:28,fontWeight:'600',letterSpacing:first?-1.65:-.4,flexShrink:1}}>{first?.word||empty}</Label>
+      {emptyDeck?<View style={styles.done}>
+        <Label accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.6} style={styles.doneTitle}>{empty}</Label>
+        <Label style={[styles.preview,{color:t.muted}]}>{hint}</Label>
+      </View>:<>
+        {!first&&<View style={styles.finished}>
+          <Glyph name="checkmark.circle" size={18} color={t.accent}/>
+          <Label accessibilityRole="header" style={styles.finishedTitle}>{empty}</Label>
+          <Label style={{fontSize:15,color:t.muted}}>{hint}</Label>
+        </View>}
+        <DailyWord card={word} onOpen={onWord} {...{kind,size,mini,onLearn,onSpeak}}/>
+      </>}
+      <View style={{height:mini?12:22}}/>
+      <View style={beside?styles.beside:{gap:10}}>
+        <Action title={first?actionTitle(option):alternative} style={beside&&{flex:1}}
+          icon={first?(apple?'play.fill':'arrow.right'):emptyDeck||switchDeck?'books.vertical':'chart.bar'} primary
+          onPress={()=>first?onStart(mode):emptyDeck||switchDeck?onDeck():onRoute(2)}/>
+        {!emptyDeck&&<Action title="练习" icon="square.grid.2x2" style={beside&&{width:122}} onPress={onPractice}/>}
       </View>
-      <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',columnGap:10}}>
-      {first?<Pressable accessibilityLabel={'朗读单词 '+first.word} accessibilityRole="button"
-        onPress={()=>{feedback('listen');onSpeak(first.word);}} onLongPress={()=>{feedback('listen');onSpeak(first.word,{rate:.75});}}
-        accessibilityHint="长按慢速朗读" style={({pressed})=>[styles.listen,pressed&&pressedText]}>
-        <Label numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.3} style={{fontSize:17,color:t.muted,flexShrink:1,fontFamily:first.phonetic?t.system:t.body}}>{first.phonetic||'朗读'}</Label>
-        <Glyph name="speaker.wave.2.fill" color={t.accent} size={18}/>
-      </Pressable>:null}
-      {hasDay&&<TodayLink {...{t,onDaily}}/>}
-      </View>
-      {sentence&&<PreviewLine text={sentence.en} word={first.word} t={t} mini={mini} lines={lines}/>}
-      {!first&&<Label style={[styles.preview,{color:t.muted}]}>{hint}</Label>}
-      </Animated.View>
-      <View style={{height:compact?6:mini?12:22}}/>
-      <Action title={primaryTitle} onPress={launch} primary
-          icon={first?(apple?'play.fill':'arrow.right'):emptyDeck?'plus':switchDeck?'books.vertical':'chart.bar'}/>
-      {other&&<Action title={actionTitle(other)} style={{marginTop:compact?6:10}} onPress={()=>onStart(other.mode)}/>}
+      {other&&<Action title={actionTitle(other)} style={{marginTop:10}} onPress={()=>onStart(other.mode)}/>}
       {practice&&
         <Pressable style={({pressed})=>[styles.resume,pressed&&pressedText]} accessibilityRole="button" onPress={()=>onEndPractice(practice)}>
           <Label style={{color:t.accent,fontSize:15}}>结束重练</Label>
         </Pressable>}
     </View>
-    </>}
-  </View>;
+  </ScrollView>;
 }
 
 const libraryKey=item=>item.id;
 const rowPress=({pressed})=>pressed?styles.pressedWord:styles.wordRow;
 function LibraryRow({item,onDetail,budget}) {
   const t=useTheme();
-  const {meaning}=commonMeaning(item);
-  const kind=status(item);
-  const ipa=rowPronunciation(item,budget-(kind==='new'&&!item.priorityAt?0:62));
+  const kind=status(item), first=!!item.priorityAt;
+  const ipa=rowPronunciation(item,budget-(kind==='new'&&!first?0:62));
   return <Pressable onPress={()=>onDetail(item)} accessibilityRole="button" style={rowPress}>
     <View style={styles.wordLabels}>
       <View style={styles.baseline}>
         <Label style={[styles.wordTitle,{fontFamily:t.serif,flexShrink:1}]} numberOfLines={1}>{item.word}</Label>
-        {!!ipa&&<Label style={{fontSize:13,color:t.muted,marginLeft:9,fontFamily:t.system,flexShrink:2}} numberOfLines={1}>{ipa}</Label>}
+        {!!ipa&&<Label style={{fontSize:13,color:t.muted,marginLeft:9,flexShrink:2}} numberOfLines={1}>{ipa}</Label>}
       </View>
-      <Label style={[styles.wordGloss,{color:t.muted}]} numberOfLines={1}>{t.reader?meaning:previewMeaning(meaning)}</Label>
+      <Label style={[styles.wordGloss,{color:t.muted}]} numberOfLines={1}>{t.reader?item.meaning:previewMeaning(item.meaning)}</Label>
     </View>
-    {(item.priorityAt||kind!=='new')?<Label style={{fontSize:13,color:t.accent}}>{item.priorityAt?'优先':names[kind]}</Label>:null}
+    {(first||kind!=='new')&&<Label style={{fontSize:13,color:t.accent}}>{first?'优先':names[kind]}</Label>}
     <View accessible={false} style={[styles.wordArrow,{borderColor:t.muted}]}/>
   </Pressable>;
 }
 const WordRow=memo(LibraryRow);
 
-export function Library({state,onDetail,onSearch,onDeck,onAdd,onScroll,onDrill,scrollEnabled=true}) {
+export function Library({state,onDetail,onSearch,onDeck,onAdd}) {
   const t=useTheme();
-  const [filter,setFilter]=useState('all');
+  const [chosen,setFilter]=useState('all');
   const [text,setText]=useState('');
   const deck=state.homeDeck;
   const list=useRef(null);
   const index=useMemo(()=>libraryIndex(state.cards,deck),[state.cards,deck]);
-  const count=index('priority','').length;
-  const [only,setOnly]=useState(false);
-  const focused=only&&count>0;
-  useEffect(()=>{if (!count) setOnly(false);},[count]);
-  const cards=useMemo(()=>index(focused?'priority':filter,text),[index,filter,text,focused]);
+  const close=useRelated(text);
+  // The words that were put first. There is no such list once it is empty.
+  const first=index('priority','').length;
+  const filter=chosen==='priority'&&!first?'all':chosen;
+  const cards=useMemo(()=>index(filter,text,close),[index,filter,text,close]);
   const {fontScale,width}=useWindowDimensions();
   const budget=fontScale>1.18||t.reader?0:Math.floor((width-93)/Math.max(1,fontScale));
   const rowHeight=31+Math.ceil(28*fontScale)+Math.ceil(18*fontScale);
   const rowStyle=useMemo(()=>({height:rowHeight}),[rowHeight]);
   const layout=useCallback((_,i)=>({index:i,length:rowHeight,offset:rowHeight*i}),[rowHeight]);
   const render=useCallback(({item})=><View style={rowStyle}><WordRow item={item} budget={budget} onDetail={onDetail}/></View>,[onDetail,rowStyle,budget]);
-  useEffect(()=>{list.current?.scrollToOffset({offset:0,animated:false});},[filter,text,deck,focused]);
+  useEffect(()=>{list.current?.scrollToOffset({offset:0,animated:false});},[filter,text,deck]);
   return <View style={styles.flex}>
     <ScreenHeader route={1} onSearch={onSearch}><IconButton label="添加或导入单词" name="plus" onPress={onAdd} glass/></ScreenHeader>
     <View style={styles.libraryControls}>
-      <View style={styles.inline}><Pressable accessibilityRole="button" onPress={onDeck} style={[styles.inline,{minHeight:40,flex:1}]}>
-        <Label numberOfLines={1} style={{fontWeight:'500',flexShrink:1}}>{deck||'全部词库'}</Label>
-        <Glyph name="chevron.down" size={12}/><View style={styles.flex}/>
-      </Pressable>
-      {!!count&&<Pressable accessibilityRole="button" accessibilityState={{selected:focused}}
-        onPress={()=>{setOnly(!focused);setFilter('all');setText('');feedback('select');}}
-        style={[styles.inline,{minHeight:44,justifyContent:'center',paddingLeft:10,gap:5}]}>
-        {width/fontScale>355&&<Glyph name={focused?'arrow.counterclockwise':'pin'} size={15} color={t.accent}/>}
-        <Label style={{color:t.accent,fontSize:14}}>{focused?'看全部':'优先 '+count}</Label>
-      </Pressable>}</View>
+      <View style={styles.inline}>
+        <Pressable accessibilityRole="button" onPress={onDeck} style={({pressed})=>[styles.inline,styles.flex,{minHeight:44},pressed&&pressedText]}>
+          <Label numberOfLines={1} style={{fontWeight:'500',flexShrink:1}}>{deck||'全部词库'}</Label>
+          <Glyph name="chevron.down" size={12}/>
+        </Pressable>
+        {!!first&&<Pressable accessibilityRole="button" accessibilityLabel={filter==='priority'?'显示全部单词':'只看优先学的 '+first+' 个词'}
+          onPress={()=>{feedback('select');setFilter(filter==='priority'?'all':'priority');}}
+          style={({pressed})=>[styles.first,filter==='priority'&&{backgroundColor:t.soft},pressed&&pressedText]}>
+          <Label style={{fontSize:13,fontWeight:'500',color:t.accent}}>优先 {first}</Label>
+        </Pressable>}
+        <Label style={{fontSize:13,color:t.muted}}>{cards.length.toLocaleString()} 词</Label>
+      </View>
       <SearchField value={text} onChangeText={setText} placeholder="筛选单词或释义" clearLabel="清空筛选"/>
-      {!focused&&<SlidePicker style={{marginTop:11}} items={libraryFilters} value={filter} onChange={setFilter} accessibilityLabel="学习状态"/>}
+      <SlidePicker style={{marginTop:11}} items={libraryFilters} value={filter} onChange={setFilter} accessibilityLabel="学习状态"/>
     </View>
-    <FlatList directionalLockEnabled scrollEnabled={scrollEnabled} data={cards} ref={list} keyExtractor={libraryKey} getItemLayout={layout} initialNumToRender={12}
+    <Fading {...edges} style={styles.flex}><FlatList data={cards} ref={list} keyExtractor={libraryKey} getItemLayout={layout} initialNumToRender={12}
       windowSize={13} maxToRenderPerBatch={16} updateCellsBatchingPeriod={10} keyboardDismissMode="on-drag"
-      keyboardShouldPersistTaps="handled" onScroll={onScroll} scrollEventThrottle={1}
+      keyboardShouldPersistTaps="handled"
       contentContainerStyle={{paddingHorizontal:horizontal,paddingBottom:bottomSpace(t)}}
-      ListHeaderComponent={<LibraryLinks {...{t,cards}} total={index('all','').length}
-        onDrill={(mode,rows)=>onDrill(mode,rows,(focused?'优先词':names[filter])+(text.trim()?' · 搜索结果':''))}/>}
-      ListEmptyComponent={<Label style={[styles.empty,{color:t.muted}]}>{text?'词库中没有匹配的词':filter==='notebook'?'查词时点「＋」即可收藏':'这里还没有词'}</Label>}
-      renderItem={render}/>
+      ListEmptyComponent={<><Label style={[styles.empty,{color:t.muted}]}>{text?(deck?'“'+deck+'”':'词库')+'里没有匹配的词':filter==='notebook'?'查词时点「＋」即可收藏':'这里还没有词'}</Label>
+        {!!text&&<Action title="查整本词典" style={{marginTop:20}} onPress={()=>onSearch('library',text.trim())}/>}</>}
+      renderItem={render}/></Fading>
   </View>;
 }
 
-export function Stats({state,onSearch,now,onScroll,onHistory,onDaily,onAbout,scrollEnabled=true}) {
+export function Stats({state,onSearch,now,onHistory,onAbout}) {
   const t=useTheme();
   const [period,setPeriod]=useState(7);
   const metrics=useMemo(()=>daily(state,now,period),[state,period,now]);
   const cards=useMemo(()=>new Map(state.cards.map(card=>[card.id,card])),[state]);
   const recent=useMemo(()=>history(state),[state]);
   const [amount,setAmount]=useState(12);
+  const ready=useMemo(()=>queue(state,'review',state.homeDeck,now).length,[state,now]);
   const graduates=state.cards.filter(c=>status(c)==='graduated').length;
   const familiar=state.cards.filter(c=>status(c)==='familiar').length;
-  return <ScrollView directionalLockEnabled scrollEnabled={scrollEnabled} style={styles.flex} onScroll={onScroll} scrollEventThrottle={24} showsVerticalScrollIndicator={false}
-    contentContainerStyle={{paddingBottom:bottomSpace(t)}}>
+  return <View style={styles.flex}>
     <ScreenHeader route={2} onSearch={onSearch}/>
-    <View style={styles.pad}>
-      <View style={{marginTop:14,marginBottom:20}}>
-        <PracticeChart {...{state,onDaily}} days={metrics.week} onPeriod={setPeriod}/>
+    <Fading {...edges} style={styles.flex}><ScrollView showsVerticalScrollIndicator={false}
+      contentContainerStyle={{paddingHorizontal:horizontal,paddingBottom:bottomSpace(t)}}>
+      <View style={{marginTop:8,marginBottom:20}}>
+        <PracticeChart days={metrics.week} onPeriod={setPeriod}/>
       </View>
       <View style={styles.metrics}>
-        {[[metrics.streak,'连续学习'],[graduates,'已掌握'],[familiar,'熟词']].map(([value,label],i)=><View key={label} style={{gap:5,alignItems:'center'}}>
-          <Label style={{fontFamily:t.mono,fontWeight:'600',fontSize:23,fontVariant:['tabular-nums']}}>{value}{i===0?<Text style={{fontSize:13}}> 天</Text>:''}</Label>
+        {[[metrics.streak,'连续学习'],[graduates,'已掌握'],[familiar,'熟词']].map(([value,label],i)=><View key={label} style={{gap:5}}>
+          <Label style={{fontFamily:t.serif,fontSize:29}}>{value}{i===0?<Text style={{fontFamily:t.body,fontSize:13}}> 天</Text>:''}</Label>
           <Label style={{fontSize:13,color:t.muted}}>{label}</Label>
         </View>)}
       </View>
-      <ReviewLink {...{state,now,onAbout}}/>
-      <SectionTitle style={{marginTop:22}}>最近学习</SectionTitle>
-      {!recent.length&&<Label style={{color:t.muted,lineHeight:23}}>Words you study will appear here.</Label>}
+      <Row label="复习日历" icon="calendar" detail={ready?'现在要复习 '+ready+' 词':'看看哪天要复习'} onPress={()=>onAbout('agenda')}/>
+      <Label accessibilityRole="header" style={styles.section}>最近学习</Label>
+      {!recent.length&&<Label style={{color:t.muted,lineHeight:23}}>学过的词会显示在这里。</Label>}
       {recent.slice(0,amount).map(e=>{
         const card=cards.get(e.cardId);
         if (!card) return null;
         const when=new Date(e.time);
-        return <Pressable key={e.id} style={[styles.inline,{minHeight:56}]} accessibilityRole="button"
+        return <Pressable key={e.id} style={({pressed})=>[styles.inline,{minHeight:56},pressed&&pressedText]} accessibilityRole="button"
           onPress={()=>onHistory(card,e)}>
           <Label style={{flex:1,fontFamily:t.serif,fontSize:21}} numberOfLines={1}>{card.word}</Label>
           <Label style={{color:t.accent,fontSize:13}}>{e.marked?'熟词':e.grade===1?'不认识':e.grade===2?'有点难':e.grade===4?'很轻松':'认识'}</Label>
@@ -307,63 +314,85 @@ export function Stats({state,onSearch,now,onScroll,onHistory,onDaily,onAbout,scr
           <Glyph name="chevron.right" size={12} color={t.muted}/>
         </Pressable>;
       })}
-      {recent.length>amount&&<Action title="更早的记录" onPress={()=>setAmount(amount+30)}/>}
-    </View>
-  </ScrollView>;
+      {recent.length>amount&&<Action title="更早的记录" style={{marginTop:14}} onPress={()=>setAmount(amount+30)}/>}
+    </ScrollView></Fading>
+  </View>;
 }
 
-export function Settings({state,onDeck,onSearch,onAdd,onData,onAbout,onGoal,onScroll,scrollEnabled=true}) {
+export function Settings({state,onDeck,onSearch,onAdd,onData,onAbout,onGoal}) {
   const t=useTheme();
-  const [chime,setChime]=useState(getCompletionSound);
-  const compact=useWindowDimensions().height-t.top-t.bottom<630;
-  const tint={true:t.accent,false:t.subtle};
-  return <ScrollView directionalLockEnabled scrollEnabled={scrollEnabled} style={styles.flex} onScroll={onScroll} scrollEventThrottle={24} showsVerticalScrollIndicator={false}
-    contentContainerStyle={{paddingBottom:bottomSpace(t)}}>
+  const toggle=on=>({trackColor:{true:t.accent,false:t.subtle},thumbColor:on?t.buttonInk:t.dark?t.muted:t.raised,ios_backgroundColor:t.subtle});
+  return <View style={styles.flex}>
     <ScreenHeader route={3} onSearch={onSearch}/>
-    <View style={styles.pad}>
-      <SectionTitle style={{marginTop:compact?8:20}}>学习</SectionTitle>
-      <Row label="当前词库" icon="book" detail={state.homeDeck||'全部词库'} onPress={onDeck}/>
-      <Row label="每日新词" icon="scope" onPress={onGoal}>
-        <Label style={{color:t.muted,fontSize:14,fontVariant:['tabular-nums']}}>{state.settings.goal+' 词'}</Label>
-        <View pointerEvents="none" accessible={false} style={{flexDirection:'row',gap:2}}>
-          {[0,1,2,3,4].map(i=><View key={i} style={{width:4,height:10,backgroundColor:t.accent,
-            opacity:i<((state.settings.goal-1)%5)+1?1:.22}}/>)}
+    <Fading {...edges} style={styles.flex}><ScrollView showsVerticalScrollIndicator={false}
+      contentContainerStyle={{paddingHorizontal:18,paddingTop:12,paddingBottom:bottomSpace(t)}}>
+      <Card title="学习">
+        <Row label="当前词库" icon="book" detail={state.homeDeck||'全部词库'} onPress={onDeck}/>
+        <Row label="每日新词" icon="scope" detail={state.settings.goal+' 词'} onPress={onGoal}/>
+      </Card>
+      <Card title="声音与触感">
+        <Row label="朗读声音" icon="speaker.wave.2" detail={voices[t.voice]} onPress={()=>onAbout('voice')}/>
+        <Row label="自动朗读新单词" icon="waveform">
+          <Switch accessibilityLabel="自动朗读新单词" {...toggle(t.speak)} value={t.speak} onValueChange={v=>t.setOption('speak',v)}/>
+        </Row>
+        <Row label="学完一组时响一声" icon="bell">
+          <Switch accessibilityLabel="学完一组时响一声" {...toggle(t.chime)} value={t.chime} onValueChange={v=>t.setOption('chime',v)}/>
+        </Row>
+        <View style={styles.setting}>
+          <Row label="触感反馈" icon="hand.tap"/>
+          <SlidePicker items={modes} value={t.haptics} onChange={v=>t.setOption('haptics',v)} accessibilityLabel="触感反馈"/>
         </View>
-      </Row>
-      <Row label="自动朗读新单词" icon="waveform">
-        <Switch accessibilityLabel="自动朗读新单词" trackColor={tint} value={t.speak} onValueChange={v=>t.setOption('speak',v)}/>
-      </Row>
-      <Row label="完成提示音" icon="bell"><Switch accessibilityLabel="完成提示音" trackColor={tint}
-        value={chime} onValueChange={v=>{setChime(v);setCompletionSound(v,true);}}/></Row>
-      <SectionTitle style={{marginTop:compact?18:32}}>外观</SectionTitle>
-      <Row label="主题画廊" icon="paintpalette" detail={t.festivalName} onPress={()=>onAbout('festivals')}/>
-      <SlidePicker value={t.scheme} onChange={v=>t.setOption('scheme',v)} accessibilityLabel="显示模式"
-        items={[{id:'auto',title:'跟随系统'},{id:'light',title:'浅色'},{id:'dark',title:'深色'}]}/>
-      {!t.festival&&!t.scene&&<View style={{marginTop:compact?10:14}}><WallpaperPicker t={t}/></View>}
-      <SectionTitle style={{marginTop:32}}>词库与数据</SectionTitle>
-      <Row label="添加或导入单词" icon="plus" onPress={onAdd}/>
-      <Row label="导出备份" icon="square.and.arrow.up" onPress={()=>onData('export')}/>
-      <Row label="从备份恢复" icon="arrow.counterclockwise" onPress={()=>onData('restore')}/>
-      <Row label="来源与鸣谢" icon="info.circle" onPress={()=>onAbout('credits')}/>
-    </View>
-  </ScrollView>;
+      </Card>
+      <Card title="外观">
+        <View style={styles.setting}>
+          <Row label="显示模式" icon="circle.lefthalf.filled"/>
+          <SlidePicker items={schemes} value={t.scheme} onChange={v=>t.setOption('scheme',v)} accessibilityLabel="显示模式"/>
+        </View>
+        <View style={styles.wallpapers}><WallpaperPicker t={t}/></View>
+        <Row label="随节日自动切换" icon="sparkles">
+          <Switch accessibilityLabel="随节日自动切换" {...toggle(t.festive)} value={t.festive} onValueChange={v=>t.setOption('festive',v)}/>
+        </Row>
+        <Row label="预览节日画面" icon="photo.on.rectangle" detail={t.festival?'今天是'+festivalNames[t.festival]:''} onPress={()=>onAbout('festivals')}/>
+      </Card>
+      <Card title="词库与数据">
+        <Row label="添加或导入单词" icon="plus" onPress={onAdd}/>
+        <Row label="导出备份" icon="square.and.arrow.up" arrow={false} onPress={()=>onData('export')}/>
+        <Row label="从备份恢复" icon="arrow.counterclockwise" arrow={false} onPress={()=>onData('restore')}/>
+      </Card>
+      <Card title="关于词序" footer={'版本 '+expo.version} style={{marginBottom:0}}>
+        <Row label="来源与鸣谢" icon="info.circle" onPress={()=>onAbout('credits')}/>
+      </Card>
+    </ScrollView></Fading>
+  </View>;
 }
 
 const styles=StyleSheet.create({
-  flex:{flex:1},pad:{paddingHorizontal:horizontal},
-  home:{flex:1,width:'100%',paddingHorizontal:horizontal},
-  // Keep the native glass controls above artwork painted later in the page.
-  heroTop:{zIndex:1,flexDirection:'row',justifyContent:'space-between',alignItems:'center',gap:8},
+  flex:{flex:1},
+  home:{flexGrow:1,paddingHorizontal:horizontal},
+  beside:{flexDirection:'row',gap:10},
+  // On iPhone the search button stays where the toolbar of the other pages has it.
+  heroTop:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',gap:8},
+  tools:{flexDirection:'row',gap:10},
   deck:{flexDirection:'row',alignItems:'center',gap:9,paddingHorizontal:15,minHeight:44},
   homeContent:{paddingTop:8,paddingBottom:5,alignSelf:'center',maxWidth:520,width:'100%'},
-  heroWord:{justifyContent:'center',marginTop:4},
-  listen:{flexShrink:1,alignSelf:'flex-start',flexDirection:'row',alignItems:'center',gap:12,minHeight:44,marginBottom:2},
+  daily:{paddingTop:6},caption:{fontSize:14,lineHeight:19,fontWeight:'500'},
+  gloss:{fontSize:17,lineHeight:24,fontWeight:'500',marginBottom:3},
+  done:{paddingTop:10},doneTitle:{fontSize:28,lineHeight:38,fontWeight:'600',letterSpacing:-.4,marginBottom:3},
+  finished:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',columnGap:7,rowGap:2,paddingTop:10,paddingBottom:4},
+  finishedTitle:{fontSize:17,lineHeight:24,fontWeight:'600',letterSpacing:-.2},
+  sound:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:14,marginBottom:2},
+  listen:{flexShrink:1,flexDirection:'row',alignItems:'center',gap:12,minHeight:44},
+  learn:{flexShrink:0,flexDirection:'row',alignItems:'center',gap:5,minHeight:36,paddingHorizontal:14,borderRadius:18,borderCurve:'continuous'},
+  learnTitle:{fontSize:15,fontWeight:'600'},
   preview:{fontSize:17,lineHeight:24,letterSpacing:-.16},
   progressLine:{marginTop:9,minHeight:41,flexDirection:'row',alignItems:'center',gap:13},
-  resume:{minHeight:44,alignItems:'center',justifyContent:'center'},
+  resume:{minHeight:54,alignItems:'center',justifyContent:'center'},
   heading:{paddingHorizontal:horizontal,paddingBottom:10,flexDirection:'row',alignItems:'center',gap:12},
-  title:{fontSize:34,letterSpacing:-1,fontWeight:'600'},
-  sub:{fontSize:14,marginTop:5},inline:{flexDirection:'row',alignItems:'center',gap:8},
+  title:{flex:1,fontSize:32,letterSpacing:-.9,fontWeight:'600'},
+  section:{fontSize:20,fontWeight:'600',letterSpacing:-.35,marginTop:29,marginBottom:9},
+  setting:{paddingBottom:14},wallpapers:{paddingTop:12,paddingBottom:10},
+  inline:{flexDirection:'row',alignItems:'center',gap:8},
+  first:{minHeight:36,paddingHorizontal:12,borderRadius:18,justifyContent:'center'},
   baseline:{flexDirection:'row',alignItems:'baseline',gap:6},
   libraryControls:{paddingHorizontal:horizontal,paddingBottom:10},
   wordRow:{flex:1,flexDirection:'row',alignItems:'center',gap:11},

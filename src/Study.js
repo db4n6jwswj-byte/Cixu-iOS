@@ -1,15 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Alert, Animated, Easing, PanResponder, Platform,
-  StyleSheet, Text, View, useWindowDimensions,
-} from 'react-native';
-import { Action, IconButton, useTheme } from './ui';
+import {Alert, Animated, Easing, PanResponder, Platform, StyleSheet, View, useWindowDimensions} from 'react-native';
+import {Action, IconButton, useTheme, Text} from './ui';
 import { feedback } from './feedback';
 import { studySwipe, studyDelta, studyPreview } from './studySwipe';
 import * as StudyChrome from './StudyChrome';
-import { getLatest, status } from './model';
+import { canPrioritize, getLatest, status } from './model';
+import { ReferenceNotes } from './ReferenceNotes';
 import { StudyReading } from './StudyReading';
-import { CardReading, detailScroll } from './detailTouch';
 const { GradeChoice, Header, TextButton, DetailHeader } = StudyChrome;
 
 // Track the direction during a drag, but commit only on release. A quick
@@ -20,14 +17,12 @@ function useStudySwipe({ key, active, reduced, onKnow, onForgot }) {
   const options = useRef(null);
   const selecting = useRef(null);
   const rebound = useRef(null);
-  const [dragging, setDragging] = useState(false);
   const peek = useRef(false);
   const onPeekChange = useCallback(open => { peek.current = open; }, []);
   options.current = { key, active, reduced, width, onKnow, onForgot };
   useEffect(() => {
     selecting.current = null;
     rebound.current = null;
-    setDragging(false);
     movement.stopAnimation();
     movement.setValue(0);
     return () => { selecting.current = null; movement.stopAnimation(); };
@@ -38,7 +33,6 @@ function useStudySwipe({ key, active, reduced, onKnow, onForgot }) {
     function returnToCentre() {
       if (!selecting.current) return;
       selecting.current = null;
-      setDragging(false);
       if (options.current.reduced) {
         movement.setValue(0);
       } else {
@@ -89,7 +83,6 @@ function useStudySwipe({ key, active, reduced, onKnow, onForgot }) {
         const resume = rebound.current && !options.current.reduced;
         const drag = { key, swipe, position: 0, from: resume ? null : 0 };
         selecting.current = drag;
-        setDragging(true);
         track(startX, startY);
         if (resume) movement.stopAnimation(value => {
           if (selecting.current !== drag) return;
@@ -120,24 +113,10 @@ function useStudySwipe({ key, active, reduced, onKnow, onForgot }) {
       onPanResponderReject: returnToCentre,
     });
   }, [movement]);
-  return { movement, onPeekChange, dragging, handlers: responder.panHandlers };
+  return { movement, onPeekChange, handlers: responder.panHandlers };
 }
 
 function Decision({ movement, reduced, onForgot, onKnow, busy }) {
-  const {accent}=useTheme();
-  // The same displacement that moves the card lights the three pixels
-  // above the corresponding choice. Pulling back erases them in reverse.
-  function intent(side){
-    if(reduced)return null;
-    return <View pointerEvents="none" accessible={false} style={styles.intent}>
-      {[0,1,2].map(i=>{
-        const ramp=[0,1];
-        return <Animated.View key={i} style={{width:i===1?5:3,height:i===1?5:3,backgroundColor:accent,
-          opacity:movement.interpolate({inputRange:[.15+.12*i,.37+.13*i].map(x=>x*side).sort((a,b)=>a-b),
-            outputRange:side>0?ramp:ramp.reverse(),extrapolate:'clamp'})}}/>;
-      })}
-    </View>;
-  }
   function emphasis(side) {
     // At tanh(.77) the target settles into the raised position, aligned
     // with the detent. Motion reduction keeps just the contrast change.
@@ -157,12 +136,10 @@ function Decision({ movement, reduced, onForgot, onKnow, busy }) {
   return (
     <View style={styles.actions}>
       <Animated.View style={emphasis(-1)}>
-        {intent(-1)}
-        <Action title="不认识" icon="questionmark.circle" onPress={onForgot} ownFeedback disabled={busy} primary={false} style={styles.action} />
+        <Action title="不认识" icon="questionmark.circle" onPress={onForgot} disabled={busy} primary={false} style={styles.action} />
       </Animated.View>
       <Animated.View style={emphasis(1)}>
-        {intent(1)}
-        <Action title="认识" icon="checkmark.circle" onPress={onKnow} ownFeedback disabled={busy} primary style={styles.action} />
+        <Action title="认识" icon="checkmark.circle" onPress={onKnow} disabled={busy} primary style={styles.action} />
       </Animated.View>
     </View>
   );
@@ -181,7 +158,7 @@ function Continue({ lastGrade, onContinue, onRate, busy }) {
         onPress={() => onRate(missed ? 3 : 1)}
       />
       <View style={styles.next}>
-        <Action title="继续" icon="arrow.right" onPress={onContinue} ownFeedback disabled={busy} primary style={styles.action} />
+        <Action title="继续" icon="arrow.right" onPress={onContinue} disabled={busy} primary style={styles.action} />
       </View>
     </View>
   );
@@ -206,9 +183,9 @@ function DockTransition({ reduced, children }) {
 export function Study({
   state, card, mode, index, total, revealed, lastGrade, exampleIndex = 0, onBack, onUndo,
   canUndo, onFamiliar, onRate, onSpeak, onDetail, onKnow, onForgot, onContinue, busy,
-  notebookDeck, addFromExample, onPriority,
+  notebookDeck, addFromExample,
 }) {
-  const { top, bottom, muted, serif, lessMotion: reduced } = useTheme();
+  const { top, bottom, muted, body, lessMotion: reduced } = useTheme();
   const { height } = useWindowDimensions();
   const title = mode === 'retry' ? '重练错词' : mode === 'review' ? '复习' : mode === 'learn' ? '学新词' : '练习';
   const completed = revealed ? index + 1 : index;
@@ -217,7 +194,7 @@ export function Study({
   const previousIndex = useRef(index);
   const direction = Math.sign(index - previousIndex.current);
   useEffect(() => { previousIndex.current = index; }, [index]);
-  const { movement, handlers, onPeekChange, dragging } = useStudySwipe({
+  const { movement, handlers, onPeekChange } = useStudySwipe({
     key, active: !revealed && !busy, reduced, onKnow, onForgot,
   });
   const displacement = movement.interpolate({
@@ -233,16 +210,14 @@ export function Study({
         <Animated.View style={[styles.fill, !reduced && { transform: [{ translateX: displacement }] }]}>
           <StudyReading
             key={key}
-            {...{ state, card, revealed, exampleIndex, onSpeak, onDetail, onPeekChange, notebookDeck, addFromExample, onPriority, busy }}
-            reduceMotion={reduced} direction={direction} scrollEnabled={!dragging}
+            {...{ state, card, revealed, exampleIndex, onSpeak, onDetail, onPeekChange, notebookDeck, addFromExample, busy }}
+            reduceMotion={reduced} direction={direction}
           />
         </Animated.View>
       </View>
       <View style={styles.dock}>
         {teachGesture ? (
-          <Text accessibilityLabel="左滑不认识，右滑认识" style={[styles.gestureTip, { color: muted, fontFamily: serif }]}>
-            Swipe left if unsure, right if you know it.
-          </Text>
+          <Text style={[styles.gestureTip, { color: muted, fontFamily: body }]}>左滑不认识，右滑认识</Text>
         ) : null}
         <DockTransition key={revealed ? 'answer' : 'question'} reduced={reduced}>
           {revealed
@@ -258,8 +233,8 @@ function cardStatus(card) {
   const kind = status(card);
   if (kind === 'familiar') return '熟词 · 已停止复习';
   if (kind === 'graduated') return '已掌握';
-  if (card.priorityAt) return card.schedule?'优先复习':'优先学习';
-  if (kind === 'new') return '新词';
+  if (kind === 'new') return card.priorityAt ? '新词 · 已优先' : '新词';
+  if (card.priorityAt) return '待复习 · 已优先';
   const due = card.schedule.due;
   if (due <= Date.now()) return '待复习';
   const day = new Date(due);
@@ -274,8 +249,8 @@ function confirmChange(card, kind, action, dark) {
     {userInterfaceStyle:dark?'dark':'light'});
 }
 
-function WordActions({ card, state, onFamiliar, onRegrade, onUndo, onReset, onDelete, busy, onConfirmLayout }) {
-  const { ink, muted, body, serif, dark } = useTheme();
+function WordActions({ card, state, onFamiliar, onPriority, onRegrade, onUndo, onReset, onDelete, busy, onConfirmLayout }) {
+  const { ink, muted, body, dark } = useTheme();
   const [confirmation, setConfirmation] = useState(null);
   const latest = getLatest(state, card.id);
   const hasRating = !!latest && !latest.marked;
@@ -290,18 +265,24 @@ function WordActions({ card, state, onFamiliar, onRegrade, onUndo, onReset, onDe
     <View style={styles.history}>
       <View style={styles.status}>
         <Text style={[styles.stateLabel, { color: ink, fontFamily: body }]}>{cardStatus(card)}</Text>
-        <TextButton
-          title={card.familiar ? '恢复学习' : '标为熟词'}
-          accessibilityLabel={card.familiar ? '取消熟词标记，恢复学习' : '标为熟词，停止复习'}
-          onPress={onFamiliar}
-          disabled={busy}
-        />
+        <View style={styles.choices}>
+          {onPriority && canPrioritize(card) ? <TextButton
+            title={card.priorityAt ? '取消优先' : '优先学'}
+            accessibilityLabel={card.priorityAt ? '取消优先，恢复原来的顺序' : '优先学，排到下一组最前面'}
+            onPress={onPriority}
+            disabled={busy}
+          /> : null}
+          <TextButton
+            title={card.familiar ? '恢复学习' : '标为熟词'}
+            accessibilityLabel={card.familiar ? '取消熟词标记，恢复学习' : '标为熟词，停止复习'}
+            onPress={onFamiliar}
+            disabled={busy}
+          />
+        </View>
       </View>
       {!card.familiar && (
         <>
-          <Text accessibilityLabel={hasRating ? '上次结果' : '认识这个词吗？'} style={[styles.note, { color: muted, fontFamily: serif }]}>
-            {hasRating ? 'Your last answer' : 'Do you know this word?'}
-          </Text>
+          <Text style={[styles.note, { color: muted, fontFamily: body }]}>{hasRating ? '上次结果' : '认识这个词吗？'}</Text>
           <GradeChoice selectedGrade={latest?.grade} {...{ hasRating, busy, onRegrade }} />
         </>
       )}
@@ -333,15 +314,13 @@ function WordActions({ card, state, onFamiliar, onRegrade, onUndo, onReset, onDe
 }
 
 export function WordDetail({
-  state, card, onSpeak, onDetail, onFamiliar, onUndo, onRegrade, onReset, onEdit,
-  onDelete, busy, onClose, protectedWord, nested=false, notebookDeck, addFromExample, onPriority, onAtlas, onExercise,
+  state, card, onSpeak, onDetail, onFamiliar, onPriority, onUndo, onRegrade, onReset, onEdit,
+  onDelete, onAtlas, busy, onClose, protectedWord, nested=false, notebookDeck, addFromExample,
 }) {
   const { body, ink, muted, bottom, lessMotion, dark } = useTheme();
   const reading = useRef(null);
-  const panel = React.useContext(CardReading);
-  const [frozen,setFrozen] = useState(false);
-  const reader = useMemo(()=>detailScroll(reading,setFrozen),[]);
   const key = card.id || card.word;
+  const [masked, setMasked] = useState(false);
   return (
     <View style={[styles.page, { paddingTop: 12 }]} onAccessibilityEscape={onClose}>
       {Platform.OS==='ios'?<DetailHeader {...{card,nested,onClose,onEdit,busy}}
@@ -354,18 +333,17 @@ export function WordDetail({
       <StudyReading
         key={key}
         detail
-        revealed
+        revealed={!masked}
+        onMask={protectedWord ? undefined : () => { feedback('select'); setMasked(!masked); }}
         reduceMotion
         scrollRef={reading}
-        scrollEnabled={!frozen}
-        panel={panel}
-        detailReader={panel ? reader : undefined}
         inset={Math.max(10, bottom)}
-        {...{ card, state, onSpeak, onDetail, protectedWord, notebookDeck, addFromExample, onPriority, busy, onAtlas, onExercise }}
+        {...{ card, state, onSpeak, onDetail, protectedWord, notebookDeck, addFromExample, busy }}
       >
+        {protectedWord || masked ? null : <ReferenceNotes {...{ card, onAtlas, busy }}/>}
         {card.id && onFamiliar ? (
           <WordActions
-            {...{ card, state, onFamiliar, onRegrade, onUndo, onReset, onDelete, busy }}
+            {...{ card, state, onFamiliar, onPriority, onRegrade, onUndo, onReset, onDelete, busy }}
             onConfirmLayout={() => reading.current?.scrollToEnd({ animated: !lessMotion })}
           />
         ) : null}
@@ -379,17 +357,17 @@ const styles = StyleSheet.create({
   body: { flex: 1, ...Platform.select({ web: { touchAction: 'pan-y' } }) },
   page: { flex: 1, width: '100%', maxWidth: 730, alignSelf: 'center' },
   dock: { paddingHorizontal: 24, paddingVertical: 8 },
-  gestureTip: { fontSize: 15, lineHeight: 21, textAlign: 'center', marginBottom: 10 },
+  gestureTip: { fontSize: 13, lineHeight: 21, textAlign: 'center', marginBottom: 10 },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   action: { minHeight: 57 },
-  intent: { position:'absolute',top:-9,alignSelf:'center',flexDirection:'row',gap:3,alignItems:'center' },
   next: { flex: 1.45 },
   detailHeader: { flexDirection: 'row', alignItems: 'center', minHeight: 48, paddingLeft: 10, paddingRight: 24, gap: 8 },
   deck: { flex: 1, fontSize: 14, lineHeight: 23 },
   history: { marginTop: 20 },
   status: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 9 },
+  choices: { flexDirection: 'row', alignItems: 'center', gap: 20 },
   stateLabel: { fontSize: 16, fontWeight: '500', lineHeight: 24 },
-  note: { fontSize: 16, lineHeight: 22, marginTop: 14, marginBottom: 9 },
+  note: { fontSize: 13, marginTop: 14, marginBottom: 9 },
   links: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', columnGap: 14, marginTop: 4 },
   confirmation: { marginTop: 19 },
   message: { fontSize: 16, lineHeight: 24 },

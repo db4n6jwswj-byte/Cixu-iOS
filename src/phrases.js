@@ -2,8 +2,7 @@
 
 // Phrases are looked up the way they were read or heard: "lies in", "cut me
 // some slack", "a piece of cake". All of these share a key with the entry.
-// Index and queries use the same rules. Limit pasted text before combining keys.
-const maxChars=96, maxTokens=14;
+// scripts/build-decks.py writes the keys of the entries with this file.
 const {inflection,normalize}=require('./exampleWords');
 
 const list=text=>new Set(text.split(' '));
@@ -31,13 +30,11 @@ function root(word) {
 }
 
 function tokens(text) {
-  if (typeof text !== 'string' || text.length > maxChars) return [];
-  const words=normalize(text).replace(/\([^)]*\)/g,' ').replace(/[^a-z0-9']+/g,' ').split(' ').flatMap(word=>{
+  return normalize(text).replace(/\([^)]*\)/g,' ').replace(/[^a-z0-9']+/g,' ').split(' ').flatMap(word=>{
     word=word.replace(/^'+|'+$/g,'');
     const parts=word.match(short);
     return parts?[parts.slice(1).find(Boolean),'be']:word?[word]:[];
   });
-  return words.length>maxTokens?[]:words;
 }
 
 function part(word) {
@@ -80,7 +77,6 @@ function beginnings(words) {
 // still being typed.
 function phraseKeys(text,limit=40) {
   const words=tokens(text), keys=new Map();
-  if (!words.length) return {keys:[],open:'',apart:''};
   beginnings(words).forEach((row,start)=>{
     for (const {cost,parts} of combine(row.map(meant),limit)) {
       const key=joined(parts);
@@ -97,7 +93,6 @@ const particles=list('up down in out on off over away back around through togeth
 // The same question in words, for the rest of the dictionary, which has no keys.
 function phraseSpellings(text,limit=24) {
   const words=tokens(text), out=new Set();
-  if (!words.length) return [];
   for (const row of beginnings(words)) {
     const choices=row.map(word=>{
       if (objects.has(word)||word==='her') return [word,'sb','someone','sth'].concat(word==='her'?"one's":[]);

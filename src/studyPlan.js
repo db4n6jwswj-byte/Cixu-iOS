@@ -1,6 +1,6 @@
 'use strict';
 
-const {queue}=require('./model');
+const {daily,queue,status}=require('./model');
 const {fitRound,restoreRound,startRound}=require('./round');
 
 function unfinished(round) {
@@ -22,34 +22,31 @@ function saveSessions(sessions) {
   if (!active) return null;
   return JSON.stringify(parked.length?{...active,parked}:active);
 }
-function loadSessions(state,saved,now=Date.now()) {
+function loadSessions(state,saved) {
   if (!saved || typeof saved!=='object') return [];
   const {parked,...active}=saved;
   const result=[];
   for (const entry of [active,...(Array.isArray(parked)?parked:[])]) {
-    // Old bookmarks can still list an early review after its pin was removed.
-    const session=fitRound(state,restoreRound(state,entry),now);
+    const session=restoreRound(state,entry);
     if (session&&!result.some(other=>sameLane(other,session))) result.push(session);
   }
   return result;
 }
 
-// Rebind untouched groups to the new revision. Never undo an event already
-// superseded from another group (for example via All Decks).
+// Bind the groups to the new revision. A word that was changed elsewhere
+// leaves the group it waits in. The rest of that group stays.
 function refreshSessions(sessions,state,action,now=Date.now()) {
   if (!sessions.length || action.type==='restore') return [];
-  // A priority request affects the next group only. Keep both an answer
-  // still on screen and suspended groups, even if they contain this word.
-  if (action.type==='priority' && action.value) {
-    return sessions.filter(unfinished).map(round=>({...round,revision:state.revision}));
-  }
+  // A word that is put first waits for the next group. The groups that were
+  // begun stay as they are, even if they contain it.
+  if (action.type==='priority') return sessions.filter(unfinished).map(round=>({...round,revision:state.revision}));
   const id=action.id??action.card?.id;
-  const edited=action.type==='edit'&&state.cards.find(c=>c.id===id);
+  const left=action.type==='removeDeck'&&new Set(state.cards.map(card=>card.id));
   const result=[];
   for (const round of sessions) {
-    if (!unfinished(round)) continue;
-    const preserve=action.type==='priority'||(edited&&(!round.deck||edited.deck===round.deck));
-    const fitted=fitRound(state,round,now,preserve?undefined:id);
+    if (!unfinished(round)||left&&!round.items.every(q=>left.has(q.id))) continue;
+    const card=action.type==='edit'&&state.cards.find(c=>c.id===id);
+    const fitted=fitRound(state,round,now,card&&(!round.deck||card.deck===round.deck)?undefined:id);
     if (fitted) result.push(fitted);
   }
   return result;
@@ -69,6 +66,20 @@ function studyPlan(state,sessions,now=Date.now()) {
   const review=option('review'),learn=option('learn');
   const preferred=active.length?lane(active[0]):review.left?'review':'learn';
   return {deck,review,learn,preferred};
+}
+
+// Whether a new word is still among those of today. A group that was left
+// halfway comes first and uses up some of them.
+function comesToday(state,sessions,id,now=Date.now()) {
+  const {learn}=studyPlan(state,sessions,now);
+  const held=learn.saved?learn.saved.items.slice(learn.saved.position).map(item=>item.id):[];
+  if (held.includes(id)) return true;
+  const fresh=held.filter(key=>{
+    const card=state.cards.find(c=>c.id===key);
+    return card&&status(card)==='new';
+  });
+  const at=queue(state,'learn',state.homeDeck,now).filter(card=>!held.includes(card.id)).findIndex(card=>card.id===id);
+  return at>=0&&at<daily(state,now).learn-fresh.length;
 }
 
 function beginSession(state,sessions,requested,now=Date.now()) {
@@ -96,4 +107,4 @@ function actionTitle(option) {
   return (mode==='review'?'复习':'学新词')+' · '+size+' 词';
 }
 
-module.exports={studyPlan,beginSession,loadSessions,saveSessions,refreshSessions,nextOption,actionTitle};
+module.exports={studyPlan,comesToday,beginSession,loadSessions,saveSessions,refreshSessions,nextOption,actionTitle};
