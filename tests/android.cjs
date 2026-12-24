@@ -148,11 +148,10 @@ test('a file comes straight out of the package, and one that was saved leaves no
     'expo-asset':{Asset:{fromModule:uri=>({uri})}},
   });
   // While developing, the files are on the computer.
-  assert.equal(packed('http://localhost:8081/assets/?unstable_path=.%2Fassets/Alba.db'),null);
-  for (const uri of ['assets_alba','file:///android_res/raw/assets_alba.db']) {
-    assert.equal(await packed(uri)({uri:'file:///new'},7,5),5);
-    await packed(uri)({uri:'file:///new'});
-    assert.deepEqual(asked.splice(0),[['assets_alba',7,5,'file:///new'],['assets_alba',0,0,'file:///new']]);
+  assert.equal(packed('http://localhost:8081/assets/?unstable_path=.%2Fassets/reference.db'),null);
+  for (const uri of ['assets_reference','file:///android_res/raw/assets_reference.db']) {
+    assert.equal(await packed(uri)({uri:'file:///new'}),5);
+    assert.deepEqual(asked.splice(0),[['assets_reference','file:///new']]);
   }
   const gone=[];
   class File {

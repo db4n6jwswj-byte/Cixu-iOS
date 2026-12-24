@@ -6,7 +6,6 @@ const {stops,notes,noteIndex,turn}=require('../src/verdantiaNotes');
 test('each location in the city has three voiced, lookup-ready bilingual examples',()=>{
   const deck=require('../assets/book.json'),edition=require('../assets/reading-edition.json');
   const school=new Set([...deck.cards,...edition.additions].map(c=>c.word).filter(w=>!Object.hasOwn(edition.retired,w)));
-  const clips=require('../assets/Alba.json');
   assert.equal(stops.length,5);
   assert.equal(notes.length,15);
   assert.equal(new Set(notes.map(n=>n.word)).size,15);
@@ -19,7 +18,6 @@ test('each location in the city has three voiced, lookup-ready bilingual example
     assert.match(n.ipa,/^\/.+\/$/);
     assert.match(n.meaning,/^[nv]\. .+/);
     assert.ok(school.has(n.word),n.word);
-    assert.ok(clips[n.word]?.[1]>0,n.word);
   }
 });
 

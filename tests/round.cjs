@@ -192,38 +192,3 @@ test('context notes keep translations and credits attached, leaving custom examp
   assert.equal(count,require('../src/readingBook').stats.examples);
   assert.equal(globalThis.WordScheduler,undefined);
 });
-
-test('all built-in words and examples resolve to complete, contiguous MP3 ranges',()=>{
-  const fs=require('node:fs');
-  const path=require('node:path');
-  const words=require('../assets/Alba.json');
-  const lines=require('../assets/voice/lines.json');
-  const cards=initialState().cards;
-  const key=text=>text.trim().toLowerCase();
-  // Base packs must remain available for a retired card with study history.
-  assert.deepEqual(new Set(Object.keys(words)),new Set(require('../assets/book.json').cards.map(card=>key(card.word))));
-  const unrecorded=[];
-  for (const card of cards) {
-    assert.ok(words[key(card.word)] || lines[key(card.word)],card.word);
-    for(const row of studyExamples(card)) if(!lines[key(row.en)]) unrecorded.push(row);
-  }
-  // The phone reads the few sentences aloud that have replaced a faulty one.
-  assert.ok(unrecorded.length<=20&&unrecorded.every(row=>!row.source),unrecorded.map(row=>row.en).join('\n'));
-  const files=new Map([['Alba.db',Object.values(words)]]);
-  for(const [n,offset,size] of Object.values(lines)){
-    const file='voice/lines-'+String(n).padStart(2,'0')+'.db';
-    if(!files.has(file))files.set(file,[]);
-    files.get(file).push([offset,size]);
-  }
-  for(const [file,ranges] of files){
-    const data=fs.readFileSync(path.join(__dirname,'../assets',file));
-    let end=0;
-    for(const [offset,size] of ranges.sort((a,b)=>a[0]-b[0])){
-      assert.equal(offset,end,file);
-      assert.ok(size>0&&offset+size<=data.length,file);
-      assert.equal(data.readUInt16BE(offset)&0xffe0,0xffe0,file+' @ '+offset);
-      end+=size;
-    }
-    assert.equal(end,data.length,file);
-  }
-});

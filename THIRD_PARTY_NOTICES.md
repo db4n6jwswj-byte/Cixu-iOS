@@ -26,7 +26,7 @@
 
 ## 离线音频
 
-`assets/Alba.db` 和 `assets/voice/lines-*.db` 是预合成的 MP3 读音分片。例句朗读沿用相应原文的许可。其余的单词、词组和例句由模型在手机上合成，iPhone 版使用 [modules/cixu-widgets/ios/Voice](modules/cixu-widgets/ios/Voice) 中的 Core ML 模型，Android 版使用 [modules/cixu-widgets/android](modules/cixu-widgets/android) 中的 ONNX 模型，都由 [scripts/build-voice.py](scripts/build-voice.py) 转换而来。语音、语料及制作说明见下文。
+单词、词组和例句由模型在手机上合成，不附带录音。iPhone 版使用 [modules/cixu-widgets/ios/Voice](modules/cixu-widgets/ios/Voice) 中的 Core ML 模型，Android 版使用 [modules/cixu-widgets/android](modules/cixu-widgets/android) 中的 ONNX 模型，都由 [scripts/build-voice.py](scripts/build-voice.py) 转换而来。语音、语料及制作说明见下文。
 
 ## 随包声明原文
 
@@ -580,7 +580,7 @@
 
     词序内置词条英式发音 · Alba
 
-    初版词库中的单词使用 Piper 的 en_GB-alba-medium 神经语音模型单独合成。生成步骤包括根据音素对齐裁去多余的首尾停顿，并将单声道音频编码为 Ogg Vorbis。iOS 版将这 3,000 条 Ogg Vorbis 读音逐条转码为 22,050 Hz 的单声道 MP3，在编码前为较强的声音保留峰值余量。语速、音高与词条顺序保持不变。Alba.db 按顺序存放独立的 MP3 片段，Alba.json 记录每个词在音频包中的起始字节与长度。这部分只含预先合成的读音及索引。
+    单词、词组和例句的英式发音使用 Piper 的 en_GB-alba-medium 神经语音模型。
 
     Piper 生成工具项目
     https://github.com/OHF-Voice/piper1-gpl
@@ -596,11 +596,7 @@
     根据模型卡，Alba 在 Hi-Fi TTS 的英语 92 号基础音色上微调，原始朗读者为 Cori Samuel。Hi-Fi TTS 语料由 Evelina Bakhturina、Vitaly Lavrukhin、Boris Ginsburg 和 Yang Zhang 发布，采用 CC BY 4.0。
     https://www.openslr.org/109/
 
-    初版词库中的 4,741 条英文例句按原文去重，使用同一 Piper Alba 模型离线合成 4,219 段英式朗读。每段保留完整首尾，编码为 22,050 Hz、40 kbps 单声道 MP3。音频按需分片加载，例句原文的作者、来源及许可见「双语例句」及各句来源记录。朗读音频按对应原文许可提供。
-
-    北京阅读修订版保留原始音频包，方便继续复习已学过的旧词。另用相同模型离线合成 130 个新词和 164 条新例句，保存为独立的单声道 MP3 片段。
-
-    没有预先合成读音的单词、词组和例句，由同一个 Alba 模型在手机上直接合成，不需要联网。scripts/build-voice.py 读出 en_GB-alba-medium.onnx 的权重，按原来的网络结构写成两个模型，iPhone 版为 Core ML 格式，Android 版为 ONNX 格式。权重以 16 位保存，运算仍为 32 位。朗读依据软件自带的音标，软件不含 Piper 或 eSpeak NG 的程序代码。
+    单词、词组和例句都由 Alba 模型在手机上直接合成，不需要联网，软件不附带预先录好的读音。scripts/build-voice.py 读出 en_GB-alba-medium.onnx 的权重，按原来的网络结构写成两个模型，iPhone 版为 Core ML 格式，Android 版为 ONNX 格式。权重以 16 位保存，运算仍为 32 位。朗读依据软件自带的音标，软件不含 Piper 或 eSpeak NG 的程序代码。
 
 
 ### ONNX Runtime

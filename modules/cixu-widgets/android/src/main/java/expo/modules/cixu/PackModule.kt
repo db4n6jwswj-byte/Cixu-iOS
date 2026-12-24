@@ -8,33 +8,21 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.DataInputStream
 import java.io.File
 import java.io.InputStream
 
 /**
- * Takes a file out of the package of the app, or a part of it. Expo would lay a
- * copy of each whole file beside the package first, and the recordings alone
- * have 140 MB.
+ * Takes a file out of the package of the app. Expo would lay a second copy of it
+ * beside the package first.
  */
 class PackModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("CixuPack")
 
-    // Says how many bytes it wrote. A length of 0 stands for everything.
-    AsyncFunction("extract") Coroutine { name: String, start: Int, length: Int, file: Uri ->
+    // Says how many bytes it wrote.
+    AsyncFunction("extract") Coroutine { name: String, file: Uri ->
       withContext(Dispatchers.IO) {
-        open(name).use { source ->
-          File(requireNotNull(file.path)).outputStream().use { target ->
-            if (length == 0) source.copyTo(target)
-            else {
-              // It only moves on in the package, it does not read all before it.
-              check(source.skip(start.toLong()) == start.toLong()) { "$name ends before $start" }
-              target.write(ByteArray(length).also(DataInputStream(source)::readFully))
-              length.toLong()
-            }
-          }
-        }
+        open(name).use { source -> File(requireNotNull(file.path)).outputStream().use(source::copyTo) }
       }
     }
   }

@@ -587,6 +587,9 @@ export function StudyReading({
         contentContainerStyle={[styles.paper, { paddingTop, paddingBottom: 28 + inset }]}
         showsVerticalScrollIndicator={false}
         directionalLockEnabled
+        // Android gives the focus to a sentence with words to tap when a page opens,
+        // and would start the page there instead of at its top.
+        scrollsChildToFocus={false}
         contentInsetAdjustmentBehavior="never"
         onScrollBeginDrag={dismissPeek}
       >

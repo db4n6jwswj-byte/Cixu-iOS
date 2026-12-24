@@ -43,7 +43,7 @@ export function Header({ card, index, total, title, completed, revealed, onBack,
         </Pressable>
         <Text
           accessibilityLabel={'第 ' + (index + 1) + ' 个，共 ' + total + ' 个'}
-          style={[styles.counter, { color: muted }]}
+          style={[styles.counter, { color: muted, fontFamily: body }]}
           adjustsFontSizeToFit
           numberOfLines={1}
           maxFontSizeMultiplier={1.25}

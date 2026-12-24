@@ -19,6 +19,16 @@ function ipa(text) {
   return /^[ˈˌa-zæɑɒɔəɜʌɪʊʃʒθðŋɡː \-]+$/.test(s)?'/'+s+'/':text;
 }
 
+// Mistakes of the sources, found by comparing what the voice says from them with
+// 3000 recordings of the same voice.
+const corrected=new Map(`affordability əˌfɔːdəˈbɪləti|articulate ɑːˈtɪkjuleɪt|attachment əˈtætʃmənt|biomarker ˈbaɪəʊˌmɑːkə|byproduct ˈbaɪˌprɒdʌkt|celebrity sɪˈlebrəti
+collaboration kəˌlæbəˈreɪʃən|collective kəˈlektɪv|conduct ˈkɒndʌkt|constitute ˈkɒnstɪtjuːt|cuisine kwɪˈziːn|customize ˈkʌstəmaɪz|elite ɪˈliːt|empathetic ˌempəˈθetɪk|empathy ˈempəθi
+engagement ɪnˈɡeɪdʒmənt|environmentalist ɪnˌvaɪrənˈmentəlɪst|forthcoming ˌfɔːθˈkʌmɪŋ|frustrate frʌˈstreɪt|gala ˈɡɑːlə|genre ˈʒɒnrə|geothermal ˌdʒiːəʊˈθɜːməl|habitual həˈbɪtʃuəl
+inclusion ɪnˈkluːʒən|inconvenient ˌɪnkənˈviːnjənt|influential ˌɪnfluˈenʃəl|mask mɑːsk|maximum ˈmæksɪməm|measurement ˈmeʒəmənt|methane ˈmiːθeɪn|mindful ˈmaɪndfʊl|naive naɪˈiːv
+notably ˈnəʊtəbli|outsider ˌaʊtˈsaɪdə|prematurely ˈpremətʃəli|primarily praɪˈmerəli|prioritize praɪˈɒrɪtaɪz|proficiency prəˈfɪʃənsi|protein ˈprəʊtiːn|psychologically ˌsaɪkəˈlɒdʒɪkəli
+respiratory rɪˈspɪrətəri|scarce skeəs|smog smɒɡ|species ˈspiːʃiːz|splendid ˈsplendɪd|superb suːˈpɜːb|timely ˈtaɪmli|totality təʊˈtælɪti|travelogue ˈtrævəlɒɡ|trivial ˈtrɪvɪəl
+vacuum ˈvækjuːm|version ˈvɜːʃən|virtue ˈvɜːtʃuː`.split(/[|\n]/).map(row=>{const at=row.indexOf(' ');return [row.slice(0,at),'/'+row.slice(at+1)+'/'];}));
+
 // The high-school list has "ɹˈɛgjʊlˌeɪt" for some words, with other letters and the
 // stress in front of the vowel. Show them like all others. scripts/mend-stress.cjs
 // has added the ones where only the stress was wrong.
@@ -26,8 +36,10 @@ const unlike=/[ɹɛɐɚg]|[^ˈˌaeiouæɑɒɔəɜɪʊʌː/ ][ˈˌ][aeiouæɑɒɔ
 let school;
 function cardPhonetic({word,phonetic}) {
   const own=phonetic?.trim()||'';
+  // Without a transcription of its own a card shows none.
+  if (own&&corrected.has(word)) return corrected.get(word);
   if (!unlike.test(own)) return mended(own);
   school||=require('../assets/school-phonetics.json');
   return Object.hasOwn(school,word)?school[word]:mended(own);
 }
-module.exports={ipa,cardPhonetic};
+module.exports={ipa,cardPhonetic,corrected};

@@ -24,7 +24,7 @@ function Press({turns}) {
   return <View pointerEvents="none" accessible={false} style={styles.press}>
     <Svg width="100%" height="100%" viewBox="0 0 320 134">
       <Circle cx="190" cy="65" r="62" fill={gold} opacity={t.dark?.19:.48}/>
-      <G stroke={red} strokeWidth=".7" opacity=".5">
+      <G stroke={red} strokeWidth="0.7" opacity="0.5">
         {rays.map(i=><Path key={i} d={'M190 6v'+(i%3?6:11)} transform={'rotate('+i*15+' 190 65)'}/>)}
       </G>
       <Path fill={red} d="M20 110h280v3H20zm8 6h225v1H28z"/>

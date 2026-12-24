@@ -3,6 +3,7 @@ import {Pressable, ScrollView, StyleSheet, View, useWindowDimensions} from 'reac
 import {Image} from 'expo-image';
 import {Glyph, IconButton, Label, pressedText, SlidePicker, useTheme} from './ui';
 import {SheetBar} from './Room';
+import {Fading} from './Fading';
 import {FestivalLetter} from './FestivalLetter';
 import {getLetter} from './festivalLetters';
 import {Wash} from './GlassField';
@@ -70,7 +71,7 @@ export function FestivalGallery({frame,onSpeak}) {
     <View style={styles.fill} accessibilityElementsHidden={!!open} importantForAccessibility={open?'no-hide-descendants':'auto'}>
     <SheetBar title={frame.title} onClose={frame.onClose}/>
     <SlidePicker style={{marginHorizontal:20}} items={shelves.map(([id])=>({id,title:id}))} value={shelf} onChange={setShelf} accessibilityLabel="节日分类"/>
-    <ScrollView contentContainerStyle={[styles.shelf,{paddingBottom:t.bottom+24}]} contentInsetAdjustmentBehavior="never">
+    <Fading top={14} style={styles.fill}><ScrollView contentContainerStyle={[styles.shelf,{paddingBottom:t.bottom+24}]} contentInsetAdjustmentBehavior="never">
       {ids.map(id=><Pressable key={id} accessibilityRole="button" accessibilityLabel={'预览'+byId.get(id).title} onPress={()=>{feedback('select');setOpen(id);}}
         style={({pressed})=>[{width:tile,gap:7,alignItems:'center'},pressed&&pressedText]}>
         <Image source={picture(id,t.dark,false).source} contentFit="cover" contentPosition="top" accessible={false} enforceEarlyResizing allowDownscaling
@@ -78,7 +79,7 @@ export function FestivalGallery({frame,onSpeak}) {
         <Label style={{fontSize:14,color:id===t.festival?t.accent:t.ink,fontWeight:id===t.festival?'600':'400'}}>{byId.get(id).title+(id===t.festival?' · 今天':'')}</Label>
       </Pressable>)}
       <Label style={[styles.note,{color:t.muted}]}>{t.festive?'到了这一天，画面和颜色会自动换上，过后换回你选的背景。':'随节日自动切换已关闭，在设置里打开后才会换上。'}</Label>
-    </ScrollView></View>
+    </ScrollView></Fading></View>
     {open?<Print festival={byId.get(open)} onClose={()=>setOpen('')} onTurn={turn} onSpeak={onSpeak}/>:null}
   </View>;
 }

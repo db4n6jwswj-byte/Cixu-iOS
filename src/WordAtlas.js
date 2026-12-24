@@ -66,8 +66,8 @@ function Graticule({x,y,r,color,accent}) {
         <Rect x={0} y={0} width={x*2} height={y-22}/>
         <Rect x={0} y={y+22} width={x*2} height={y-22}/>
       </ClipPath>
-      <RadialGradient id="atlasHalo" cx=".5" cy=".5" rx=".5" ry=".5">
-        <Stop offset="0" stopColor={accent} stopOpacity=".13"/>
+      <RadialGradient id="atlasHalo" cx="0.5" cy="0.5" rx="0.5" ry="0.5">
+        <Stop offset="0" stopColor={accent} stopOpacity="0.13"/>
         <Stop offset="1" stopColor={accent} stopOpacity="0"/>
       </RadialGradient>
     </Defs>

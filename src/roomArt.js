@@ -20,14 +20,14 @@ export const StarArt=memo(function StarArt(/** @type {{dark?:boolean,progress?:n
         <LinearGradient id={id+'s'} x1="0%" y1="0%" x2="0%" y2="87%">
           {sky.map((color,i)=><Stop key={i} offset={[0,.51,.87,1][i]} stopColor={color} stopOpacity={scenery&&i===0?0:1}/>)}
         </LinearGradient>
-        <RadialGradient id={id+'a'} cx=".5" cy=".5" rx=".5" ry=".5">
-          <Stop offset="0" stopColor="#FFE4A5" stopOpacity=".94"/>
-          <Stop offset=".35" stopColor="#FFB685" stopOpacity=".36"/>
+        <RadialGradient id={id+'a'} cx="0.5" cy="0.5" rx="0.5" ry="0.5">
+          <Stop offset="0" stopColor="#FFE4A5" stopOpacity="0.94"/>
+          <Stop offset="0.35" stopColor="#FFB685" stopOpacity="0.36"/>
           <Stop offset="1" stopColor="#FF8B83" stopOpacity="0"/>
         </RadialGradient>
         <LinearGradient id={id+'d'} x1="0%" x2="100%" y1="0%" y2="15%">
-          <Stop offset="0" stopColor="#FFF2C3"/><Stop offset=".29" stopColor="#B4D3F3"/>
-          <Stop offset=".6" stopColor="#6386C7"/><Stop offset="1" stopColor="#222F60"/>
+          <Stop offset="0" stopColor="#FFF2C3"/><Stop offset="0.29" stopColor="#B4D3F3"/>
+          <Stop offset="0.6" stopColor="#6386C7"/><Stop offset="1" stopColor="#222F60"/>
         </LinearGradient>
       </Defs>
       <Rect width={320} height={134} fill={url('s')}/>
@@ -89,7 +89,7 @@ export const PressArt=memo(function PressArt(/** @type {{dark:boolean,progress?:
   const page='#FFF2CE',p=Math.min(1,Math.max(0,progress||0));
   return <Svg width="100%" height="100%" viewBox="0 0 320 134" accessible={false}>
     <Circle cx="190" cy="65" r="62" fill={gold} opacity={dark?.19:.48}/>
-    <G stroke={rust} strokeWidth=".7" opacity=".64">
+    <G stroke={rust} strokeWidth="0.7" opacity="0.64">
       {ticks.map(i=><Path key={i} d={'M190 6v'+(i%3?6:11)} transform={'rotate('+i*15+' 190 65)'}/>)}
     </G>
     <Path fill={rust} d="M20 110h280v3H20zm8 6h225v1H28z"/>

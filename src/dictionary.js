@@ -5,7 +5,7 @@ const { nearest } = require('./meaning');
 const { translations, expandGloss } = require('./commonExpressions');
 const { normalize, inflection, notebookFields, spellingKey } = require('./exampleWords');
 const { alike, alikeEnough, allowed, chinese, core, fold, likely, looseScore, pairsOf, patterns, sensesOf, slips, sure, together } = require('./fuzzy');
-const { ipa, cardPhonetic } = require('./ipa');
+const { ipa, cardPhonetic, corrected } = require('./ipa');
 const { phraseKeys, phraseSpellings, tokens } = require('./phrases');
 const { read, shown } = require('./transcription');
 const { builtIn, isExamDeck } = require('./decks');
@@ -71,7 +71,7 @@ const tidy = text => text.replace(/^(ad?)\. /gm, (_, part) => (part === 'a' ? 'a
   .replace(/, *(?=[^\x00-\x7f])/g, '，').replace(/; *(?=[^\x00-\x7f])/g, '；').replace(/\.{3}/g, '……');
 function fromRow([word, phonetic, meaning = '', partCode = '', lemma = '']) {
   // "~" is a guess that may be wrong. Only the voice uses it.
-  return { word, phonetic: phonetic?.[0] === '~' ? '' : ipa(phonetic), meaning: expandGloss(word, tidy(meaning)), partCode, lemma, deck: dictionaryName, dictionary: true };
+  return { word, phonetic: corrected.get(word) || (phonetic?.[0] === '~' ? '' : ipa(phonetic)), meaning: expandGloss(word, tidy(meaning)), partCode, lemma, deck: dictionaryName, dictionary: true };
 }
 
 const preview = (word, gloss) => ({word, meaning: expandGloss(word, tidy(gloss)), dictionary: true, deck: dictionaryName});
@@ -98,7 +98,7 @@ async function reading(word) {
   const term = normalize(word);
   if (!readings.has(term)) {
     const db = await dictionary();
-    let text = (await entries(db, term)).map(row => row[1]).find(Boolean);
+    let text = corrected.get(term) || (await entries(db, term)).map(row => row[1]).find(Boolean);
     if (!text) {
       otherReadings ||= db.all('SELECT word, sound FROM sounds', []).then(rows => new Map(rows.map(row => [row.word, row.sound])), () => new Map());
       text = (await otherReadings).get(term) || '';

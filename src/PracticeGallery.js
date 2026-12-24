@@ -118,7 +118,7 @@ export function PracticeGallery({state,onPractice,busy,frame}) {
       {rows.map(row=><View key={row[0][0]} style={styles.row}>
         {row.map(([mode,title,detail])=>{
           const Art=wide[mode]||(mode==='days'?Days:Still);
-          const height=mode==='match'?room*.42+62:wide[mode]?room*(mode==='walk'?.52:.43):Math.max(150,room*.42);
+          const height=mode==='match'?room*.42+62:wide[mode]?room*(mode==='walk'?.52:.43):Math.max(174,room*.42);
           return <Card key={mode} {...{title,detail}} disabled={busy||!items.length} onPress={()=>onPractice(mode,found[range])} style={{flex:1,height}}>
             <Art {...{mode,title,detail}} dark={t.dark}/>
           </Card>;

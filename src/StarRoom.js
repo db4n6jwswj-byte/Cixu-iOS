@@ -99,10 +99,12 @@ function Point({point,text,lit,pick,miss,locate,swipe,tap}) {
     }).panHandlers;
   },[]);
   const color=miss?alarm(t):lit||pick?t.accent:t.ink;
+  // A long word gets smaller letters, it is never broken in the middle.
+  const whole=!point.side&&!text.trim().includes(' ');
   return <View {...handlers} style={styles.node}>
     <Pressable accessibilityRole="button" accessibilityLabel={text+(lit?'，已连上，查看词条':'')} accessibilityState={{selected:pick}} onPress={tap}
       style={({pressed})=>[styles.point,point.side===1&&{flexDirection:'row-reverse'},pressed&&{opacity:.62}]}>
-      <Label numberOfLines={3} style={{flex:1,color,textAlign:point.side?'left':'right',fontWeight:'600',
+      <Label numberOfLines={whole?1:3} adjustsFontSizeToFit={whole} minimumFontScale={.6} style={{flex:1,color,textAlign:point.side?'left':'right',fontWeight:'600',
         fontSize:point.side?16:18,lineHeight:23,fontFamily:point.side?t.body:t.serif}}>{text}</Label>
       <Animated.View pointerEvents="none" style={[styles.dot,{backgroundColor:color+(pick||lit?'29':'0D'),transform:[{scale:pulse}]}]}>
         <Svg width={24} height={24} viewBox="-12 -12 24 24">
