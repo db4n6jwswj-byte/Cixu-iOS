@@ -49,3 +49,52 @@ test('library preserves headwords on narrow screens and never duplicates phoneti
   assert.equal(rowPronunciation(card,0),'');
   assert.equal(rowPronunciation({...card,phonetic:'x\ny'},250),'');
 });
+
+test('native library and history show one continuous theme behind recycled rows and placeholders',()=>{
+  const React=require('react'),ts=require('typescript'),fs=require('node:fs');
+  const {renderToStaticMarkup}=require('react-dom/server');
+  const model=require('../src/model'),original=model.initialState(),now=Date.now();
+  const state=model.reduce(original,{type:'rate',id:original.cards[0].id,grade:3},now);
+  const host=({children})=>children??null;
+  const seen=[];
+  const capture=kind=>props=>{seen.push([kind,props]);return host(props);};
+  const swift=new Proxy({
+    useNativeState:()=>({}),Toolbar:Object.assign(host,{Content:host}),
+    Mask:Object.assign(capture('mask'),{Content:host}),
+    ContextMenu:Object.assign(capture('menu'),{Trigger:host,Items:host}),
+    Button:capture('button'),List:Object.assign(host,{ForEach:props=>{
+      seen.push(['pool',props]);
+      return props.children({item:props.data[0],index:0});
+    }}),
+  },{get:(o,k)=>o[k]||host});
+  const modifiers=new Proxy({shapes:{rectangle:()=>({})},Animation:{smooth:()=>({})}},
+    {get:(o,k)=>o[k]||((...args)=>[k,...args])});
+  let theme;
+  const mocks={
+    'react-native':{Platform:{Version:'26'},View:host,useWindowDimensions:()=>({width:393,fontScale:1})},
+    '@expo/ui/swift-ui':swift,'@expo/ui/swift-ui/modifiers':modifiers,
+    './ui':{Scene:capture('scene'),useTheme:()=>theme},
+    './rowStyle.ios':{ownStyles:false,listRow:()=>['plain'],pageEdges:[]},
+    './model':model,'./libraryData':require('../src/libraryData'),'./meaningGuide':require('../src/meaningGuide'),
+    './Apple':{BookMenu:host,Segments:host},'./TabMotion.ios':{MovingContent:host},'./Symbols.ios':{SwiftMark:host},
+    './PracticeLinks':{LibraryLinks:host},'./PracticeChart':{PracticeChart:host},
+  };
+  const code=ts.transpileModule(fs.readFileSync(require.resolve('../src/NativeScreens.ios'),'utf8'),{
+    fileName:'NativeScreens.jsx',compilerOptions:{jsx:ts.JsxEmit.ReactJSX,
+      module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true},
+  }).outputText;
+  const out={};
+  new Function('require','exports',code)(name=>mocks[name]||(name.startsWith('react')?require(name):{}),out);
+  for(const dark of [false,true])for(const Page of [out.Library,out.Stats]){
+    theme={...palette(dark),dark,reduceGlass:!dark};
+    seen.length=0;
+    renderToStaticMarkup(React.createElement(Page,{state,now}));
+    const find=kind=>seen.find(([name])=>name===kind)?.[1];
+    assert.equal(find('scene').readingList,true);
+    assert.equal(!!find('mask'),!theme.reduceGlass);
+    for(const kind of ['pool',Page===out.Library?'menu':'button']){
+      const props=find(kind);
+      assert.ok(props?.modifiers.some(m=>m?.[0]==='listRowBackground'&&m[1]==='#00000000'),kind);
+    }
+  }
+});

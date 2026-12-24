@@ -38,6 +38,11 @@ function loadSessions(state,saved) {
 // cached questions, never its persisted grading history.
 function refreshSessions(sessions,state,action,now=Date.now()) {
   if (!sessions.length || action.type==='restore') return [];
+  // A priority request affects the next group only. Keep both an answer
+  // still on screen and suspended groups, even if they contain this word.
+  if (action.type==='priority') {
+    return sessions.filter(unfinished).map(round=>({...round,revision:state.revision}));
+  }
   const id=action.id??action.card?.id;
   const result=[];
   for (const round of sessions) {
@@ -87,10 +92,10 @@ function actionTitle(option) {
   const {mode,saved,size}=option;
   if (saved) {
     if (saved.items[saved.position].practice) return '继续练错词';
-    if (saved.mode==='mix') return '继续原来这组';
-    return mode==='review'?'继续复习':'继续背新词';
+    if (saved.mode==='mix') return '继续上次练习';
+    return mode==='review'?'继续复习':'继续学新词';
   }
-  return (mode==='review'?'复习旧词':'背新词')+' · '+size+' 词';
+  return (mode==='review'?'复习':'学新词')+' · '+size+' 词';
 }
 
 module.exports={studyPlan,beginSession,loadSessions,saveSessions,refreshSessions,nextOption,actionTitle};

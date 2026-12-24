@@ -18,7 +18,7 @@ test('home, quick start and group summary choose the same deck and never pad a s
   assert.equal(plan.preferred,'review');
   assert.equal(plan.review.left,2);
   assert.equal(plan.learn.left,19);
-  assert.equal(actionTitle(plan.review),'复习旧词 · 2 词');
+  assert.equal(actionTitle(plan.review),'复习 · 2 词');
   assert.equal(plan.review.first.id,late.id);
   const [auto]=beginSession(s,[],undefined,now);
   assert.deepEqual(auto.items.map(q=>q.id),[late.id,lessLate.id]);
@@ -96,4 +96,25 @@ test('correcting a past miss and a later review marked familiar is reversible',(
   const undone=reduce(changed,{type:'undo',id},now);
   assert.equal(status(undone.cards[0]),'graduated');
   assert.throws(()=>rated(undone,id,1,now),/已完成/);
+});
+
+// 每日新词 → 20 → 保存, tapped twice: the second save may reach storage after
+// the first. A group left halfway must survive both, a restart included.
+test('saving the same daily goal twice keeps a half-finished group',()=>{
+  let s=initialState(day(-1));
+  let [learn]=beginSession(s,[],'learn',now);
+  s=rated(s,learn.items[0].id,3,now);
+  learn=next(mark(learn,s,3));
+  let sessions=[learn];
+  for (let i=0;i<2;i++) {
+    const save={type:'settings',settings:{goal:20}};
+    s=reduce(s,save,now);
+    sessions=refreshSessions(sessions,s,save,now);
+  }
+  assert.equal(sessions.length,1);
+  assert.equal(sessions[0].position,1);
+  assert.equal(sessions[0].total,learn.total);
+  const reboot=loadSessions(hydrate(s),JSON.parse(saveSessions(sessions)));
+  assert.deepEqual(reboot,sessions);
+  assert.equal(actionTitle(studyPlan(s,reboot,now).learn),'继续学新词');
 });

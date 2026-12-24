@@ -5,11 +5,10 @@ const { Directory, File, Paths } = require('expo-file-system');
 const SQLite = require('expo-sqlite');
 const { gunzipSync, strFromU8 } = require('fflate');
 
-async function openDictionary() {
-  const asset = Asset.fromModule(require('../assets/dictionary.db'));
+async function openPack(asset, prefix) {
   const folder = new Directory(Paths.document, 'cixu-dictionary');
   folder.create({ intermediates: true, idempotent: true });
-  const database = new File(folder, 'ecdict-' + (asset.hash || 'v1') + '.db');
+  const database = new File(folder, prefix + (asset.hash || 'v1') + '.db');
   if (!database.exists) {
     // Expo Go serves assets over Metro the first time. Keep our own complete copy
     // so later launches can search without going back to the development machine.
@@ -43,4 +42,6 @@ async function openDictionary() {
   }
 }
 
-module.exports = { openDictionary };
+const openDictionary=()=>openPack(Asset.fromModule(require('../assets/dictionary.db')), 'ecdict-');
+const openReference=()=>openPack(Asset.fromModule(require('../assets/reference.db')), 'usage-');
+module.exports = { openDictionary, openReference };

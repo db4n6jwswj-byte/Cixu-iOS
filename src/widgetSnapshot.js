@@ -58,7 +58,7 @@ function widgetSnapshot(state,round=null,now=Date.now()) {
     if (card.familiarLearnedAt>now || card.familiarReviewedAt>now) future=true;
     if (kind!=='learning') continue;
     for (let i=times.length-1;i>=0;i--) {
-      if (card.schedule.due>times[i]) break;
+      if (!card.priorityAt && card.schedule.due>times[i]) break;
       allDue[i]++;
       if (selected) due[i]++;
     }

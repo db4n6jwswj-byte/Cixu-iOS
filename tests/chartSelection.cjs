@@ -2,6 +2,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {chartData,dayAt,nextDay}=require('../src/chartSelection');
+const {chartDays,localDay}=require('../src/dayCardsData');
 
 function week(count,peak=7){
   return Array.from({length:count},(_,i)=>({
@@ -68,5 +69,26 @@ test('VoiceOver steps through dates, returns to the summary and stops at the bou
   for(let i=5;i>=-1;i--){
     selected=nextDay(selected,7,'decrement');
     assert.equal(selected,i);
+  }
+});
+
+test('tap, scrubbing, period changes and VoiceOver point to the same local date across New Year',()=>{
+  const now=+new Date(2026,0,2,17);
+  const records=[
+    {cardId:'a',time:+new Date(2025,11,31,23,59,59),first:true},
+    {cardId:'a',time:+new Date(2026,0,1,0),first:false},
+    {cardId:'b',time:+new Date(2026,0,1,0,1),first:true},
+  ];
+  const state={events:records,cards:[{id:'a',word:'drift'},{id:'b',word:'dew'}]};
+  for (const n of [7,14]) {
+    const links=chartDays(state,week(n),now);
+    const target=dayAt(273*(n-2.5)/n,273,n);
+    assert.deepEqual(links.dates[target],{day:localDay(records[0].time),count:1});
+    const voice=nextDay(target,n,'increment');
+    assert.equal(dayAt(273*(n-1.5)/n,273,n,target),voice);
+    assert.deepEqual(links.dates[voice],{day:localDay(records[1].time),count:2});
+    assert.deepEqual(links.latest,links.dates[voice]);
+    // Moving onto an empty bar must not silently reopen yesterday's words.
+    assert.equal(links.dates[nextDay(voice,n,'increment')].count,0);
   }
 });

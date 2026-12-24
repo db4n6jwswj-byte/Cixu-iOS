@@ -18,6 +18,14 @@ const parts = [
   {id:'lines-15', size:6606200, load:() => require('../assets/voice/lines-15.db')},
   {id:'lines-16', size:5963345, load:() => require('../assets/voice/lines-16.db')},
   {id:'lines-17', size:5312873, load:() => require('../assets/voice/lines-17.db')},
+  {id:'lines-18', size:6271313, load:() => require('../assets/voice/lines-18.db')},
+  {id:'lines-19', size:5996123, load:() => require('../assets/voice/lines-19.db')},
+  {id:'lines-20', size:6160684, load:() => require('../assets/voice/lines-20.db')},
+  {id:'lines-21', size:6351774, load:() => require('../assets/voice/lines-21.db')},
+  {id:'lines-22', size:6772604, load:() => require('../assets/voice/lines-22.db')},
+  {id:'lines-23', size:7160655, load:() => require('../assets/voice/lines-23.db')},
+  {id:'lines-24', size:5219502, load:() => require('../assets/voice/lines-24.db')},
+  {id:'lines-25', size:128781, load:() => require('../assets/voice/lines-25.db')},
 ];
 
 /** @returns {{asset:number,start:number,length:number,size:number,id:string} | null} */

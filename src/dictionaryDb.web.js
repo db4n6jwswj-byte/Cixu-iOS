@@ -12,11 +12,11 @@ async function bytes(moduleId) {
 
 // Only the browser preview needs a WASM engine. The native app opens the exact
 // same database directly through expo-sqlite.
-async function openDictionary() {
+async function openPack(moduleId) {
   const initSqlJs = require('sql.js/dist/sql-wasm-browser.js');
   const [engine, data] = await Promise.all([
     bytes(require('sql.js/dist/sql-wasm-browser.wasm')).then(wasmBinary => initSqlJs({wasmBinary})),
-    bytes(require('../assets/dictionary.db')),
+    bytes(moduleId),
   ]);
   const db = new engine.Database(data);
   db.exec('PRAGMA query_only = ON');
@@ -36,4 +36,6 @@ async function openDictionary() {
   };
 }
 
-module.exports = { openDictionary };
+const openDictionary=()=>openPack(require('../assets/dictionary.db'));
+const openReference=()=>openPack(require('../assets/reference.db'));
+module.exports = { openDictionary, openReference };

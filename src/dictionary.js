@@ -1,12 +1,23 @@
 'use strict';
 
-const { openDictionary } = require('./dictionaryDb');
+const { openDictionary, openReference } = require('./dictionaryDb');
+const {commonMeaning,editorial,translatedWords}=require('./meaningGuide');
 const { normalize, inflection, notebookFields, spellingKey } = require('./exampleWords');
+const {guideFor,topicFor,matches,relatedTerms,studyRecord,englishFor,formGroups}=require('./readingGuide');
+const {phraseExact,phraseMatches,spokenSense}=require('./phraseGuide');
+const {spellingCost,allowed,alike}=require('./fuzzy');
+const {tokens,phraseSpellings}=require('./phrases');
 const book = require('../assets/book.json');
 const edition = require('../assets/reading-edition.json');
 const dictionaryName = '离线英汉词典';
 const cachedPages = new Map();
 let opening;
+let supplement;
+const referencePages = new Map();
+function reference() {
+  if (!openReference) return Promise.resolve(null);
+  return supplement ||= openReference().catch(()=>{supplement=undefined;return null;});
+}
 let originalExamples;
 let stockMeanings;
 let indexedCards;
@@ -28,21 +39,21 @@ async function warmup() {
   catch { return false; }
 }
 
-function page(db, kind, number) {
-  const name = kind + String(number).padStart(kind === 'e' ? 4 : 3, '0');
-  let task = cachedPages.get(name);
-  if (task) cachedPages.delete(name);
+function page(db, kind, number, cache=cachedPages) {
+  const name = kind + String(number).padStart(kind === 'e'||kind==='r' ? 4 : 3, '0');
+  let task = cache.get(name);
+  if (task) cache.delete(name);
   else {
     task = db.read(name).then(rows => {
       if (kind === 'c') for (const row of rows) row.push(normalize(row[0]));
       return rows;
     }).catch(error => {
-      if (cachedPages.get(name) === task) cachedPages.delete(name);
+      if (cache.get(name) === task) cache.delete(name);
       throw error;
     });
   }
-  cachedPages.set(name, task);
-  if (cachedPages.size > 12) cachedPages.delete(cachedPages.keys().next().value);
+  cache.set(name, task);
+  if (cache.size > 12) cache.delete(cache.keys().next().value);
   return task;
 }
 
@@ -56,8 +67,60 @@ function lowerBound(rows, term, key = value => value) {
   return left;
 }
 
+const readings={render:'ˈren.də',renders:'ˈren.dəz',rendered:'ˈren.dəd',rendering:'ˈren.dər.ɪŋ'};
+const multiword=word=>/[\s-]/.test(word);
+function phraseGloss(word,fallback) {
+  if (!multiword(word)) return fallback;
+  const pair=phraseExact(word);
+  if (!pair) return fallback;
+  return /^phr\./i.test(pair[1])?pair[1]:'phr. '+pair[1];
+}
 function fromRow([word, phonetic, meaning = '', partCode = '', lemma = '']) {
-  return { word, phonetic, meaning, partCode, lemma, deck: dictionaryName, dictionary: true };
+  const topic=topicFor(word);
+  const general=/^(population|median|register|inflation|outlier|correlation|wavelength)$/i.test(word);
+  const gloss=editorial(word)?.[1]||(topic && !(general&&meaning) ? topic[0] : phraseGloss(word,meaning));
+  const form=lemma==='render'&&/^(renders|rendered)$/.test(word);
+  return { word, phonetic:Object.hasOwn(readings,word)?readings[word]:phonetic, meaning:gloss, partCode, lemma, deck: dictionaryName, dictionary: true,
+    ...(form?{inferredForm:true}:{}) };
+}
+
+// Only use a colloquial definition as the primary one if the dictionary has
+// no such headword. Existing words keep their ordinary senses (slay, ate).
+function additionalEntry(term) {
+  if (topicFor(term)||multiword(term)&&phraseExact(term)) return fromRow([term,'']);
+  const slang=/^[a-z][a-z'-]*$/.test(term)&&spokenSense(term);
+  return slang?fromRow([term,'',slang[0]]):null;
+}
+
+async function extraRow(key) {
+  const db=await reference();
+  if (!db || !/^[a-z -]+$/.test(key)) return null;
+  const at=lowerBound(db.manifest.ends,key);
+  if (at===db.manifest.ends.length) return null;
+  const rows=await page(db,'r',at,referencePages);
+  const row=rows[lowerBound(rows,key,item=>item[0])];
+  return row?.[0]===key?row:null;
+}
+
+// Look up the reference separately, even for cards with personal meanings.
+// Never substitute an inflection's parent for an independent word like "rose".
+async function referenceEntry(card) {
+  const term=normalize(card.word);
+  const [entry,info]=await Promise.all([
+    dictionary().then(db=>exact(db,term)).catch(()=>null),extraRow(term).catch(()=>null),
+  ]);
+  const parent=normalize(card.lemma||entry?.lemma||inflection(term));
+  const useParent=!info?.[1]?.length && !topicFor(term) && !englishFor(term,[]).length &&
+    parent && parent!==term;
+  const root=useParent?await extraRow(parent).catch(()=>null):null;
+  const key=root?parent:term;
+  const data=root||info;
+  const stock=studyRecord(term);
+  const extra=stock?.meaning && card.meaning!==stock.meaning ? commonMeaning(stock).meaning : '';
+  return {key,forms:formGroups(data?.[2]),levels:data?.[3]||[],
+    senses:englishFor(key,data?.[1]),guide:guideFor(key),subject:topicFor(key)?.[2],
+    supplement:extra, dictionaryMeaning:entry?.meaning||'',
+    phonetic:card.phonetic||stock?.phonetic||entry?.phonetic||''};
 }
 
 const recordKey = row => normalize(row[0]);
@@ -84,7 +147,8 @@ function indexCards(cards) {
     const word = normalize(card.word);
     const previous = localByWord.get(word);
     if (!previous || (previous.deck === book.deck && card.deck !== book.deck)) localByWord.set(word, card);
-    return { card, word, meaning: normalize(card.meaning) };
+    const active=commonMeaning(card).meaning;
+    return { card, word, meaning: normalize(active===card.meaning?active:active+'\n'+card.meaning) };
   });
 }
 
@@ -122,7 +186,7 @@ function partsOfSpeech(card) {
   if (card.partOfSpeech) return card.partOfSpeech;
   const labels = new Set();
   const pattern = /(?:^|[\s;；,，/])(adj|adv|pron|prep|conj|det|art|num|interj|int|aux|modal|abbr|phr|pl|vt|vi|ad|a|n|v)\.(?=[\s/\u3400-\u9fff]|$)/gi;
-  for (const match of String(card.meaning || '').matchAll(pattern)) labels.add(names[match[1].toLowerCase()]);
+  for (const match of commonMeaning(card).meaning.matchAll(pattern)) labels.add(names[match[1].toLowerCase()]);
   if (!labels.size && /的(?:过去式|过去分词|现在分词|第三人称单数)/.test(card.meaning)) labels.add('动词');
   if (!labels.size && /的复数(?:形式)?(?:[\s）),，;；。]|$)/.test(card.meaning)) labels.add('名词');
   if (!labels.size && /的(?:缩写|缩约形式|缩略形式)/.test(card.meaning)) labels.add('缩写');
@@ -161,8 +225,9 @@ async function lookup(word, cards = []) {
     failure = error;
     return null;
   });
-  const found = await exact(db, term);
+  const found = await exact(db, term)||additionalEntry(term);
   if (own) return { ...own, partOfSpeech: partsOfSpeech(found) };
+  if (found&&!db) return found;
   const candidates = found?.lemma ? [normalize(found.lemma)] : !found ? roots(term) : [];
   for (const key of candidates) {
     if (key === term) continue;
@@ -170,7 +235,7 @@ async function lookup(word, cards = []) {
     if (!base?.meaning) continue;
     return {
       ...(found || { word, phonetic: '', dictionary: true, deck: base.deck, inferredForm:true }),
-      lemma:base.word, rootMeaning:base.meaning, rootPhonetic:base.phonetic || '', meaning:found?.meaning || base.meaning,
+      lemma:base.word, rootMeaning:commonMeaning(base).meaning, rootPhonetic:base.phonetic || '', meaning:found?.meaning || commonMeaning(base).meaning,
       partOfSpeech: partsOfSpeech(found) || partsOfSpeech(base),
     };
   }
@@ -190,8 +255,8 @@ async function notebookEntry(result,cards=[]) {
   return entry;
 }
 
-async function reverse(db, term, seen, limit) {
-  const rows = await page(db, 'z', term.charCodeAt(0) % db.manifest.buckets);
+async function reverse(db, term, seen, limit, cache=cachedPages) {
+  const rows = await page(db, 'z', term.charCodeAt(0) % db.manifest.buckets,cache);
   const start = lowerBound(rows, term, row => row[0]);
   const results = [];
   for (let i = start; i < rows.length && rows[i][0].startsWith(term); i++) {
@@ -199,38 +264,151 @@ async function reverse(db, term, seen, limit) {
       const key = normalize(word);
       if (seen.has(key)) continue;
       seen.add(key);
-      results.push({ word, meaning: rows[i][0], dictionary: true, deck: dictionaryName });
+      results.push({ word, meaning: topicFor(word)?.[0]||phraseGloss(word,rows[i][0]), reverse:rows[i][0], dictionary: true, deck: dictionaryName });
       if (results.length >= limit) return results;
     }
   }
   return results;
 }
 
+function curated(term,personal) {
+  const result=new Map();
+  for(const word of translatedWords(term)){
+    const item=personal.get(word);
+    if(item&&!commonMeaning(item).focus)continue;
+    result.set(word,item||fromRow([word,'']));
+  }
+  for (const word of relatedTerms(term)) {
+    const item=personal.get(word)||fromRow([word,'']);
+    result.set(word,item);
+  }
+  for (const {word,en,zh} of matches(term)) {
+    if (result.has(word)) continue;
+    const item=personal.get(word)||studyRecord(word);
+    // A book row not in the user's collection must have no persisted id.
+    const card=personal.get(word)||{word,meaning:item?.meaning||zh,phonetic:item?.phonetic||'',
+      dictionary:true,deck:dictionaryName};
+    result.set(word,{...card,matchedPattern:en+' · '+zh});
+  }
+  return [...result.values()];
+}
+
+function mergeMatches(groups,limit) {
+  const seen=new Set(),list=[];
+  for (const group of groups) for (const card of group) {
+    const key=card.id?'id:'+card.id:'word:'+normalize(card.word);
+    if (seen.has(key)) continue;
+    seen.add(key);list.push(card);
+    if (list.length===limit) return list;
+  }
+  return list;
+}
+
+// Only compare the common first-letter page and the learner's own vocabulary.
+// Skip the DP entirely when the existing prefix search already fills the list.
+async function misspelled(db,term,personal,seen,limit) {
+  const most=allowed(term);
+  if (!most||limit<=0||!/^[a-z]+$/.test(term)) return [];
+  const near=new Map(),distance=spellingCost(term);
+  function compare(key,word,meaning) {
+    if (seen.has(key)||near.has(key)||!/^[a-z]+$/.test(key)) return;
+    const cost=distance(key);
+    if (cost<Infinity) near.set(key,{cost,card:personal.get(key)||
+      {word,meaning:editorial(word)?.[1]||meaning,dictionary:true,deck:dictionaryName}});
+  }
+  const letters=[term[0]];
+  for (const letter of letters) {
+    for (const [word,meaning,key] of await page(db,'c',letter.charCodeAt(0)-97))
+      compare(key,word,meaning);
+    // fotography → photography; nowledge → knowledge
+    if (!near.size&&letter===term[0]) letters.push(...(alike[letter]||''));
+  }
+  for (const [key,card] of personal) compare(key,card.word,card.meaning);
+  return [...near.values()].sort((a,b)=>a.cost-b.cost).slice(0,Math.min(8,limit)).map(row=>row.card);
+}
+
+// Only search offers guesses. lookup() and adding a word always use the actual
+// tapped headword; an approximate match must never redefine a learner's card.
+async function otherPhrases(db,term,personal) {
+  const words=tokens(term);
+  if (words.length<2) return [];
+  // Outside the core phrase list, try a small number of inflection spellings.
+  for (const spelling of phraseSpellings(term,5)) {
+    const entry=personal.get(spelling)||await exact(db,spelling);
+    if (entry?.meaning) return [entry];
+  }
+  if (words.length>7) return [];
+  for (const [i,word] of words.entries()) {
+    if (!allowed(word)||!/^[a-z]+$/.test(word)||inflection(word)!==word||personal.has(word)) continue;
+    const common=await page(db,'c',word.charCodeAt(0)-97);
+    if (common.some(row=>row[2]===word)) continue;
+    for (const card of await misspelled(db,word,personal,new Set([word]),6)) {
+      const fixed=words.map((value,at)=>at===i?normalize(card.word):value).join(' ');
+      const pairs=phraseMatches(fixed,2);
+      if (pairs.length) return pairs.map(([en,zh])=>personal.get(normalize(en))||fromRow([en,'',zh]));
+    }
+    break;
+  }
+  return [];
+}
+
 async function search(value, cards = [], limit = 30) {
-  const term = normalize(value);
+  const term = normalize(value).replace(/\s+/g,' ');
   if (!term || limit <= 0) return [];
   const buckets = localBuckets(term, cards);
   const [exactLocal, prefixes, contains, meanings] = buckets;
   if (exactLocal.length >= limit) return exactLocal.slice(0, limit);
   const local = buckets.flat();
+  // Another search can re-index a different deck while this one is awaiting I/O.
+  const personal=localByWord;
+  const suggested=curated(term,personal);
+  const chinese=/^[\u3400-\u9fff]/.test(term);
+  const phrases=multiword(term)||chinese&&term.length>1?
+    phraseMatches(term).map(([en,zh])=>personal.get(normalize(en))||fromRow([en,'',zh])):[];
+  const fallback=()=>mergeMatches([exactLocal,suggested,phrases,prefixes,contains,meanings],limit);
   const seen = new Set(local.map(card => normalize(card.word)));
   try {
     const db = await dictionary();
-    if (!db) return local.slice(0, limit);
-    if (/^[\u3400-\u9fff]/.test(term)) {
-      if (local.length >= limit) return local.slice(0, limit);
-      return local.concat(await reverse(db, term, seen, limit - local.length));
+    if (!db) return fallback();
+    if (chinese) {
+      if (term.length===1 && local.length>=limit) return local.slice(0,limit);
+      const [primary,more]=await Promise.all([
+        reverse(db,term,new Set(),limit),
+        term.length<2?[]:reference().then(ref=>ref?reverse(ref,term,new Set(),limit,referencePages):[]).catch(()=>[]),
+      ]);
+      const direct=[...primary,...more].filter(c=>c.reverse===term);
+      const precise=new Set(direct.map(c=>normalize(c.word)));
+      const whole=c=>precise.has(normalize(c.word))||
+        c.meaning.split(/[;；、，,\n]/).some(line=>line.replace(/^\s*[a-z]+\.\s*/i,'').trim()===term);
+      const foreign=c=>!seen.has(normalize(c.word));
+      const revised=translatedWords(term);
+      const specific=suggested.filter(c=>revised.includes(normalize(c.word))||
+        topicFor(c.word)?.[0].split(' ')[1]?.split(/[，；]/)[0]===term);
+      return mergeMatches([exactLocal,specific,local.filter(whole),direct.filter(foreign),
+        suggested,phrases,local,primary.filter(foreign),more.filter(foreign)],limit);
     }
     const [head, common] = await Promise.all([
-      exactLocal.length ? null : exact(db, term),
+      exactLocal.length ? null : exact(db, term).then(hit=>hit||additionalEntry(term)),
       /^[a-z]/.test(term) ? page(db, 'c', term.charCodeAt(0) - 97) : [],
     ]);
     const list = [...exactLocal];
     if (head) list.push(head);
     seen.add(term);
+    const included=new Set([term]);
+    if (multiword(term)) {
+      if (!list.length&&!suggested.length&&!phrases.length)
+        phrases.push(...await otherPhrases(db,term,personal));
+      for (const row of [...suggested,...phrases]) {
+        const key=normalize(row.word);
+        if (included.has(key)) continue;
+        list.push(row);seen.add(key);included.add(key);
+      }
+    }
     const byPrefix = new Map();
-    for (const card of prefixes) {
+    for (const card of [...prefixes,...suggested.filter(s=>!s.id&&!seen.has(normalize(s.word)))]) {
       const key = normalize(card.word);
+      if (included.has(key)) continue;
+      seen.add(key);
       if (!byPrefix.has(key)) byPrefix.set(key, []);
       byPrefix.get(key).push(card);
     }
@@ -242,13 +420,33 @@ async function search(value, cards = [], limit = 30) {
         list.push(...byPrefix.get(key));
         byPrefix.delete(key);
       } else if (!seen.has(key)) {
-        list.push({ word, meaning, dictionary: true, deck: dictionaryName });
+        list.push({ word, meaning:editorial(word)?.[1]||phraseGloss(word,meaning), dictionary: true, deck: dictionaryName });
         seen.add(key);
       }
       if (list.length >= limit) return list.slice(0, limit);
     }
     for (const group of byPrefix.values()) list.push(...group);
     if (list.length >= limit) return list.slice(0, limit);
+    if (!exactLocal.length&&!multiword(term)&&list.length<6) {
+      const lemma=normalize(head?.lemma)||inflection(term);
+      const bases=lemma!==term?[lemma]:!list.length&&/(?:s'|'s|ies|es|s|ing|ed)$/.test(term)?roots(term):[];
+      let resolved=false;
+      for (const base of bases) {
+        const form=personal.get(base)||await exact(db,base);
+        if (!form?.meaning) continue;
+        if (!list.some(card=>normalize(card.word)===base)) list.push(form);
+        seen.add(base);
+        resolved=true;
+        break;
+      }
+      if (!resolved&&!common.some(row=>row[2]===term)) {
+        for (const card of await misspelled(db,term,personal,seen,limit-list.length)) {
+          list.push(card);
+          seen.add(normalize(card.word));
+        }
+      }
+      if (list.length>=limit) return list.slice(0,limit);
+    }
     const { ends } = db.manifest;
     pages: for (let n = lowerBound(ends, term); n < ends.length; n++) {
       const records = await page(db, 'e', n);
@@ -261,13 +459,9 @@ async function search(value, cards = [], limit = 30) {
         if (list.length >= limit) return list;
       }
     }
-    if (!list.length && /(?:s'|'s|ies|es|s|ing|ed)$/.test(term)) {
-      const form = await lookup(term, cards);
-      if (form) list.push(form);
-    }
-    return list.concat(contains, meanings).slice(0, limit);
+    return mergeMatches([list,contains,meanings],limit);
   } catch {
-    return local.slice(0, limit);
+    return fallback();
   }
 }
 
@@ -355,6 +549,10 @@ function studyExamples(card) {
 }
 
 const alternateLemmas = {
+  findings:['finding'], weeds:['weed'], bookings:['booking'], warnings:['warning'], savings:['saving'], settings:['setting'],
+  enrolled:['enroll','enrol'], enrolling:['enroll','enrol'], fulfilled:['fulfill','fulfil'], fulfilling:['fulfill','fulfil'],
+  endeavored:['endeavor'], endeavoured:['endeavour','endeavor'], buzzed:['buzz'], buzzing:['buzz'],
+  vacuumed:['vacuum'], avalanches:['avalanche'], anchored:['anchor'], outshone:['outshine'], antennae:['antenna'],
   leaves: ['leaf', 'leave'], lives: ['life', 'live'], axes: ['ax', 'axe', 'axis'], bases: ['base', 'basis'],
   does: ['do', 'doe'], better: ['good', 'well'], best: ['good', 'well'], worse: ['bad', 'ill'], worst: ['bad', 'ill'],
 };
@@ -421,4 +619,4 @@ function concealedMatch(token, hidden, sentence, offset) {
     (target==='fulfill'||target==='fulfil') && /^fulfil(?:l|led|ling|s|ls)?$/.test(part));
 }
 
-module.exports = { search, searchLocal, lookup, notebookEntry, partsOfSpeech, examples, readingExamples, studyExamples, normalize, isTarget, concealedMatch, warmup };
+module.exports = { search, searchLocal, lookup, notebookEntry, partsOfSpeech, examples, readingExamples, studyExamples, normalize, isTarget, concealedMatch, warmup, referenceEntry };

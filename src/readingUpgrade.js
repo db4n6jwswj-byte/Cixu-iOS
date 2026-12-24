@@ -35,7 +35,7 @@ function upgradeReading(state, protectedIds, now) {
       cards.push(card);
       continue;
     }
-    if (retired.has(card.word) && !protectedCards.has(card.id) && !card.schedule &&
+    if (retired.has(card.word) && !protectedCards.has(card.id) && !card.priorityAt && !card.schedule &&
         !card.familiar && !card.familiarMark && !card.graduatedAt) continue;
     const meaning = Object.hasOwn(edition.glosses,card.word) ? edition.glosses[card.word] : card.meaning;
     cards.push(meaning===card.meaning ? card : {...card,meaning});

@@ -15,6 +15,8 @@
 - 词典及词形来自 ECDICT。词汇分级与音标参考 Octanove、CEFR-J、Britfone 与 CMUdict。各自的声明见下文，CEFR-J 的署名要求单独保留。
 - [assets/examples.json](assets/examples.json) 和修订版例句含 Tatoeba、FLORES、中文维基词典及词序原创内容。保留逐句来源、作者、编号、许可标记与繁简转换记录。不同来源的文本分别遵守各自的使用条件。
 - 小组件从同一词库抽取示例，沿用词库及例句的相应许可。
+- [gaojubs 提交的 PR #1](https://github.com/db4n6jwswj-byte/Cixu-iOS/pull/1) 提供了词组、口语义、考试词库、音标修订与容错搜索的基础。派生词关系由该贡献中的 ECDICT 词头、释义和构词规则筛选，经补充校对后保存在 [word-families.json](assets/word-families.json)。保留 ECDICT 声明。
+- [notices.json](assets/notices.json) 的 `exams` 和 `phonetics` 分别记录考试词库和补充音标的来源与许可。考试例句的原始编号和作者见 [exam-examples.json](assets/exam-examples.json)。`wordnet` 和 `profile` 保存离线参考词典的 WordNet、词形和分级资料声明。
 
 ## 离线音频
 

@@ -1,23 +1,24 @@
-import React, {useEffect, useMemo, useRef, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import {
-  ActivityIndicator, Animated, FlatList, Keyboard, PanResponder, Platform,
-  Pressable, StyleSheet, useWindowDimensions, View,
+  ActivityIndicator, Alert, Animated, FlatList, Keyboard, PanResponder, Platform,
+  Pressable, StyleSheet, Text, useWindowDimensions, View,
 } from 'react-native';
-import {BlurView} from 'expo-blur';
-import {LinearGradient} from 'expo-linear-gradient';
-import {useTheme, Glyph, Label} from './ui';
+import {useTheme, Glyph, Label, pressedText, Scene} from './ui';
 import {SearchField} from './SearchField';
 import {lookup, normalize, search, searchLocal, warmup, notebookEntry} from './dictionary';
 import {notebookIndex} from './exampleWords';
 import {canUndoSearchAdd} from './model';
 import {feedback} from './feedback';
 import {lookupDrag,moveLookup,releaseLookup} from './lookupGesture';
+import {PriorityAction,canPrioritize} from './PriorityAction';
+import {resultMeaning} from './readingGuide';
+import {commonMeaning} from './meaningGuide';
+import {searchHistory,rememberLookup,viewedLookup} from './searchHistory';
 
 const step = 30;
 const web = Platform.OS === 'web';
 const keepFocus=web?{onMouseDown:event=>event.preventDefault()}:{};
-// Keep recent selections only for this session. No query log on disk.
-let recentWords = [];
+const previewCount=6;
 
 function NotebookButton({card,notebook}) {
   const t=useTheme();
@@ -27,6 +28,9 @@ function NotebookButton({card,notebook}) {
   const saving=pending===word;
   const retry=failed===word;
   const undo=canUndoSearchAdd(session,saved,card.word);
+  if (saved&&!undo&&canPrioritize(saved)&&notebook.onPriority) {
+    return <PriorityAction card={saved} onPriority={notebook.onPriority} busy={busy} compact/>;
+  }
   if (saved&&!undo) return <View style={styles.accessory} accessible accessibilityRole="text" {...keepFocus}
     accessibilityLiveRegion="polite" accessibilityLabel={card.word+' 已有，'+saved.deck}>
     <Label numberOfLines={1} adjustsFontSizeToFit style={[styles.saved,{color:t.muted}]}>已有</Label>
@@ -36,7 +40,7 @@ function NotebookButton({card,notebook}) {
     accessibilityHint={undo?'撤销刚刚收录的 '+saved.word:'保存到'+deck+'，下次学新词时优先安排'}
     accessibilityState={{busy:saving,disabled:busy}} accessibilityLiveRegion="polite"
     disabled={busy} onPress={()=>toggle(card,saved)} {...keepFocus}
-    style={({pressed})=>[styles.accessory,pressed&&styles.pressed]}>
+    style={({pressed})=>[styles.accessory,pressed&&pressedText]}>
     {saving?<ActivityIndicator size="small" color={t.accent}/>:retry?
       <Label numberOfLines={1} style={[styles.saved,{color:t.accent}]}>重试</Label>:undo?
       <View pointerEvents="none" style={styles.undo}>
@@ -50,11 +54,14 @@ function NotebookButton({card,notebook}) {
 
 function Result({card, onPress, onSpeak, rowHeight, exact, last, notebook, stacked}) {
   const t = useTheme();
-  const phonetic = card.phonetic?.trim();
+  const definition=resultMeaning(card,exact)||(card.lemma?'原形 '+card.lemma:'');
+  const focus=exact&&!card.matchedPattern?commonMeaning(card).focus:'';
+  const start=focus?definition.indexOf(focus):-1;
+  const phonetic = require('./ipa').cardPhonetic(card);
   const transcription = phonetic && (phonetic.startsWith('[')||phonetic.startsWith('/') ? phonetic : '/'+phonetic+'/');
   return (
     <View style={[styles.result,{minHeight:rowHeight}]}>
-      <Pressable accessibilityRole="button" onPress={() => onPress(card)} style={({pressed}) => [styles.entry, pressed && styles.pressed]}>
+      <Pressable accessibilityRole="button" onPress={() => onPress(card)} style={({pressed}) => [styles.entry, pressed && pressedText]}>
         <View style={[styles.resultHeading,stacked&&styles.stackedHeading]}>
           <Label numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.72}
             style={[styles.word, exact && styles.match]}>{card.word}</Label>
@@ -62,38 +69,50 @@ function Result({card, onPress, onSpeak, rowHeight, exact, last, notebook, stack
             style={[styles.phonetic,stacked&&styles.stackedPhonetic,{color:t.muted}]}>{transcription}</Label>}
         </View>
         <Label numberOfLines={exact?2:1} style={[styles.meaning, {color:exact?t.ink:t.muted}]}>
-          {card.meaning?.replace(/\s+/g, ' ') || (card.lemma ? '原形 ' + card.lemma : '')}
+          {start<0?definition:<>{definition.slice(0,start)}<Text style={{color:t.accent,fontWeight:'700'}}>{focus}</Text>{definition.slice(start+focus.length)}</>}
         </Label>
       </Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel={'朗读 ' + card.word}
-        onPress={() => onSpeak(card.word)} style={({pressed})=>[styles.accessory, pressed&&styles.pressed]}>
+        onPress={() => {feedback('select');onSpeak(card);}} style={({pressed})=>[styles.accessory, pressed&&pressedText]}>
         <Glyph name={web?'speaker.wave.2':'speaker.wave.2.fill'} size={exact?21:18} color={exact?t.accent:t.muted}/>
       </Pressable>
       <NotebookButton {...{card,notebook}}/>
-      {!last && <View pointerEvents="none" style={[styles.hairline,{backgroundColor:t.ink+'23'}]}/>}
+      {!last && <View pointerEvents="none" style={[styles.hairline,{backgroundColor:t.ink+'20'}]}/>}
     </View>
   );
 }
 
-function LookupBackdrop({t,progress,onDismiss}) {
-  // One stable material samples the live screen, including the system insets.
-  // Never animate a blur radius or move the underlying SwiftUI navigation.
+function Recent({card,notebook,recall,minHeight}) {
+  const t=useTheme();
+  const name=card.query?card.query+'，'+card.word:card.word;
+  return <View style={[styles.result,{minHeight}]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={'重新查询 '+name} {...keepFocus}
+      style={({pressed})=>[styles.recent,pressed&&pressedText]} onPress={()=>recall(card)}>
+      <Glyph name="clock.arrow.circlepath" size={16} color={t.muted}/>
+      <View style={styles.recentLabel}>
+        <Label numberOfLines={2} style={styles.recentWord}>{card.query||card.word}</Label>
+        {!!card.query&&<Label numberOfLines={1} style={[styles.subtitle,{color:t.muted}]}>{card.word}</Label>}
+      </View>
+    </Pressable>
+    <NotebookButton {...{card,notebook}}/>
+    <Pressable accessibilityRole="button" accessibilityLabel={'移除 '+name+' 的查词记录'} {...keepFocus}
+      onPress={()=>{feedback('undo');searchHistory.remove(card);}}
+      style={({pressed})=>[styles.accessory,pressed&&pressedText]}>
+      <Glyph name="xmark" size={14} color={t.muted}/>
+    </Pressable>
+  </View>;
+}
+
+function LookupBackdrop({progress,onDismiss}) {
+  // A page of its own, as solid as the one it covers. Nothing shines through.
   return <Animated.View style={[StyleSheet.absoluteFill,{opacity:progress}]}>
-    {t.reduceGlass ? <View pointerEvents="none" style={[StyleSheet.absoluteFill,{backgroundColor:t.paper}]}/> :
-      web ? <LinearGradient pointerEvents="none" style={StyleSheet.absoluteFill}
-        colors={[t.dark?'#2c4561':'#dfedfc',t.paper,t.dark?'#26364a':'#ebf3fc']} locations={[0,.4,1]}/> :
-      <>
-        <BlurView pointerEvents="none" tint={t.dark?'systemMaterialDark':'systemMaterialLight'}
-          intensity={58} style={StyleSheet.absoluteFill}/>
-        <LinearGradient pointerEvents="none" colors={[t.paper+'39',t.paper+'91',t.paper+'ba']}
-          locations={[0,.34,1]} style={StyleSheet.absoluteFill}/>
-      </>}
+    <Scene/>
     <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel="收起查词"
       onPress={onDismiss}/>
   </Animated.View>;
 }
 
-export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDeck, addFromSearch, undoSearchAdd,
+export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDeck, addFromSearch, undoSearchAdd, onPriority,
   active = true, open = true, panel = undefined}) {
   const t = useTheme();
   const {height, width, fontScale=1} = useWindowDimensions();
@@ -103,6 +122,10 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
   const transition = useRef(null);
   const selection = useRef(0);
   const hasShown = useRef(false);
+  const selected = useRef(false);
+  const {items,failed:historyFailed}=useSyncExternalStore(searchHistory.subscribe,searchHistory.getSnapshot,searchHistory.getSnapshot);
+  const [expanded,setExpanded]=useState(false);
+  const recent=expanded?items:items.slice(0,previewCount);
   const [query, setQuery] = useState('');
   const [limit, setLimit] = useState(step);
   const [retry, setRetry] = useState(0);
@@ -121,13 +144,21 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
   const progress = useRef(new Animated.Value(0)).current;
   const gesture = useRef({offset:0, listTop:0, viewport:0, content:0, canDismiss:false, drag:null, pull:null});
   const options = useRef(null);
-  const term = normalize(query);
+  const term = normalize(query).replace(/\s+/g,' ');
   // Freeze the ranking for the current query. Membership uses live cards,
   // so saving a reverse match cannot shift the list under the user's finger.
   const searchCards=source||state.cards;
   const local = useMemo(() => term ? searchLocal(term, searchCards, limit + 1) : [], [term, searchCards, limit]);
   const valid = results?.term === term && results.cards === searchCards;
-  const findSaved=useMemo(()=>open?notebookIndex(state.cards,notebookDeck):()=>undefined,[state.cards,notebookDeck,open]);
+  // An empty panel has nothing to look up. Build the index for its first row.
+  const live=useMemo(()=>{
+    let find;
+    return item=>(find||=notebookIndex(state.cards,notebookDeck))(item);
+  },[state.cards,notebookDeck]);
+  // A closed panel keeps what it showed instead of following every answer.
+  const membership=useRef(live);
+  if (open) membership.current=live;
+  const findSaved=membership.current;
   const loading = Boolean(term && (!valid || results.limit !== limit));
   const matches = valid ? results.items : local;
   const rows = useMemo(() => matches.slice(0, limit), [matches, limit]);
@@ -150,23 +181,33 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
   const leadHeight = rowHeight+extra;
   const contentHeight = Math.max(1,rows.length)*rowHeight + extra + (hasMore||failed?48:0);
   const listHeight = contentHeight>room ? Math.min(room,fits*rowHeight+extra) : contentHeight;
-  const desired = frozen?.desired ?? Math.min(room,term ? listHeight : recentWords.length*50);
+  const recentHeight=Math.ceil(30*Math.max(1,fontScale)+20);
+  const historyHeight=recentHeight*(recent.length+2)+(historyFailed?recentHeight:0)+
+    recent.reduce((h,card)=>h+(card.query?Math.ceil(18*fontScale):0),0);
+  const desired = frozen?.desired ?? Math.min(room,term ? listHeight : historyHeight);
   // The pull distance is independent of the keyboard and the number of hits.
   const travel = frozen?.travel ?? (top + header + 18);
-  // The same native value drives the entire presentation. Keep the blur
-  // still and clamp all alphas during the field's small elastic overpull.
+  // The same native value drives the entire presentation. The page below is
+  // gone before the first row appears, so no text ever lies on other text.
+  // Clamp all alphas during the field's small elastic overpull.
   const motion=useMemo(()=>{
     const map=(inputRange,outputRange)=>progress.interpolate({inputRange,outputRange,extrapolate:'clamp'});
     const stops=[0,1,1+10/travel];
     return {
-      material:map([0,.35,1],[0,.24,1]),
+      material:map([0,.5],[0,1]),
       field:[{translateY:map(stops,[-travel,0,10])},
         {scale:map([0,.48,.92],[.96,.982,1])}],
-      resultsOpacity:map([0,.42,.84,1],[0,0,.78,1]),
+      resultsOpacity:map([0,.5,.95],[0,0,1]),
       resultsY:map(stops,[-35,0,5]),
     };
   },[progress,travel]);
-  options.current = {active, open, onClose, session, lessMotion:t.lessMotion, travel, desired, rowHeight};
+  options.current = {active, open, onClose, session, lessMotion:t.lessMotion, travel, desired, rowHeight,
+    viewed:valid&&!loading?viewedLookup(term,rows[0]):null};
+
+  function finishReading() {
+    const viewed=options.current.viewed;
+    if (!selected.current&&viewed) rememberLookup(viewed,viewed.query);
+  }
 
   function freezeLayout() {
     // Keyboard dismissal and late search results must not change the distance
@@ -220,6 +261,7 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
         // Delay keyboard dismissal until the panel actually leaves. A finger
         // that catches it mid-flight keeps the insertion point and keyboard.
         input.current?.blur();
+        finishReading();
         options.current.onClose();
       }
     });
@@ -288,10 +330,12 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
       return take;
     },
     onPanResponderGrant: () => {
+      const leaving = closeRequested.current;
       transition.current = null;
       closeRequested.current = false;
       freezeLayout();
       const drag = lookupDrag(true,options.current.travel);
+      drag.leaving = leaving;
       drag.initialDy=drag.dy=gesture.current.initialDy||0;
       gesture.current.drag = drag;
       // The native driver reports its position asynchronously. Retain the
@@ -327,7 +371,9 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
       gesture.current.drag = gesture.current.pull = null;
       selection.current++;
       progress.setValue(0);
-      gesture.current.viewport = gesture.current.content = 0;
+      selected.current=false;
+      setExpanded(false);
+      list.current?.scrollToOffset({offset:0,animated:false});
       setQuery('');setResults(null);setFrozen(null);setLimit(step);setKeyboard(0);
       setSource(null);setAddFailed('');resolved.current.clear();
       return;
@@ -341,7 +387,10 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
       selection.current++;
       return;
     }
-    if (hasShown.current) return;
+    // A word can open while the panel is leaving. Bring the panel back after
+    // it, rather than leave it half gone and deaf to every touch.
+    if (hasShown.current&&!closeRequested.current) return;
+    closeRequested.current = false;
     const pull = gesture.current.pull;
     gesture.current.pull = null;
     settle(false,pull?.velocity||0);
@@ -380,6 +429,10 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
   }, [term, searchCards, limit, local, retry]);
 
   function savedFor(card) {
+    if (card.id) {
+      const same=state.cards.find(c=>c.id===card.id);
+      if (same) return same;
+    }
     const full=resolved.current.get(normalize(card.word));
     return findSaved(card)||(full&&findSaved(full));
   }
@@ -395,7 +448,7 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
     if (savedFor(card)!==saved || (saved&&!canUndoSearchAdd(session,saved,card.word))) return;
     const key=normalize(card.word);
     saving.current=true;
-    selection.current++;
+    const request=++selection.current;
     setPending(key);
     setAddFailed('');
     try {
@@ -406,8 +459,14 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
       const full=await notebookEntry(liveResult(card),state.cards);
       // A short prefix match can acquire a lemma only after full lookup.
       if (options.current.session===session) resolved.current.set(key,full);
-      if (!findSaved(full) && !await addFromSearch(full,card.word,session) &&
-          options.current.session===session) setAddFailed(key);
+      if (!findSaved(full)) {
+        if (await addFromSearch(full,card.word,session)) {
+          if (term&&options.current.session===session&&selection.current===request) {
+            selected.current=true;
+            rememberLookup(normalize(full.word)===key?card:{word:card.word,lemma:full.word,inferredForm:true},term);
+          }
+        } else if (options.current.session===session) setAddFailed(key);
+      }
     } catch {
       if (options.current.session===session) setAddFailed(key);
     } finally {
@@ -415,7 +474,7 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
       setPending('');
     }
   }
-  const notebook={savedFor,toggle,session,pending,failed:addFailed,busy:!!busy||!!pending,deck:notebookDeck};
+  const notebook={savedFor,toggle,session,pending,failed:addFailed,busy:!!busy||!!pending,deck:notebookDeck,onPriority};
 
   async function show(card, submitted = '') {
     if ((!card && !submitted) || closeRequested.current) return;
@@ -430,25 +489,62 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
     let full = card;
     if (card.dictionary) full = await lookup(card.word, state.cards).catch(() => null) || card;
     if (id !== selection.current || !options.current.active || closeRequested.current) return;
-    const recent={word:card.word,meaning:full.meaning,lemma:full.lemma,inferredForm:full.inferredForm};
-    recentWords=[recent,...recentWords.filter(row=>normalize(row.word)!==normalize(card.word))].slice(0,3);
+    selected.current=true;
+    rememberLookup(full,submitted||term);
     input.current?.blur();
     onDetail(full);
   }
   function type(value) {
     selection.current++;
-    if (normalize(value) !== term) {
-      setSource(normalize(value)?state.cards:null);
+    const next=normalize(value).replace(/\s+/g,' ');
+    if (next !== term) {
+      if (!next) finishReading();
+      selected.current=false;
+      setSource(next?state.cards:null);
       setAddFailed('');
       list.current?.scrollToOffset({offset:0, animated:false});
       gesture.current.offset = 0;
       // Two different queries can yield the same list dimensions. In that
       // case iOS will not send another layout event.
-      if (!normalize(value)) gesture.current.content = gesture.current.viewport = 0;
+      if (!!next!==!!term) gesture.current.content = gesture.current.viewport = 0;
       setLimit(step);
     }
     setQuery(value);
   }
+  function recall(card) {
+    feedback('select');
+    type(card.query||card.word);
+    selected.current=true;
+    rememberLookup(card,card.query);
+    input.current?.focus();
+  }
+  function pronounce(card) {
+    selected.current=true;
+    rememberLookup(card,term);
+    onSpeak(card.word);
+  }
+  function clearHistory() {
+    const title='清空查词记录？';
+    const body='将移除这台设备上的所有查词记录，单词本和学习进度不受影响。';
+    const clear=()=>{feedback('undo');searchHistory.clear();setExpanded(false);};
+    if (web) {
+      if (globalThis.confirm?.(title+'\n'+body)) clear();
+    } else Alert.alert(title,body,[{text:'取消',style:'cancel'},{text:'清空',style:'destructive',onPress:clear}],
+      {cancelable:true,userInterfaceStyle:t.dark?'dark':'light'});
+  }
+  function expand() {
+    feedback('select');
+    if (expanded) list.current?.scrollToOffset({offset:0,animated:false});
+    setExpanded(!expanded);
+  }
+  const listProps={
+    style:styles.list,initialNumToRender:8,keyboardShouldPersistTaps:'always',keyboardDismissMode:'none',
+    contentInsetAdjustmentBehavior:'never',automaticallyAdjustKeyboardInsets:false,
+    bounces:false,scrollEventThrottle:16,showsVerticalScrollIndicator:false,
+    onLayout:e=>{gesture.current.viewport=e.nativeEvent.layout.height;},
+    onContentSizeChange:(_,h)=>{gesture.current.content=h;},
+    onScroll:e=>{gesture.current.offset=e.nativeEvent.contentOffset.y;},
+  };
   gesture.current.listTop = top + header + 14;
   return (
     <View style={[StyleSheet.absoluteFill, web && open && !active && styles.hidden]}
@@ -456,7 +552,7 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
       importantForAccessibility={active ? 'yes' : 'no-hide-descendants'}
       onAccessibilityEscape={() => settle(true)}
       pointerEvents={active ? 'auto' : 'none'} {...responder.panHandlers}>
-      <LookupBackdrop t={t} progress={motion.material} onDismiss={()=>settle(true)}/>
+      <LookupBackdrop progress={motion.material} onDismiss={()=>settle(true)}/>
       <View pointerEvents="box-none" style={[styles.content,{marginTop:top,width:panelWidth}]}>
         <Animated.View style={{transform:motion.field}} onLayout={e=>setHeader(e.nativeEvent.layout.height)}>
           <SearchField embedded ref={input} value={query} onChangeText={type}
@@ -465,37 +561,46 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
         </Animated.View>
         <Animated.View pointerEvents="box-none" style={[styles.body,{height:desired,opacity:motion.resultsOpacity,
           transform:[{translateY:motion.resultsY}]}]}>
-          {!term ? recentWords.map(card=>
-            <View key={card.word} style={styles.recentRow}>
-              <Pressable accessibilityRole="button" accessibilityLabel={'重新查询 '+card.word}
-                style={({pressed})=>[styles.recent,pressed&&styles.pressed]}
-                onPress={()=>{type(card.word);input.current?.focus();}}>
-                <Glyph name="clock.arrow.circlepath" size={16} color={t.muted}/>
-                <Label numberOfLines={1} style={styles.recentWord}>{card.word}</Label>
-                <Glyph name="arrow.up.left" size={15} color={t.muted}/>
-              </Pressable>
-              <NotebookButton {...{card,notebook}}/>
-            </View>) :
-            <FlatList ref={list} data={rows} style={styles.list} initialNumToRender={8}
+          {!term ?
+            <FlatList key="recent" ref={list} {...listProps} data={recent}
+              keyExtractor={item=>normalize(item.word)}
+              ListHeaderComponent={<>
+                <View style={styles.historyTitle}>
+                  <Label accessibilityRole="header" style={styles.heading}>最近查词</Label>
+                  {items.length>previewCount&&
+                    <Pressable accessibilityRole="button" accessibilityState={{expanded}} {...keepFocus}
+                      accessibilityLabel={expanded?'收起更早的记录':'展开全部 '+items.length+' 条查词记录'}
+                      style={({pressed})=>[styles.historyAction,pressed&&pressedText]} onPress={expand}>
+                      <Label style={[styles.link,{color:t.accent}]}>{expanded?'收起':'全部 '+items.length}</Label>
+                      <Glyph name={expanded?'chevron.up':'chevron.down'} size={11} color={t.accent}/>
+                    </Pressable>}
+                  {!!items.length&&<Pressable accessibilityRole="button" accessibilityLabel="清空查词记录" {...keepFocus}
+                    style={({pressed})=>[styles.historyAction,pressed&&pressedText]} onPress={clearHistory}>
+                    <Label style={[styles.link,{color:t.accent}]}>清空</Label>
+                  </Pressable>}
+                </View>
+                {historyFailed&&<Label accessibilityLiveRegion="polite" style={[styles.note,{color:t.muted}]}>
+                  无法读写查词记录，变更未保存
+                </Label>}
+              </>}
+              renderItem={({item})=><Recent card={item} notebook={notebook} recall={recall} minHeight={recentHeight}/>}
+              ListFooterComponent={!historyFailed&&<Label style={[styles.note,{color:t.muted}]}>
+                {items.length?'记录仅保存在本机':'查过的词会保存在这台设备上'}
+              </Label>}/> :
+            <FlatList key="results" ref={list} data={rows} {...listProps}
               extraData={exact} keyExtractor={item=>item.id?'card-'+item.id:'entry-'+normalize(item.word)}
-              keyboardShouldPersistTaps="always" keyboardDismissMode="none"
-              contentInsetAdjustmentBehavior="never" automaticallyAdjustKeyboardInsets={false}
-              bounces={false} scrollEventThrottle={16} showsVerticalScrollIndicator={false}
-              onLayout={e=>{gesture.current.viewport=e.nativeEvent.layout.height;}}
-              onContentSizeChange={(_,h)=>{gesture.current.content=h;}}
-              onScroll={e=>{gesture.current.offset=e.nativeEvent.contentOffset.y;}}
               renderItem={({item,index})=><Result card={item} rowHeight={index?rowHeight:leadHeight}
                 exact={index===0&&exact} stacked={!index&&stacked} last={index===rows.length-1}
-                onPress={show} onSpeak={onSpeak} notebook={notebook}/>}
+                onPress={show} onSpeak={pronounce} notebook={notebook}/>}
               ListEmptyComponent={loading?<ActivityIndicator style={styles.waiting} size="small" color={t.muted}/>:
                 <Label accessibilityLiveRegion="polite" style={[styles.empty,{color:t.muted}]}>
                   {failed?'离线词典暂时不可用':'没有找到匹配的词条'}
                 </Label>}
               ListFooterComponent={failed?
-                <Pressable accessibilityRole="button" onPress={()=>{setResults(null);setRetry(n=>n+1);}} style={styles.more}>
+                <Pressable accessibilityRole="button" onPress={()=>{setResults(null);setRetry(n=>n+1);}} style={({pressed})=>[styles.more,pressed&&pressedText]}>
                   <Label style={[styles.moreText,{color:t.accent}]}>重新加载词典</Label>
                 </Pressable> : hasMore?
-                <Pressable accessibilityRole="button" disabled={loading} style={styles.more} onPress={()=>setLimit(limit+step)}>
+                <Pressable accessibilityRole="button" disabled={loading} style={({pressed})=>[styles.more,pressed&&pressedText]} onPress={()=>setLimit(limit+step)}>
                   <Label style={[styles.moreText,{color:t.accent}]}>{loading?'正在查词…':'显示更多'}</Label>
                 </Pressable>:null}/>
           }
@@ -523,10 +628,15 @@ const styles=StyleSheet.create({
   undo:{width:44,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:2},
   meaning:{fontSize:15,lineHeight:21},
   accessory:{height:48,width:44,alignItems:'center',justifyContent:'center',flexShrink:0},
-  recentRow:{height:50,flexDirection:'row',alignItems:'center',paddingRight:5},
-  recent:{height:50,flex:1,flexDirection:'row',alignItems:'center',paddingHorizontal:15,gap:13},
-  recentWord:{fontSize:17,flex:1},
-  pressed:{opacity:.45},
+  historyTitle:{minHeight:44,paddingLeft:9,flexDirection:'row',alignItems:'center',flexWrap:'wrap'},
+  heading:{fontSize:19,fontWeight:'600',flexGrow:1,marginRight:10},
+  historyAction:{minHeight:44,minWidth:44,paddingHorizontal:9,flexDirection:'row',alignItems:'center',gap:4},
+  link:{fontSize:15,fontWeight:'500'},
+  recent:{alignSelf:'stretch',flex:1,flexDirection:'row',alignItems:'center',paddingHorizontal:12,paddingVertical:6,gap:12},
+  recentLabel:{flex:1,gap:1},
+  recentWord:{fontSize:17,fontWeight:'500'},
+  subtitle:{fontSize:14},
+  note:{fontSize:13,paddingVertical:12,paddingHorizontal:9},
   empty:{textAlign:'center',paddingHorizontal:10,paddingVertical:18,fontSize:16},
   waiting:{marginTop:23},
   more:{minHeight:48,alignItems:'center',justifyContent:'center'},

@@ -1,0 +1,13 @@
+{
+  "render":{
+    "note":"看 render 后面接什么。宾语后再跟一个形容词，通常表示使它变成某种状态。接 assistance 或 a service 时指提供帮助或服务。接 into 和另一种语言时指翻译。",
+    "patterns":[["render the device useless","使设备失去用处"],["render assistance to someone","向某人提供帮助"],["render a poem into English","将一首诗译成英语"],["render a scene in detail","细致呈现场景"],["render a 3D model","渲染三维模型"]],
+    "examples":[
+      {"sense":"v. 使……变得","en":"A single missing signature can render the entire agreement invalid.","zh":"少一个签名，就可能使整份协议失效。"},
+      {"sense":"v. 提供帮助","en":"Two nurses stopped to render assistance to the injured cyclist.","zh":"两名护士停下来救助受伤的骑车人。"},
+      {"sense":"v. 翻译","en":"It took several attempts to render the last line of the poem into English without losing its rhythm.","zh":"为了把这首诗的最后一行译成英语又不失原有的节奏，译者尝试了好几次。"},
+      {"sense":"v. 表现，描绘","en":"The painter used just three colours to render the changing light on the river.","zh":"画家只用三种颜色就表现出了河面上变幻的光影。"},
+      {"sense":"v. 渲染图像","en":"The software can render a detailed image of the building in less than a minute.","zh":"这款软件能在一分钟内渲染出这栋建筑的精细图像。"}
+    ]
+  }
+}

@@ -1,6 +1,7 @@
 'use strict';
 const {normalize, inLibraryFilter}=require('./exampleWords');
 const {status}=require('./model');
+const {commonMeaning}=require('./meaningGuide');
 
 // Build once per immutable collection and selected deck. No word indexing on
 // a normal scroll, or even on opening the library without using search.
@@ -11,19 +12,22 @@ function libraryIndex(cards,deck) {
   return function select(filter,text) {
     let group=groups.get(filter);
     if (!group) {
-      const subset=scoped.filter(c=>inLibraryFilter(c,filter,status));
-      group=subset.length===scoped.length ? scoped : subset;
+      const subset=filter==='priority'?scoped.filter(c=>c.priorityAt).sort((a,b)=>b.priorityAt-a.priorityAt):
+        scoped.filter(c=>inLibraryFilter(c,filter,status));
+      group=filter!=='priority'&&subset.length===scoped.length ? scoped : subset;
       groups.set(filter,group);
     }
     const q=normalize(text);
     if (!q || !group.length) return group;
+    const phrases=q.includes(' ')?new Set(require('./readingGuide').matches(q).map(p=>p.word)):null;
     return group.filter(card=>{
       let key=keys.get(card);
       if (!key) {
-        key={word:normalize(card.word),meaning:card.meaning.toLowerCase()};
+        const current=commonMeaning(card).meaning;
+        key={word:normalize(card.word),meaning:(current===card.meaning?current:current+'\n'+card.meaning).toLowerCase()};
         keys.set(card,key);
       }
-      return key.word.includes(q)||key.meaning.includes(q);
+      return key.word.includes(q)||key.meaning.includes(q)||phrases?.has(key.word);
     });
   };
 }
@@ -42,7 +46,7 @@ function libraryContentHeight(fontScale) {
 // Add the pronunciation on the title baseline only when both parts fit.
 // Long headwords, small displays and large Dynamic Type favour the word.
 function rowPronunciation(item,budget) {
-  const ipa=item.phonetic?.trim();
+  const ipa=require('./ipa').cardPhonetic(item);
   if(!ipa||/[\r\n]/.test(ipa)||item.word.length*11+ipa.length*7+15>budget)return '';
   return /^[[/]/.test(ipa)?ipa:'/'+ipa+'/';
 }
