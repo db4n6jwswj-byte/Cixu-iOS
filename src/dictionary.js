@@ -165,8 +165,29 @@ function localBuckets(term, cards) {
   return buckets;
 }
 
+// Pasted text often includes the final punctuation or CJK quotation marks.
+// Clean only the query, never personal headwords, saved spellings or sentence
+// tokens. A literal entry in the user's collection always takes precedence.
+function searchTerm(value,cards=[]) {
+  const literal=normalize(value);
+  let term=literal.replace(/[！-～]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xfee0))
+    .replace(/[\u200b\ufeff]/g,'').replace(/\s+/g,' ').replace(/‘/g,"'");
+  // A period can sit outside the quotation marks or inside them. Leave
+  // dotted abbreviations, possessives and contractions intact.
+  for(let pass=0;pass<2;pass++){
+    term=term.replace(/^[\s“"「『《【(\[{]+/,'').replace(/[\s”"」』》】)\]},、。!?;:]+$/,'');
+    if(term.startsWith("'")&&term.endsWith("'")&&term.length>2)term=term.slice(1,-1).trim();
+    if(term.endsWith('.')&&!/(?:\b[a-z]\.){2,}$|^(?:[a-z]|mr|mrs|ms|dr|prof|st|jr|sr|etc|no|vs|fig)\.$/.test(term))
+      term=term.replace(/\.+$/,'').trimEnd();
+  }
+  term=term.replace(/([\u3400-\u9fff]) (?=[\u3400-\u9fff])/g,'$1');
+  if(!term||term===literal)return literal;
+  indexCards(cards);
+  return localByWord.has(literal)?literal:term;
+}
+
 function searchLocal(value, cards = [], limit = 30) {
-  const term = normalize(value);
+  const term = searchTerm(value,cards);
   return term && limit > 0 ? localBuckets(term, cards).flat().slice(0, limit) : [];
 }
 
@@ -353,7 +374,7 @@ async function otherPhrases(db,term,personal) {
 }
 
 async function search(value, cards = [], limit = 30) {
-  const term = normalize(value).replace(/\s+/g,' ');
+  const term = searchTerm(value,cards);
   if (!term || limit <= 0) return [];
   const buckets = localBuckets(term, cards);
   const [exactLocal, prefixes, contains, meanings] = buckets;
@@ -371,10 +392,12 @@ async function search(value, cards = [], limit = 30) {
     const db = await dictionary();
     if (!db) return fallback();
     if (chinese) {
-      if (term.length===1 && local.length>=limit) return local.slice(0,limit);
+      // The keyboard asks for one row; the list asks for a page. Both need
+      // the same exact reverse matches before incidental local substrings.
+      const candidates=Math.max(32,limit);
       const [primary,more]=await Promise.all([
-        reverse(db,term,new Set(),limit),
-        term.length<2?[]:reference().then(ref=>ref?reverse(ref,term,new Set(),limit,referencePages):[]).catch(()=>[]),
+        reverse(db,term,new Set(),candidates),
+        term.length<2?[]:reference().then(ref=>ref?reverse(ref,term,new Set(),candidates,referencePages):[]).catch(()=>[]),
       ]);
       const direct=[...primary,...more].filter(c=>c.reverse===term);
       const precise=new Set(direct.map(c=>normalize(c.word)));
@@ -619,4 +642,4 @@ function concealedMatch(token, hidden, sentence, offset) {
     (target==='fulfill'||target==='fulfil') && /^fulfil(?:l|led|ling|s|ls)?$/.test(part));
 }
 
-module.exports = { search, searchLocal, lookup, notebookEntry, partsOfSpeech, examples, readingExamples, studyExamples, normalize, isTarget, concealedMatch, warmup, referenceEntry };
+module.exports = { search, searchLocal, searchTerm, lookup, notebookEntry, partsOfSpeech, examples, readingExamples, studyExamples, normalize, isTarget, concealedMatch, warmup, referenceEntry };

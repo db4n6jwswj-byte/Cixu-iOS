@@ -1,5 +1,6 @@
 import React,{useMemo,useState} from 'react';
-import {Pressable,ScrollView,StyleSheet,View} from 'react-native';
+import {Pressable,StyleSheet,View} from 'react-native';
+import {PanelScroll} from './PanelScroll';
 import {Label,Action,useTheme,feedback,pressedText} from './ui';
 import {puzzles} from './practiceDesk';
 import {Print} from './PracticeMark';
@@ -29,7 +30,7 @@ export function PhrasePractice({card,color,onClose}) {
       setResult(ok?'ok':'again');feedback(ok?'know':'miss');
     }
   }
-  return <ScrollView contentContainerStyle={[s.pad,{paddingBottom:t.bottom+30}]}>
+  return <PanelScroll contentContainerStyle={[s.pad,{paddingBottom:t.bottom+30}]}>
     <View style={s.top}>
       <Print index={3} color={color} size={34}/>
       <Label style={{fontSize:16,color,fontWeight:'600',flex:1}}>{card.word}</Label>
@@ -67,7 +68,7 @@ export function PhrasePractice({card,color,onClose}) {
         <Label style={{color}}>重拼</Label>
       </Pressable>}
     </View>}
-  </ScrollView>;
+  </PanelScroll>;
 }
 const s=StyleSheet.create({
   pad:{paddingHorizontal:24,paddingTop:22,maxWidth:620,width:'100%',alignSelf:'center'},

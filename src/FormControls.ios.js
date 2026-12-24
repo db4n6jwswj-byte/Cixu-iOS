@@ -2,10 +2,11 @@ import React from 'react';
 import {useWindowDimensions} from 'react-native';
 import {isLiquidGlassAvailable} from 'expo-glass-effect';
 import {SwiftMark} from './Symbols.ios';
+import {typeStyle,titleFace} from './typeStyle.ios';
 import {formDisclosure,formRow,formRowBackground,panelEdges,panelMargin} from './rowStyle.ios';
 import {
   Button, DisclosureGroup, Form, Host, HStack, Image, Label, Link, Menu,
-  NavigationStack, Picker, Section, Spacer, Stepper, Text, TextField,
+  NavigationStack, Picker, Rectangle, Section, Spacer, Stepper, Text, TextField,
   Toolbar, ToolbarItem, useNativeState, VStack,
 } from '@expo/ui/swift-ui';
 import {
@@ -21,9 +22,9 @@ import {useTheme} from './ui';
 import {feedback} from './feedback';
 
 // The newer system fills the confirming button with the accent colour.
-const filled=isLiquidGlassAvailable();
+const glassAvailable=isLiquidGlassAvailable();
 const secondary=foregroundStyle({type:'hierarchical',style:'secondary'});
-const subhead=font({textStyle:'subheadline'});
+const subhead=(t,label='')=>font(typeStyle(t,{textStyle:'subheadline'},titleFace(label)));
 const iconOnly=labelStyle('iconOnly');
 const noFill=listRowBackground('#00000000');
 const clearRow=[noFill,listRowSeparator('hidden')];
@@ -39,6 +40,7 @@ export function SettingsForm({children,busy,title='',type='',nested=false,onClos
   const close=nested?'返回':'关闭';
   const small=['goal','voice','deck','add'].includes(type);
   const idle=busy||!!action?.disabled;
+  const filled=glassAvailable&&!t.reduceGlass&&!idle;
   return <Host style={{flex:1}} colorScheme={t.dark?'dark':'light'} seedColor={t.accent}>
     <NavigationStack>
       <Toolbar>
@@ -46,7 +48,8 @@ export function SettingsForm({children,busy,title='',type='',nested=false,onClos
           scrollContentBackground('hidden'),scrollDismissesKeyboard('interactively'),
           panelEdges,...(small?panelMargin:[]),
           listSectionSpacing(height<750?'compact':'default'),tint(t.accent),disabled(busy)]}>
-          {error?<Text modifiers={[...clearRow,foregroundStyle(t.dark?'#ffb5ae':'#ac3027'),...multiline]}>{error}</Text>:null}
+          {error?<Text modifiers={[...clearRow,font(typeStyle(t,{textStyle:'body'})),
+            foregroundStyle(t.dark?'#ffb5ae':'#ac3027'),...multiline]}>{error}</Text>:null}
           {children}
         </Form>
         <Toolbar.Content>
@@ -57,7 +60,7 @@ export function SettingsForm({children,busy,title='',type='',nested=false,onClos
           {action?<ToolbarItem placement="confirmationAction">
             <Button onPress={action.onPress} modifiers={[...(filled?[buttonStyle('glassProminent')]:[]),
               accessibilityLabel(action.label),tint(t.accent),disabled(idle)]}>
-              <Image systemName="checkmark" color={!filled?undefined:idle?t.muted:t.buttonInk}/>
+              <Image systemName="checkmark" color={idle?t.muted:filled?t.buttonInk:undefined}/>
             </Button>
           </ToolbarItem>:null}
         </Toolbar.Content>
@@ -68,14 +71,17 @@ export function SettingsForm({children,busy,title='',type='',nested=false,onClos
 
 export function Group({title='',footer='',children}) {
   const t=useTheme();
-  return <Section title={title||undefined} modifiers={[formRowBackground(t)]}
-    footer={footer?<Text modifiers={[...multiline]}>{footer}</Text>:undefined}>{children}</Section>;
+  return <Section modifiers={[formRowBackground(t)]}
+    header={title?<Text modifiers={[font(typeStyle(t,{textStyle:'footnote'},titleFace(title))),...multiline]}>{title}</Text>:undefined}
+    footer={footer?<Text modifiers={[font(typeStyle(t,{textStyle:'footnote'},titleFace(footer))),...multiline]}>{footer}</Text>:undefined}>
+    {children}
+  </Section>;
 }
 
 export function FormButton({label,icon=undefined,onPress,primary=false,destructive=false,disabled:inactive=false}) {
   const t=useTheme();
   const modifiers=[disabled(inactive),foregroundStyle(destructive?(t.dark?'#ffa098':'#d92d20'):t.accent)];
-  if (primary) modifiers.push(font({textStyle:'body',weight:'semibold'}));
+  modifiers.push(font(typeStyle(t,primary?{textStyle:'body',weight:'semibold'}:{textStyle:'body'},titleFace(label))));
   return <Button role={destructive?'destructive':'default'} onPress={onPress} modifiers={[formRow(t),...modifiers]}>
     {icon?<Label modifiers={[stretch,contentShape(shapes.rectangle())]} title={label} icon={<SwiftMark t={t} name={icon} size={18}/>}/>
       :<Text modifiers={[frame({maxWidth:Infinity}),contentShape(shapes.rectangle())]}>{label}</Text>}
@@ -89,8 +95,8 @@ function Choice({label,note,spoken,chosen,onPress}) {
   return <Button onPress={onPress} modifiers={[formRow(t),accessibilityLabel(spoken),
     ...(chosen?[accessibilityAddTraits(['isSelected'])]:[])]}>
     <HStack spacing={8} modifiers={[stretch,contentShape(shapes.rectangle())]}>
-      <Text modifiers={[foregroundStyle(t.ink),...multiline]}>
-        {label}<Text modifiers={[foregroundStyle(t.muted),subhead,monospacedDigit()]}>{' · '+note}</Text>
+      <Text modifiers={[font(typeStyle(t,{textStyle:'body'},titleFace(label))),foregroundStyle(t.ink),...multiline]}>
+        {label}<Text modifiers={[foregroundStyle(t.muted),subhead(t,note),monospacedDigit()]}>{' · '+note}</Text>
       </Text>
       <Spacer minLength={4}/>
       <Image systemName="checkmark" size={16} color={t.accent} modifiers={[accessibilityHidden(),opacity(chosen?1:0),
@@ -106,10 +112,12 @@ export function VoiceInput({value,onChange}) {
 }
 
 export function FormText({title='',text,large=false}) {
-  if (!title) return <Text modifiers={multiline}>{text}</Text>;
+  const t=useTheme();
+  const body=font(typeStyle(t,{textStyle:'body'},titleFace(text)));
+  if (!title) return <Text modifiers={[body,...multiline]}>{text}</Text>;
   return <VStack alignment="leading" spacing={5} modifiers={[stretch]}>
-    <Text modifiers={[font(large?{textStyle:'title',weight:'semibold'}:{textStyle:'headline'}),...multiline]}>{title}</Text>
-    <Text modifiers={[secondary,...(large?multiline:[subhead,lineLimit(2)])]}>{text}</Text>
+    <Text modifiers={[font(typeStyle(t,large?{textStyle:'title',weight:'semibold'}:{textStyle:'headline'},titleFace(title))),...multiline]}>{title}</Text>
+    <Text modifiers={[secondary,...(large?[body,...multiline]:[subhead(t,text),lineLimit(2)])]}>{text}</Text>
   </VStack>;
 }
 
@@ -156,6 +164,7 @@ function Entry({label,value,onChange,english=false,multi=false,headline=false,
 }
 
 export function WordFields({draft,books,onEdit,rows,updateRow,addExample}) {
+  const t=useTheme();
   const phonetic=React.useRef(null);
   const meaning=React.useRef(null);
   return <>
@@ -173,7 +182,7 @@ export function WordFields({draft,books,onEdit,rows,updateRow,addExample}) {
       <Entry label={'例句 '+(i+1)+' 的中文译文'} placeholder="中文译文（选填）" value={item.zh}
         multi onChange={v=>updateRow(i,'zh',v)}/>
     </Group>)}
-    <Button label="添加例句" systemImage="plus.circle" modifiers={[noFill]} onPress={addExample}/>
+    <Button label="添加例句" systemImage="plus.circle" modifiers={[noFill,font(typeStyle(t,{textStyle:'body'}))]} onPress={addExample}/>
   </>;
 }
 
@@ -181,14 +190,14 @@ export function Credits({papers,licenses,notices,summary}) {
   const t=useTheme();
   const [expanded,setExpanded]=React.useState('');
   return <>
-    <Text modifiers={[...clearRow,subhead,foregroundStyle(t.muted),...multiline,lineSpacing(3)]}>{summary}</Text>
+    <Text modifiers={[...clearRow,subhead(t,summary),foregroundStyle(t.muted),...multiline,lineSpacing(3)]}>{summary}</Text>
     <Group title="研究鸣谢">
       {papers.map(([title,by,id])=><Link key={id} destination={'https://doi.org/'+id}
         modifiers={[buttonStyle('plain'),compactInsets]}>
         <HStack spacing={10} modifiers={[stretch,contentShape(shapes.rectangle())]}>
           <VStack spacing={3} alignment="leading" modifiers={[stretch]}>
-            <Text modifiers={[foregroundStyle(t.ink)]}>{title}</Text>
-            <Text modifiers={[secondary,subhead,...multiline]}>{by}</Text>
+            <Text modifiers={[font(typeStyle(t,{textStyle:'body'},titleFace(title))),foregroundStyle(t.ink)]}>{title}</Text>
+            <Text modifiers={[secondary,subhead(t,by),...multiline]}>{by}</Text>
           </VStack>
           <Image systemName="arrow.up.right" size={14} color={t.muted} modifiers={[accessibilityHidden()]}/>
         </HStack>
@@ -200,8 +209,9 @@ export function Credits({papers,licenses,notices,summary}) {
           if (open) feedback('select');
           setExpanded(previous=>open?id:previous===id?'':previous);
         }}>
-        <DisclosureGroup.Label><Text modifiers={[foregroundStyle(t.ink),...multiline]}>{label}</Text></DisclosureGroup.Label>
-        <Text modifiers={[subhead,foregroundStyle(t.muted),...multiline,textSelection(true),lineSpacing(3)]}>
+        <DisclosureGroup.Label><Text modifiers={[font(typeStyle(t,{textStyle:'body'},titleFace(label))),
+          foregroundStyle(t.ink),...multiline]}>{label}</Text></DisclosureGroup.Label>
+        <Text modifiers={[font({textStyle:'subheadline'}),foregroundStyle(t.muted),...multiline,textSelection(true),lineSpacing(3)]}>
           {notices[id]}
         </Text>
       </DisclosureGroup>)}
@@ -210,6 +220,16 @@ export function Credits({papers,licenses,notices,summary}) {
 }
 
 const countMotion=Animation.smooth({duration:.28});
+// One pixel per word in the last group. The adjacent label gives the exact
+// group count, including a partially filled group for a custom daily goal.
+function LastGroup({t,count}){
+  const lit=count>0?(count-1)%5+1:0;
+  return <HStack spacing={2} modifiers={[accessibilityHidden()]}>
+    {[0,1,2,3,4].map(i=><Rectangle key={i} modifiers={[frame({width:5,height:10}),
+      foregroundStyle(t.accent),opacity(i<lit?1:.2),
+      ...(t.lessMotion?[]:[animation(countMotion,lit)])]}/>)}
+  </HStack>;
+}
 export function GoalInput({value,onChange,presets,breakdown}) {
   const t=useTheme();
   const {fontScale,width}=useWindowDimensions();
@@ -251,15 +271,18 @@ export function GoalInput({value,onChange,presets,breakdown}) {
             accessibilityLabel('每日新词上限'),
             accessibilityHint('可输入 1 到 200 之间的整数'),
           ]}/>
-        <Text modifiers={[subhead,secondary,accessibilityHidden()]}>个新词</Text>
+        <Text modifiers={[subhead(t),secondary,accessibilityHidden()]}>个新词</Text>
         </HStack>
         <Spacer minLength={8}/>
         {!large?stepper:null}
       </HStack>
-      <Text modifiers={[subhead,secondary,monospacedDigit(),...multiline,
-        ...(t.lessMotion?[]:[contentTransition('numericText'),animation(countMotion,Number(value)||0)])]}>
-        {breakdown||'每组 5 个新词'}
-      </Text>
+      <HStack spacing={8}>
+        {!large?<LastGroup t={t} count={breakdown?Number(value):0}/>:null}
+        <Text modifiers={[subhead(t),secondary,monospacedDigit(),...multiline,
+          ...(t.lessMotion?[]:[contentTransition('numericText'),animation(countMotion,Number(value)||0)])]}>
+          {breakdown||'每组 5 个新词'}
+        </Text>
+      </HStack>
     </VStack>
     {large?stepper:null}
     <Picker label="快捷选择" selection={manual||!presets.includes(Number(value))?'custom':String(Number(value))}

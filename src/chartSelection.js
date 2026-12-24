@@ -31,6 +31,21 @@ function dayAt(x,width,count,previous=-1) {
   return Math.max(0,Math.min(count-1,Math.floor(x/step)));
 }
 
+// Some native lifts have no coordinates, or report an empty (0,0) point.
+// Preserve the last real location instead of jumping to the first column.
+function chartPoint(event,fallback){
+  const {pageX:x,pageY:y}=event.changedTouches?.[0]??event;
+  return Number.isFinite(x)&&Number.isFinite(y)&&(x!==0||y!==0)?{x,y}:fallback;
+}
+
+// A drag can move within a day without changing the day or firing a tick.
+// Only the lift locks the guide to the centre of that day's bar.
+function chartGuide(x,width,count,index,scrubbing) {
+  if(index<0||index>=count||!(width>0))return 0;
+  if(scrubbing&&Number.isFinite(x))return Math.max(0,Math.min(width,x));
+  return (index+.5)*width/count;
+}
+
 // VoiceOver traverses the same dates as direct touch. The overview is
 // the first stop and the most recent day is the last.
 function nextDay(selected,count,direction) {
@@ -39,4 +54,4 @@ function nextDay(selected,count,direction) {
   return selected;
 }
 
-module.exports={chartData,dayAt,nextDay};
+module.exports={chartData,dayAt,chartPoint,chartGuide,nextDay};

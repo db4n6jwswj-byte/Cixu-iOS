@@ -1,33 +1,11 @@
 // Fallback for the web preview. Metro resolves StudyChrome.ios.js on iPhone.
-import React, { useEffect, useRef } from 'react';
-import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
+import React from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Glass, Glyph, useTheme } from './ui';
-
-function Progress({ index, completed, total, reduced }) {
-  const { accent } = useTheme();
-  const position = completed + (completed === index ? .32 : 0);
-  const level = useRef(new Animated.Value(position)).current;
-  useEffect(() => {
-    const transition = Animated.timing(level, {
-      toValue: position, duration: reduced ? 0 : 230, easing: Easing.out(Easing.cubic), useNativeDriver: false,
-    });
-    transition.start();
-    return () => transition.stop();
-  }, [level, position, reduced]);
-  return (
-    <View style={styles.progress} accessible={false}>
-      {Array.from({ length: total }, (_, slot) => (
-        <Animated.View key={slot} style={{
-          height: 3, flex: 1, borderRadius: 1.5, backgroundColor: accent,
-          opacity: level.interpolate({ inputRange: [slot, slot + 1], outputRange: [.14, 1], extrapolate: 'clamp' }),
-        }}/>
-      ))}
-    </View>
-  );
-}
+import { StudyTrack } from './StudyPixels';
 
 export function Header({ card, index, total, title, completed, revealed, onBack, onUndo, canUndo, onFamiliar, busy, reduced }) {
-  const { body, ink, muted, accent } = useTheme();
+  const { body, mono, pixel, ink, muted, accent } = useTheme();
   return (
     <View style={styles.header}>
       <View style={styles.headerRow}>
@@ -39,11 +17,11 @@ export function Header({ card, index, total, title, completed, revealed, onBack,
           style={({ pressed }) => [styles.back, pressed && styles.pressed]}
         >
           <Glyph name="chevron.left" size={19} color={ink} />
-          <Text maxFontSizeMultiplier={1.25} style={[styles.title, { color: ink, fontFamily: body }]}>{title}</Text>
+          <Text maxFontSizeMultiplier={1.25} style={[styles.title, { color: ink, fontFamily: body, fontWeight: pixel ? '400' : '600' }]}>{title}</Text>
         </Pressable>
         <Text
           accessibilityLabel={'第 ' + (index + 1) + ' 个，共 ' + total + ' 个'}
-          style={[styles.counter, { color: muted }]}
+          style={[styles.counter, { color: muted, fontFamily: mono }]}
           adjustsFontSizeToFit
           numberOfLines={1}
           maxFontSizeMultiplier={1.25}
@@ -68,12 +46,12 @@ export function Header({ card, index, total, title, completed, revealed, onBack,
           onPress={onFamiliar}
           style={({ pressed }) => [styles.icon, pressed && styles.pressed]}
         >
-          <View style={[styles.known, { borderColor: accent }]}>
+          <Glass radius={15} tone="lens" style={styles.known}>
             <Text style={[styles.knownLabel, { color: accent, fontFamily: body }]} maxFontSizeMultiplier={1.2}>熟词</Text>
-          </View>
+          </Glass>
         </Pressable>
       </View>
-      <Progress {...{ index, completed, total, reduced }} />
+      <StudyTrack {...{ index, completed, total, reduced }} color={accent} />
     </View>
   );
 }
@@ -97,7 +75,7 @@ export function TextButton({ title, onPress, disabled, color = undefined, access
 export function GradeChoice({ selectedGrade, hasRating, busy, onRegrade }) {
   const { ink, accent, subtle, body } = useTheme();
   return (
-    <Glass radius={18} style={styles.choice}>
+    <Glass tone="control" radius={18} style={styles.choice}>
       <View style={styles.choiceRow}>
         {[1, 3].map(grade => {
           const selected = selectedGrade === grade;
@@ -128,14 +106,13 @@ const styles = StyleSheet.create({
   header: { paddingHorizontal: 22 },
   headerRow: { flexDirection: 'row', alignItems: 'center', marginLeft: -8, marginRight: -6, minHeight: 52 },
   back: { flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingHorizontal: 6, gap: 5 },
-  title: { fontSize: 16, fontWeight: '600' },
+  title: { fontSize: 16 },
   counter: { flex: 1, fontSize: 14, textAlign: 'center', fontVariant: ['tabular-nums'], paddingHorizontal: 3 },
   undo: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, minHeight: 44, paddingHorizontal: 7 },
   link: { fontSize: 15, lineHeight: 23, fontWeight: '500' },
   icon: { alignItems: 'center', justifyContent: 'center', width: 44, height: 44 },
-  known: { borderRadius: 16, width: 44, height: 31, alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
+  known: { borderRadius: 16, width: 44, height: 31, alignItems: 'center', justifyContent: 'center' },
   knownLabel: { fontSize: 15, fontWeight: '500' },
-  progress: { flexDirection: 'row', gap: 5, marginTop: 5 },
   correction: { flexDirection: 'row', flex: 1, minHeight: 54, alignItems: 'center', justifyContent: 'center', gap: 5 },
   disabled: { opacity: .36 },
   pressed: { opacity: .55 },

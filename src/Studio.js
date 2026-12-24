@@ -1,11 +1,16 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
-import {Animated,Easing,Keyboard,KeyboardAvoidingView,Platform,Pressable,ScrollView,StyleSheet,TextInput,View,useWindowDimensions} from 'react-native';
+import {Animated,Easing,Keyboard,KeyboardAvoidingView,Platform,Pressable,StyleSheet,TextInput,View,useWindowDimensions} from 'react-native';
+import {PanelScroll} from './PanelScroll';
+import Svg,{Path} from 'react-native-svg';
 import {Print} from './PracticeMark';
+import {PixelKey} from './PixelKey';
 import {useTheme,Glyph,IconButton,pressedText,Action,Label,WithAccent,Glass} from './ui';
 import {feedback} from './feedback';
 import {readPreference,writePreference} from './preferences';
 import {stopVoice} from './pronunciation';
-import {makeRound,sources,answerMatches,revisedMisses,resumePractice,readMistakes} from './practiceDesk';
+import {makeRound,sources,answerMatches,revisedMisses,resumePractice,readMistakes,priorityIds} from './practiceDesk';
+import {studyKinds,previewCounts,sourceHint} from './practicePreview';
+import {localDay} from './dayCardsData';
 import {guideFor} from './readingGuide';
 import {PhrasePractice} from './PhrasePractice';
 import {Definition} from './StudyReading';
@@ -46,6 +51,12 @@ function Reveal({children}) {
 function StudioTitle({children}) {
   return <Label accessibilityRole="header" style={{fontSize:28,lineHeight:38,fontWeight:'700',marginTop:10}}>{children}</Label>;
 }
+const letters=[
+  'M1 0h3v1H1zM0 1h1v6H0zM4 1h1v6H4zM1 3h3v1H1z',
+  'M0 0h4v1H1v2h3v1H1v2h3v1H0zM4 1h1v2H4zM4 4h1v2H4z',
+  'M1 0h4v1H1zM0 1h1v5H0zM1 6h4v1H1z',
+  'M0 0h4v1H1v5h3v1H0zM4 1h1v5H4z',
+];
 function Choices({items,answer,color}){
   const t=useTheme();
   const {width,fontScale}=useWindowDimensions();
@@ -54,19 +65,21 @@ function Choices({items,answer,color}){
   const pair=items.length%2===0&&items.every(word=>Array.from(word).reduce((w,c)=>
     w+(/[iljtfr]/.test(c)?6:/[mwA-Z]/.test(c)?16:10),0)*fontScale<wide-26);
   return <View style={{flexDirection:'row',flexWrap:'wrap',gap:10,marginTop:12}}>
-    {items.map((word,i)=><Pressable key={word} accessibilityRole="button" accessibilityLabel={word} onPress={()=>answer(word)}
-      style={({pressed})=>[s.option,{width:pair?'48%':'100%',flexDirection:pair?'column':'row',
-        alignItems:pair?'flex-start':'center',gap:pair?6:14,backgroundColor:pressed?t.pressed:t.dark?'#F0F6FF12':'#FFFFFFAB'}]}>
-      <Label style={{color,fontSize:13,fontWeight:'700'}}>{'ABCD'[i]}</Label>
+    {items.map((word,i)=><PixelKey key={word} t={t} label={word} onPress={()=>answer(word)} compact ownFeedback
+      style={{width:pair?'48%':'100%',flexGrow:1}}
+      faceStyle={[s.option,{flexDirection:pair?'column':'row',alignItems:pair?'flex-start':'center',gap:pair?6:14}]}>
+      <View style={{height:16,width:14,justifyContent:'center',alignItems:'center'}} pointerEvents="none">
+        <Svg width={10} height={14} viewBox="0 0 5 7" accessible={false}><Path d={letters[i]} fill={color}/></Svg>
+      </View>
       <Label style={{fontSize:19,fontWeight:'500',flexShrink:1}}>{word}</Label>
-    </Pressable>)}
+    </PixelKey>)}
   </View>;
 }
 function Listening({playing,listen,repeat}){
   const t=useTheme();
   const normal=playing==='1'?'停止':repeat?'开始跟读':'再听一次';
   const slow=playing==='0.75'?'停止慢放':'慢放 0.75×';
-  return <Glass radius={27} style={[s.transport,{marginTop:12,marginBottom:12}]}>
+  return <View style={[s.transport,{marginTop:12,marginBottom:12}]}>
     <Pressable accessibilityRole="button" accessibilityLabel={normal} onPress={()=>listen(1)}
       style={({pressed})=>[s.audioButton,pressed&&pressedText]}>
       {playing==='1'?<View style={{width:13,height:13,borderRadius:3,backgroundColor:t.accent}}/>:
@@ -77,6 +90,19 @@ function Listening({playing,listen,repeat}){
       style={({pressed})=>[{minHeight:50,paddingHorizontal:14,justifyContent:'center'},pressed&&pressedText]}>
       <Label style={{fontSize:15,fontWeight:'500',color:playing==='0.75'?t.accent:t.ink}}>{slow}</Label>
     </Pressable>
+  </View>;
+}
+function AnswerField({color,...props}){
+  const t=useTheme();
+  const [focused,focus]=useState(false);
+  return <Glass tone="field" radius={18} style={{marginVertical:12}}>
+    {/* Keep the editing surface in front of the absolutely positioned blur on web. */}
+    <View>
+      <TextInput accessibilityLabel="填写单词" autoCorrect={false} spellCheck={false} autoCapitalize="none"
+        placeholderTextColor={t.muted} placeholder="Type a word" returnKeyType="done" selectionColor={color}
+        keyboardAppearance={t.dark?'dark':'light'} onFocus={()=>focus(true)} onBlur={()=>focus(false)} {...props}
+        style={[s.input,{fontFamily:t.latin,color:t.ink,borderColor:focused?color:'transparent'}]}/>
+    </View>
   </Glass>;
 }
 function Run({session,onBack,onFinish,onSpeak,onDetail,record,color,showTwister,warning,origin=''}) {
@@ -87,23 +113,24 @@ function Run({session,onBack,onFinish,onSpeak,onDetail,record,color,showTwister,
   const [typed,setTyped]=useState(session.typed||'');
   const [playing,setPlaying]=useState('');
   const [step,setStep]=useState(-1);
-  const scroll=useRef(null),job=useRef(0),gate=useRef(0);
+  const scroll=useRef(null),job=useRef(0),gate=useRef(0),narrating=useRef(false);
   const {questions,mode}=session;
   const q=questions[pos];
   const repeat=mode==='repeat', dict=mode==='dictation';
   const single=origin==='detail';
   const shelf=origin==='library';
   const title=modes.find(a=>a.id===mode).name;
-  function stop(){job.current++;stopVoice();setPlaying('');setStep(-1);}
+  function stop(){job.current++;narrating.current=false;stopVoice();setPlaying('');setStep(-1);}
   async function listen(speed=1,manual=true){
     if(manual)feedback('listen');
     if(playing===String(speed)){stop();return;}
     const id=++job.current;
+    narrating.current=true;
     setPlaying(String(speed));
     const text=repeat?[q.answer,q.line]:q.answer;
     await onSpeak(text,{rate:speed,repeat:repeat?2:1,gapMs:repeat?1650:0,
       onStep:(i,n)=>{if(job.current===id)setStep(i+2*n);}});
-    if(id===job.current){setPlaying('');setStep(-1);}
+    if(id===job.current){narrating.current=false;setPlaying('');setStep(-1);}
   }
   useEffect(()=>{
     scroll.current?.scrollTo({y:0,animated:false});
@@ -111,12 +138,13 @@ function Run({session,onBack,onFinish,onSpeak,onDetail,record,color,showTwister,
     const timer=(dict||single)&&q&&!session.result?setTimeout(()=>{
       if(id===job.current&&!session.result)listen(1,false);
     },420):null;
-    return ()=>{clearTimeout(timer);job.current++;stopVoice();};
+    // A completed round may already be playing its confirmation sound.
+    return ()=>{clearTimeout(timer);job.current++;if(narrating.current){narrating.current=false;stopVoice();}};
   },[pos]);
   function answer(value){
     if(session.result||session.pos!==pos||!q)return;
     Keyboard.dismiss();stop();
-    if(single){feedback('complete');onBack();return;}
+    if(single){onBack();feedback('complete');return;}
     const ok=repeat||answerMatches(q.answer,value);
     session.result={ok,value};
     session.trials.push({card:q.card,ok});
@@ -138,12 +166,12 @@ function Run({session,onBack,onFinish,onSpeak,onDetail,record,color,showTwister,
     <Head title={label} onClose={onBack}/>
     {!!warning&&<Label accessibilityRole="alert" style={[s.help,{paddingHorizontal:24,color:t.muted}]}>{warning}</Label>}
     <KeyboardAvoidingView style={s.flex} behavior={Platform.OS==='ios'?'padding':undefined}>
-      <ScrollView style={s.flex} ref={scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={[s.pad,{paddingBottom:Math.max(44,t.bottom+20)}]}>
+      <PanelScroll style={s.flex} ref={scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={[s.pad,{paddingBottom:Math.max(44,t.bottom+20)}]}>
         {q?<View key={pos}>
           <View style={[s.between,{marginBottom:28}]}>
             <Label style={{fontSize:15,color,fontVariant:['tabular-nums']}}>{String(pos+1).padStart(2,'0')+'  /  '+questions.length}</Label>
-            <View style={{flex:1,flexDirection:'row',gap:3,marginLeft:28}}>
-              {questions.map((x,i)=><View key={x.card.id} style={{flex:1,backgroundColor:i<pos?(session.trials[i].ok?color:t.muted):i===pos?color:t.subtle,height:i===pos?6:3,borderRadius:3}}/>)}
+            <View style={{flex:1,flexDirection:'row',alignItems:'center',gap:3,marginLeft:28}}>
+              {questions.map((x,i)=><View key={x.card.id} style={{flex:1,backgroundColor:i<pos?(session.trials[i].ok?color:t.muted):i===pos?color:t.subtle,height:i===pos?8:i<pos?6:4,borderRadius:0}}/>)}
             </View>
           </View>
           {dict||repeat?<View style={{alignItems:'center'}}>
@@ -154,16 +182,15 @@ function Run({session,onBack,onFinish,onSpeak,onDetail,record,color,showTwister,
               {!!q.translation&&<Label style={[s.help,{alignSelf:'stretch',color:t.muted,marginBottom:6}]}>{q.translation}</Label>}
             </>}
             <Listening {...{playing,listen,repeat}}/>
-            <Label style={[s.help,{color:t.muted}]}>{repeat?(step>=0?'第 '+(1+Math.floor(step/2))+' 遍 · '+(step%2?'例句':'单词'):'听两遍，利用间隔跟读'):'按读音写出单词'}</Label>
+            <Label style={[s.help,{color:t.muted}]}>{repeat?(step>=0?'第 '+(1+Math.floor(step/2))+' 遍 · '+(step%2?'例句':'单词'):'Repeat in the pauses.'):'Type the word you hear.'}</Label>
           </View>:<>
-            <Label style={[s.help,{color}]}>{mode==='pairs'?'补全搭配':'读句子'}，{q.choices?'选择':'填写'}空缺词的原形</Label>
-            <Label style={s.line}>{result?q.line:q.prompt.split(/(______)/g).map((part,i)=>part==='______'?
-              <Label key={i} style={{color,fontSize:23,fontWeight:'700'}}>{part}</Label>:part)}</Label>
+            <Label style={[s.help,{color}]}>{q.choices?'Choose the word in its base form.':'Type the word in its base form.'}</Label>
+            <Label style={[s.line,{fontFamily:t.latin}]}>{result?q.line:q.prompt.split(/(______)/g).map((part,i)=>part==='______'?
+              <Label key={i} style={{color,fontFamily:t.latin,fontSize:23,fontWeight:'700'}}>{part}</Label>:part)}</Label>
           </>}
           {!repeat&&(mode==='pairs'||result)&&!!q.translation&&<Label style={[s.help,{color:t.muted,marginBottom:12}]}>{q.translation}</Label>}
-          {!repeat&&!result&&!q.choices&&<TextInput accessibilityLabel="填写单词" autoCorrect={false} spellCheck={false} autoCapitalize="none"
-            value={typed} onChangeText={v=>{session.typed=v;setTyped(v);}} onSubmitEditing={()=>typed.trim()&&answer(typed)} placeholderTextColor={t.muted}
-            placeholder="输入英文" returnKeyType="done" style={[s.input,{color:t.ink,borderColor:color}]}/>}
+          {!repeat&&!result&&!q.choices&&<AnswerField color={color} value={typed}
+            onChangeText={v=>{session.typed=v;setTyped(v);}} onSubmitEditing={()=>typed.trim()&&answer(typed)}/>}
           {!result&&q.choices&&<Reveal><Choices items={q.choices} {...{answer,color}}/></Reveal>}
           {result?<Reveal>
             <View accessibilityLiveRegion="polite" style={{marginTop:20}}>
@@ -173,16 +200,16 @@ function Run({session,onBack,onFinish,onSpeak,onDetail,record,color,showTwister,
               {!!guideFor(q.answer)&&<Label style={[s.help,{color:t.muted,marginTop:10}]}>{guideFor(q.answer).note}</Label>}
               <View style={s.wrap}><Link label="完整词条" press={()=>{stop();onDetail(q.card);}} color={color}/>
                 <Link label="听读音" press={()=>{stop();feedback('listen');onSpeak(q.answer);}} color={color}/></View>
-              <Action title={pos===questions.length-1?'完成本轮':'下一题'} primary onPress={next}/>
+              <Action title={pos===questions.length-1?'完成本轮':'下一题'} primary ownFeedback onPress={next}/>
             </View>
           </Reveal>:<View style={{marginTop:20}}>
-            {!q.choices&&<Action title={repeat?'跟读完成':'核对拼写'} primary disabled={!repeat&&!typed.trim()} onPress={()=>answer(typed)}/>}
+            {!q.choices&&<Action title={repeat?'跟读完成':'核对拼写'} primary ownFeedback disabled={!repeat&&!typed.trim()} onPress={()=>answer(typed)}/>}
             {!repeat&&<Link label="看答案" press={()=>answer('')} color={t.muted}/>}
           </View>}
         </View>:<Reveal>
           <StudioObject mode={mode} size={102}/>
           <StudioTitle>{repeat?'跟读完成':best?'满分！':(questions.length-misses.length)+' / '+questions.length+' 正确'}</StudioTitle>
-          <Label style={[s.help,{color:t.muted,marginVertical:12}]}>这一轮只作练习，不改变学习记录。</Label>
+          <Label style={[s.help,{color:t.muted,marginVertical:12}]} accessibilityLabel="这一轮只作练习，不改变学习记录。">Your study record stays the same.</Label>
           {best&&<Link label="拆开满分礼物" color={color} press={showTwister}/>}
           {!!misses.length&&<Action title={'只重练错词 · '+misses.length} primary onPress={()=>onFinish(misses.map(m=>m.card))}/>}
           {session.trials.map(({card,ok})=><Pressable key={card.id} accessibilityRole="button" onPress={()=>onDetail(card)}
@@ -193,18 +220,18 @@ function Run({session,onBack,onFinish,onSpeak,onDetail,record,color,showTwister,
           {shelf&&<Action style={{marginTop:20}} primary title="再练一组" onPress={()=>onFinish()}/>}
           <Action style={{marginTop:20}} title={shelf?'返回词库':'回练习室'} onPress={onBack}/>
         </Reveal>}
-      </ScrollView>
+      </PanelScroll>
     </KeyboardAvoidingView>
   </>;
 }
 
 export function WordPractice({mode,card,row,onSpeak,onClose}) {
   const t=useTheme();
-  const color=studioInk(mode==='repeat'?'repeat':'pairs',t.dark);
+  const color=studioInk(mode==='repeat'?'repeat':'pairs',t);
   const session=useMemo(()=>mode==='repeat'?{mode,pos:0,result:null,trials:[],
     questions:[{card,answer:card.word,line:row.en,translation:row.zh}]}:null,[mode,card,row]);
   return <WithAccent accent={color}><View style={s.flex}>
-    <StudioLight dark={t.dark} index={mode==='repeat'?3:1}/>
+    <StudioLight index={mode==='repeat'?3:1}/>
     {session?<Run {...{session,onSpeak,color}} origin="detail" onBack={onClose}
       onFinish={null} onDetail={null} record={null} showTwister={null} warning=""/>:<>
       <Head title="搭配拼合" onClose={onClose}/>
@@ -212,10 +239,10 @@ export function WordPractice({mode,card,row,onSpeak,onClose}) {
     </>}
   </View></WithAccent>;
 }
-export function Studio({state,memo,onClose,onSpeak,onDetail,onOpen}) {
+export function Studio({state,memo,onClose,onSpeak,onDetail,onOpen,now=Date.now()}) {
   const t=useTheme();
   const [mode,setMode]=useState(memo.mode||'context');
-  const [requested,setPool]=useState(memo.pool||'all');
+  const [requested,setPool]=useState(memo.pool||'today');
   const [size,setSize]=useState(memo.size||5);
   const [store,setStore]=useState(()=>memo.store||readMistakes(readPreference));
   const missed=store.items;
@@ -226,13 +253,25 @@ export function Studio({state,memo,onClose,onSpeak,onDetail,onOpen}) {
   const [twist,twistTo]=useState(-1);
   const knocks=useRef([]);
   const shelf=memo.source==='library';
-  const groups=useMemo(()=>shelf?null:sources(state,missed),[state,missed,shelf]);
+  // Keep the preview steady through timer ticks and animation frames.
+  const [opened,setOpened]=useState(Date.now);
+  const day=localDay(Math.max(opened,now));
+  const {groups,kinds,priority}=useMemo(()=>{
+    const time=Date.now();
+    const groups=sources(state,missed,time);
+    if(shelf){
+      const ids=new Set(memo.ids);
+      groups.selection=groups.all.filter(c=>ids.has(c.id));
+    }
+    return {groups,kinds:studyKinds(state,time),priority:priorityIds(state,missed,time)};
+  },[state.cards,state.events,state.homeDeck,missed,shelf,memo.ids,day]);
   const pool=restorePool(groups,requested);
-  const color=studioInk(mode,t.dark);
-  // Returning after the last mistake is corrected leaves the missed pool empty.
-  useEffect(()=>{
-    if(!shelf&&!session&&requested!==pool)setPool(memo.pool=pool);
-  },[memo,requested,pool,shelf,session]);
+  // Render the breakdown of the actual questions, including material skips.
+  // Starting uses this very same draw. No second random sample at tap time.
+  const preview=useMemo(()=>session?[]:makeRound(groups[pool],mode,size,Math.random,priority),
+    [groups,pool,mode,size,priority,session]);
+  const hint=sourceHint(pool,previewCounts(preview,kinds,priority));
+  const color=studioInk(mode,t);
   function record(card,ok){
     persist(revisedMisses(missed,card,ok));
   }
@@ -252,9 +291,9 @@ export function Studio({state,memo,onClose,onSpeak,onDetail,onOpen}) {
     setError('');setMode(memo.mode=m);
   }
   function start(retry){
-    const selected=shelf&&!retry?new Set(memo.ids):null;
-    const cards=retry||(shelf?state.cards.filter(card=>selected.has(card.id)):groups[pool]);
-    const questions=makeRound(cards,mode,retry?.length||size);
+    if(localDay(Date.now())!==day&&!retry){setOpened(Date.now());setError('日期已变更，请确认新的练习范围。');return;}
+    if(session&&!retry){setSession(memo.session=null);return;}
+    const questions=retry?makeRound(retry,mode,retry.length,Math.random,priority):preview;
     if(!questions.length){setError('这组词缺少合适的材料，换一个范围试试。');return;}
     feedback('start');setError('');
     setSession(memo.session={mode,questions,pos:0,trials:[],result:null,run:(memo.session?.run||0)+1});
@@ -274,24 +313,22 @@ export function Studio({state,memo,onClose,onSpeak,onDetail,onOpen}) {
     if(knocks.current.length>=5){knocks.current=[];bonus();}
   }
   return <View style={s.flex}>
-    {(session||shelf)&&<StudioLight dark={t.dark} index={modes.findIndex(m=>m.id===mode)}/>}
-    {twist>=0?<View style={[s.flex,{backgroundColor:'#152D41'}]}>
-      <ScrollView contentContainerStyle={[s.pad,{paddingTop:30}]}>
-        <Link label="返回" press={()=>{stopVoice();twistTo(-1);}} color="#F5DCB4"/>
-        <Print index={5} color="#F1B961" size={90}/>
-        <Label style={{color:'#F5DCB4',fontSize:16,letterSpacing:3}}>绕口令电台　{twisters[twist][2]}</Label>
-        <Reveal key={twist}><Label style={[s.line,{color:'white',fontSize:31,lineHeight:41}]}>{twisters[twist][0]}</Label>
-          <Label style={[s.help,{color:'#E2DFD5'}]}>{twisters[twist][1]}</Label></Reveal>
-        <View style={s.wrap}><Link color="#F5DCB4" label="从慢到快" press={()=>onSpeak([.72,1,1.18].map(rate=>({rate,text:twisters[twist][0]})),{gapMs:1350})}/>
-          <Link color="#F5DCB4" label="停止" press={stopVoice}/>
-          <Link color="#F5DCB4" label="换一条" press={()=>{stopVoice();feedback('detent');twistTo((twist+1)%twisters.length);}}/></View>
-      </ScrollView>
+    {(session||twist>=0)&&<StudioLight index={modes.findIndex(m=>m.id===mode)}/>}
+    {twist>=0?<View style={s.flex}>
+      <PanelScroll contentContainerStyle={[s.pad,{paddingTop:30}]}>
+        <Link label="返回" press={()=>{stopVoice();twistTo(-1);}} color={color}/>
+        <Print index={5} color={t.accent} size={90}/>
+        <Label style={{color:t.ink,fontSize:16,letterSpacing:3}}>绕口令电台　{twisters[twist][2]}</Label>
+        <Reveal key={twist}><Label style={[s.line,{color:t.ink,fontSize:31,lineHeight:41}]}>{twisters[twist][0]}</Label>
+          <Label style={[s.help,{color:t.muted}]}>{twisters[twist][1]}</Label></Reveal>
+        <View style={s.wrap}><Link color={color} label="从慢到快" press={()=>onSpeak([.72,1,1.18].map(rate=>({rate,text:twisters[twist][0]})),{gapMs:1350})}/>
+          <Link color={color} label="停止" press={stopVoice}/>
+          <Link color={color} label="换一条" press={()=>{stopVoice();feedback('detent');twistTo((twist+1)%twisters.length);}}/></View>
+      </PanelScroll>
     </View>:session?<WithAccent accent={color}>
       <Run key={session.run} {...{session,onSpeak,onDetail,record,color}} origin={memo.source} warning={warning||error} onBack={back} onFinish={start} showTwister={bonus}/>
-    </WithAccent>:shelf?<>
-      <Head title="词库练习" onClose={back}/>
-      <View style={s.pad}><Label>{error||'筛选到的词已更改，请重新选择。'}</Label></View>
-    </>:<StudioStage {...{mode,groups,pool,size,choose,back,tapTitle,warning,error}} deck={state.homeDeck}
+    </WithAccent>:<StudioStage {...{mode,groups,pool,size,choose,back,tapTitle,warning,error,hint}}
+      count={preview.length} filterName={memo.filterName} deck={state.homeDeck}
       start={()=>start()} setPool={id=>{feedback('detent');setError('');setPool(memo.pool=id);}}
       setSize={n=>{if(size!==n)feedback('detent');setSize(memo.size=n);}}
       retry={store.pending?()=>persist(missed):null}/>}
@@ -303,10 +340,11 @@ const s=StyleSheet.create({
   link:{minHeight:48,justifyContent:'center',alignSelf:'flex-start'},
   wrap:{flexDirection:'row',alignItems:'center',flexWrap:'wrap',columnGap:24,marginTop:10},
   between:{flexDirection:'row',alignItems:'center',justifyContent:'space-between'},
-  option:{borderRadius:18,borderCurve:'continuous',justifyContent:'flex-start',padding:13,minHeight:54,flexGrow:1},
+  option:{justifyContent:'flex-start',padding:13,minHeight:54,flexGrow:1},
   transport:{flexDirection:'row',flexWrap:'wrap',justifyContent:'center',alignItems:'center'},
   audioButton:{flexDirection:'row',justifyContent:'center',alignItems:'center',minHeight:50,gap:7,paddingHorizontal:14},
   choice:{minHeight:58,paddingVertical:12,flexDirection:'row',alignItems:'center',gap:16,borderBottomWidth:StyleSheet.hairlineWidth},
   help:{fontSize:16,lineHeight:25},line:{fontSize:23,fontWeight:'500',letterSpacing:-.35,lineHeight:33,marginVertical:16},
-  input:{marginVertical:12,minHeight:56,fontSize:22,borderBottomWidth:1.5},
+  input:{minHeight:56,paddingHorizontal:16,fontSize:22,borderWidth:1.5,borderRadius:18,borderCurve:'continuous',
+    ...Platform.select({web:{outlineStyle:'none'}})},
 });

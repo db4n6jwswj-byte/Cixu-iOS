@@ -2,6 +2,7 @@
 
 const {normalize,notebookFields}=require('./exampleWords');
 const key='searchHistory';
+const sortKey='searchHistoryOrder';
 const han=/[\u3400-\u9fff]/;
 
 function clean(value) {
@@ -32,11 +33,15 @@ function viewedLookup(query,first) {
   return term&&first&&(normalize(first.word)===normalize(term)||han.test(term))?entry(first,term):null;
 }
 
+// Reading pre-pin rows counts as one historical lookup. Preserve the old
+// array and omit default values so older clients can still consume it.
+function visits(item) {
+  return Number.isSafeInteger(item?.count)&&item.count>1?item.count:1;
+}
 function decode(raw) {
   if (!raw) return [];
-  let data;
-  try {data=JSON.parse(raw);} catch {return [];}
-  if (!Array.isArray(data)) return [];
+  const data=JSON.parse(raw);
+  if (!Array.isArray(data)) throw Error('Invalid history');
   const seen=new Set();
   const items=[];
   for (const row of data) {
@@ -44,50 +49,133 @@ function decode(raw) {
     const id=normalize(word);
     if (!id||seen.has(id)) continue;
     seen.add(id);
-    items.push(entry({word,lemma:row.lemma,inferredForm:row.inferredForm===true},row.query));
+    const item=entry({word,lemma:row.lemma,inferredForm:row.inferredForm===true},row.query);
+    if (visits(row)>1) item.count=visits(row);
+    if (row.pinned===true) item.pinned=true;
+    items.push(item);
   }
   return items;
 }
 
+function orderedHistory(items,order='recent') {
+  // Storage stays newest-first. A stable sort keeps that order within ties,
+  // including pinned entries, and unpinning restores the old rank.
+  return items.slice().sort((a,b)=>{
+    const pin=Number(!!b.pinned)-Number(!!a.pinned);
+    if(pin||a.pinned||order==='recent')return pin;
+    return visits(b)-visits(a);
+  });
+}
+
 function createSearchHistory(preferences) {
   let snapshot;
-  const unreadable={items:[],failed:true};
+  let removal=0;
+  const unreadable={items:[],failed:true,order:'recent'};
   const listeners=new Set();
+  const tickets=new WeakMap();
+  function notify(next) {
+    snapshot=next;
+    listeners.forEach(listener=>listener());
+  }
   function getSnapshot() {
     if (!snapshot) {
       try {
         preferences ||= require('./preferences');
-        snapshot={items:decode(preferences.readPreference(key)),failed:false};
+        const items=decode(preferences.readPreference(key));
+        let order='recent';
+        try {if(preferences.readPreference(sortKey)==='frequent')order='frequent';}catch{}
+        snapshot={items,order,failed:false};
       } catch {snapshot=unreadable;}
     }
     return snapshot;
   }
   function save(items) {
     // Never replace an unreadable preference with a partial list.
-    if (snapshot===unreadable) return;
+    if (snapshot===unreadable) return false;
     try {
       preferences.writePreference(key,items.length?JSON.stringify(items):null);
-      snapshot={items,failed:false};
     } catch {
-      snapshot={items:snapshot.items,failed:true};
+      notify({...snapshot,failed:true});
+      return false;
     }
-    listeners.forEach(listener=>listener());
+    notify({...snapshot,items,failed:false});
+    return true;
   }
-  function remember(card,query) {
+  function setOrder(order) {
+    const before=getSnapshot();
+    if(before===unreadable||before.order===order||!['recent','frequent'].includes(order))return;
+    try {preferences.writePreference(sortKey,order);}
+    catch {notify({...before,failed:true});return;}
+    notify({...before,order,failed:false});
+  }
+  function setPinned(card,value) {
+    const {items}=getSnapshot();
+    const id=normalize(card.word);
+    const i=items.findIndex(row=>normalize(row.word)===id);
+    if(i<0||typeof value!=='boolean'||!!items[i].pinned===value)return;
+    const next=items.slice();
+    next[i]={...items[i]};
+    if(value)next[i].pinned=true;
+    else delete next[i].pinned;
+    save(next);
+  }
+  function remember(card,query,ticket=undefined) {
     const item=entry(card,query);
     if (!item) return;
-    const {items,failed}=getSnapshot();
+    const {items}=getSnapshot();
     const id=normalize(item.word);
-    if (!failed&&items[0]&&JSON.stringify(item)===JSON.stringify(items[0])) return;
-    save([item,...items.filter(row=>normalize(row.word)!==id)]);
+    const index=items.findIndex(row=>normalize(row.word)===id);
+    const prior=items[index];
+    // Playing, adding and opening a result for the same query share a ticket.
+    // A later dictionary answer may also supply a better lemma for that visit.
+    const group=ticket&&typeof ticket==='object'?ticket:null;
+    const seen=group?tickets.get(group):null;
+    const repeat=!!prior&&seen?.has(id);
+    if(prior){
+      if(!item.lemma&&prior.lemma){item.lemma=prior.lemma;item.inferredForm=true;}
+      const count=Math.min(Number.MAX_SAFE_INTEGER,visits(prior)+(repeat?0:1));
+      if(count>1)item.count=count;
+      if(prior.pinned)item.pinned=true;
+      if(repeat&&JSON.stringify(item)===JSON.stringify(prior))return;
+    }
+    const next=items.slice();
+    if(index>=0)next.splice(index,1);
+    next.unshift(item);
+    if(save(next)&&group){
+      if(seen)seen.add(id);
+      else tickets.set(group,new Set([id]));
+    }
+  }
+  // Only the last single-row removal has an undo. Keep the removed record
+  // in the sheet's callback, never in another persisted history or backup.
+  function remove(item) {
+    const {items}=getSnapshot();
+    const id=normalize(item.word);
+    const index=items.findIndex(row=>normalize(row.word)===id);
+    if(index<0)return;
+    const next=items.slice();
+    const [removed]=next.splice(index,1);
+    if(!save(next))return;
+    const token=++removal;
+    const after=normalize(next[index]?.word);
+    return ()=>{
+      if(token!==removal)return false;
+      const rows=getSnapshot().items.slice();
+      if(rows.some(row=>normalize(row.word)===id))return false;
+      const following=rows.findIndex(row=>normalize(row.word)===after);
+      rows.splice(following<0?rows.length:following,0,removed);
+      if(!save(rows))return false;
+      removal++;
+      return true;
+    };
   }
   return {
-    getSnapshot,remember,
+    getSnapshot,remember,setOrder,setPinned,
     subscribe(listener) {listeners.add(listener);return ()=>listeners.delete(listener);},
-    remove(item) {save(getSnapshot().items.filter(row=>normalize(row.word)!==normalize(item.word)));},
-    clear() {getSnapshot();save([]);},
+    remove,
+    clear() {getSnapshot();if(save([]))removal++;},
   };
 }
 
 const searchHistory=createSearchHistory();
-module.exports={createSearchHistory,searchHistory,rememberLookup:searchHistory.remember,viewedLookup};
+module.exports={createSearchHistory,searchHistory,rememberLookup:searchHistory.remember,viewedLookup,orderedHistory};

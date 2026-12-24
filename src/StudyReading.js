@@ -126,7 +126,7 @@ function Source({ source }) {
   return null;
 }
 
-function Attribution({ rows, onMore }) {
+function Attribution({ rows, onMore = undefined }) {
   const { body, muted, accent, lessMotion } = useTheme();
   const [expanded, setExpanded] = useState(false);
   const turn = useRef(new Animated.Value(0)).current;
@@ -171,10 +171,10 @@ function Attribution({ rows, onMore }) {
   );
 }
 
-function emphasize(text, focus, color) {
+function emphasize(text, focus, color, pixel) {
   const at = focus ? text.indexOf(focus) : -1;
   if (at < 0) return text;
-  return <>{text.slice(0, at)}<Text style={{ color, fontWeight: '700' }}>{focus}</Text>{text.slice(at + focus.length)}</>;
+  return <>{text.slice(0, at)}<Text style={{ color, fontWeight: pixel ? '400' : '700' }}>{focus}</Text>{text.slice(at + focus.length)}</>;
 }
 
 function spokenMeaning(text, focus) {
@@ -182,7 +182,7 @@ function spokenMeaning(text, focus) {
 }
 
 export function Definition({ card, compact, detail }) {
-  const { ink, muted, accent, body, serif } = useTheme();
+  const { ink, muted, accent, body, serif, pixel } = useTheme();
   const { fontScale } = useWindowDimensions();
   // Only the card determines this answer. A new example, review or retry
   // must not change its content, emphasis or order.
@@ -201,9 +201,9 @@ export function Definition({ card, compact, detail }) {
       {align ? senses.map(([, part, gloss], index) => (
         <View key={index} accessible accessibilityLabel={index === primary ? spokenMeaning(lines[index], focus) : lines[index]} style={styles.sense}>
           <Text style={[styles.pos, { minWidth: column, fontFamily: serif, color: muted }]}>{part}.</Text>
-          <Text style={[textStyle, { flex: 1 }]}>{index === primary ? emphasize(gloss, focus, accent) : gloss}</Text>
+          <Text style={[textStyle, { flex: 1 }]}>{index === primary ? emphasize(gloss, focus, accent, pixel) : gloss}</Text>
         </View>
-      )) : <Text accessibilityLabel={spokenMeaning(meaning, focus)} style={textStyle}>{emphasize(meaning, focus, accent)}</Text>}
+      )) : <Text accessibilityLabel={spokenMeaning(meaning, focus)} style={textStyle}>{emphasize(meaning, focus, accent, pixel)}</Text>}
       {!!hint && <Text style={[styles.meaningHint, { fontFamily: body, color: muted }]}>{hint}</Text>}
     </View>
   );
@@ -245,7 +245,7 @@ function Sentence({ text, headword, concealed, onWord, compact, lookedUp = null 
 }
 
 function WordPeek({ result, cards, onDetail, onDismiss, addFromExample, notebookDeck, busy, onPriority }) {
-  const { ink, muted, accent, serif, body, lessMotion } = useTheme();
+  const { ink, muted, accent, latin, body, pixel, lessMotion } = useTheme();
   const { fontScale } = useWindowDimensions();
   const entrance=useRef(new Animated.Value(lessMotion?1:0)).current;
   useEffect(()=>{
@@ -265,7 +265,9 @@ function WordPeek({ result, cards, onDetail, onDismiss, addFromExample, notebook
   const saved=!!existing||added;
   const status=added?'已加入单词本':existing&&isNotebookWord(existing)?'已在单词本':existing?'词库已有':
     saving?'正在加入…':failed?'重试加入':entry.meaning?'加入单词本':'补充释义并加入';
-  const subtitle=normalize(entry.word)!==normalize(token)?'原形 '+entry.word:existing?.deck||notebookDeck;
+  const subtitle=normalize(entry.word)!==normalize(token)
+    ? <>原形 <Text style={{fontFamily:latin}}>{entry.word}</Text></>
+    : existing?.deck||notebookDeck;
   const disabled=!!busy||saved||saving;
   async function save(meaning) {
     if (disabled||lock.current||!meaning?.trim()) return;
@@ -305,7 +307,7 @@ function WordPeek({ result, cards, onDetail, onDismiss, addFromExample, notebook
         onLayout={e=>setHeight(e.nativeEvent.layout.height)}>
         <Raised style={styles.peek}>
           <View style={styles.peekTop}>
-            <Text numberOfLines={1} style={[styles.peekWord, { fontFamily: serif, color: ink }]}>{item?.word || token}</Text>
+            <Text numberOfLines={1} style={[styles.peekWord, { fontFamily: latin, color: ink }]}>{item?.word || token}</Text>
             {pos ? <Text numberOfLines={1} style={[styles.peekPos, { color: muted, fontFamily: body }]}>{pos}</Text> : null}
             {item || existing ? (
               <Pressable accessibilityRole="button" accessibilityLabel={'查看 ' + (existing||item).word + ' 的完整词条'}
@@ -317,7 +319,7 @@ function WordPeek({ result, cards, onDetail, onDismiss, addFromExample, notebook
           </View>
           <ScrollView style={{maxHeight:Math.max(24,Math.min(bounds.height-112, 92*fontScale))}} bounces={false}>
             <Text accessibilityLabel={spokenMeaning(meaning, focus)}
-              style={[styles.peekGloss, { color: ink, fontFamily: body }]}>{emphasize(meaning, focus, accent)}</Text>
+              style={[styles.peekGloss, { color: ink, fontFamily: body }]}>{emphasize(meaning, focus, accent, pixel)}</Text>
           </ScrollView>
           <View style={{flexDirection:'row',alignItems:'center',gap:6}}>
           <Pressable accessibilityRole={saved?'text':'button'} accessibilityLabel={status}
@@ -326,7 +328,7 @@ function WordPeek({ result, cards, onDetail, onDismiss, addFromExample, notebook
             disabled={disabled} onPress={add} style={({pressed})=>[styles.peekAdd,{flex:1},pressed&&pressedText]}>
             <Glyph name={saved?'checkmark':'plus'} size={17} color={saved?muted:accent}/>
             <Text numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.3}
-              style={[styles.caption,{fontFamily:body,color:saved?muted:accent,fontWeight:'600'}]}>{status}</Text>
+              style={[styles.caption,{fontFamily:body,color:saved?muted:accent,fontWeight:pixel?'400':'600'}]}>{status}</Text>
             <Text numberOfLines={1} maxFontSizeMultiplier={1.25}
               style={[styles.peekDeck,{fontFamily:body,color:muted}]}>{subtitle}</Text>
           </Pressable>
@@ -340,6 +342,16 @@ function WordPeek({ result, cards, onDetail, onDismiss, addFromExample, notebook
 
 // The icon responds to the thumb, not a timer claiming audio is playing.
 // Speech may be offline, unavailable or interrupted by another tap.
+function VoicePixels({color,pressure}){
+  // Fixed cells and a single native value keep the meter attached to the
+  // finger. The outer cells rise while the middle ones contract on press.
+  return <View pointerEvents="none" accessible={false} style={styles.wave}>
+    {[1,3,5,3,1].map((count,i)=><Animated.View key={i} style={{gap:1,
+      transform:[{scaleY:pressure.interpolate({inputRange:[0,1],outputRange:[1,[2.2,.78,.46,1.2,2.4][i]]})}]}}>
+      {Array.from({length:count},(_,n)=><View key={n} style={{height:3,width:3,backgroundColor:color}}/>)}
+    </Animated.View>)}
+  </View>;
+}
 function Listen({ label, onPress, pronunciation = null, sentence = false, iconOnly = false }) {
   const { accent, muted, body, lessMotion } = useTheme();
   const pressure = useRef(new Animated.Value(0)).current;
@@ -367,7 +379,7 @@ function Listen({ label, onPress, pronunciation = null, sentence = false, iconOn
       <Animated.View style={!lessMotion && { transform: [{
         scale: pressure.interpolate({ inputRange: [0, 1], outputRange: [1, .8] }),
       }] }}>
-        <Glyph name={sentence ? 'waveform' : 'speaker.wave.2.fill'} size={sentence ? 18 : 20} color={accent} />
+        {sentence?<VoicePixels color={accent} pressure={pressure}/>:<Glyph name="speaker.wave.2.fill" size={20} color={accent}/>}
       </Animated.View>
       {sentence && !iconOnly ? <Text style={[styles.caption, { color: accent, fontFamily: body }]}>听例句</Text> : null}
     </Pressable>
@@ -375,7 +387,7 @@ function Listen({ label, onPress, pronunciation = null, sentence = false, iconOn
 }
 
 function ExampleSwitch({ active, total, onPress }) {
-  const { body, accent, muted, subtle, lessMotion } = useTheme();
+  const { mono, accent, muted, subtle, lessMotion } = useTheme();
   const position = useRef(new Animated.Value(active)).current;
   useEffect(() => {
     if (lessMotion) { position.setValue(active); return; }
@@ -393,48 +405,65 @@ function ExampleSwitch({ active, total, onPress }) {
       onPress={onPress}
       style={({ pressed }) => [styles.switchExample, pressed && pressedText]}
     >
-      <Text style={[styles.counter, { color: muted, fontFamily: body }]}>
+      <Text style={[styles.counter, { color: muted, fontFamily: mono }]}>
         <Text style={{ color: accent, fontWeight: '600' }}>{active + 1}</Text> / {total}
       </Text>
       {total <= 6 ? (
         <View style={styles.pages} accessible={false}>
           {Array.from({ length: total }, (_, i) =>
             <View key={i} style={[styles.dot, { backgroundColor: subtle }]}/>)}
-          <Animated.View style={[styles.marker, { backgroundColor: accent,
-            transform: [{ translateX: Animated.multiply(position, 10) }] }]}/>
+          <Animated.View style={[styles.marker, { transform:[{ translateX: Animated.multiply(position,10) }] }]}>
+            <View style={{backgroundColor:accent,width:4,height:8}}/>
+            <View style={{position:'absolute',backgroundColor:accent,width:8,height:4}}/>
+          </Animated.View>
         </View>
       ) : <Glyph name="arrow.triangle.2.circlepath" size={16} color={muted} />}
     </Pressable>
   );
 }
 
-function Headword({ card, onSpeak, detail, compact, onPriority, busy }) {
-  const { ink, serif } = useTheme();
-  const { width } = useWindowDimensions();
+function Headword({ card, onSpeak, detail, compact, onPriority, busy, recalling, onRecall }) {
+  const { ink, latin, accent, dark, body, scene, festival, wallpaper } = useTheme();
+  const { width, fontScale } = useWindowDimensions();
+  const motif = scene?.id || festival?.id || wallpaper;
+  const Etching = motif ? require('./ReadingEtching').ReadingEtching : null;
+  const stack = onRecall && (width - 48) / fontScale < 200;
+  const toggle = recalling ? '恢复释义' : '遮义自测';
   const ipa=cardPhonetic(card);
   const pronunciation=ipa&&(ipa.startsWith('/')||ipa.startsWith('[')?ipa:'/'+ipa+'/');
   const fullPhrase = card.word.length > 19;
   const normal = Math.min(compact ? 46 : detail ? 54 : 71, width * (detail ? .136 : .16));
   // The web preview ignores adjustsFontSizeToFit. Leave long entries free
   // to wrap there, and size the heading for narrow phones and mono fonts.
-  const size = fullPhrase ? 36 : fittedHeading(card.word,Math.min(730,width)-48,normal,serif);
+  const available=Math.min(730,width)-48;
+  // Georgia's semibold capitals and arches are wider than the generic RN
+  // text estimate. Reserve space on web, where adjustsFontSizeToFit is ignored.
+  const headingWidth=Platform.OS==='web'&&/georgia/i.test(latin)?available*.92:available;
+  const size = fullPhrase ? 36 : fittedHeading(card.word,headingWidth,normal,latin);
   return (
     <View>
+      {Etching && <Etching {...{motif, dark, accent}} small={detail || compact} />}
       <Text
         accessibilityRole="header"
         accessibilityLanguage="en-US"
         adjustsFontSizeToFit={!fullPhrase}
         minimumFontScale={.44}
         numberOfLines={fullPhrase || Platform.OS === 'web' ? undefined : 1}
-        style={{ fontFamily: serif, fontSize: size, fontWeight:'600', letterSpacing: -size * .038, color: ink }}
+        style={{ fontFamily: latin, fontSize: size, fontWeight:'600', letterSpacing: -size * .024, color: ink }}
       >
         {card.word}
       </Text>
-      <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:6}}>
-        <View style={{flexShrink:1}}>
+      <View style={stack ? {alignItems:'flex-start'} : styles.headActions}>
+        <View style={{flexShrink:1,maxWidth:'100%'}}>
           <Listen label={'朗读 ' + card.word + (ipa ? ' ' + ipa : '')}
             pronunciation={pronunciation} onPress={options => onSpeak(card.word,options)}/>
         </View>
+        {onRecall && <Pressable accessibilityRole="button" accessibilityLabel={toggle}
+          accessibilityHint={recalling ? '重新显示原来的词义、例句翻译和搭配' : '只保留英文和发音，随时可以恢复，不改变本次选择'}
+          disabled={busy} onPress={onRecall}
+          style={({pressed})=>[styles.recall,pressed&&pressedText]}>
+          <Text style={[styles.caption,{color:accent,fontFamily:body,fontWeight:recalling?'600':'500'}]}>{toggle}</Text>
+        </Pressable>}
         {detail&&<PriorityAction {...{card,onPriority,busy}}/>}
       </View>
     </View>
@@ -444,9 +473,10 @@ function Headword({ card, onSpeak, detail, compact, onPriority, busy }) {
 export function StudyReading({
   card, state, revealed, detail = false, protectedWord, onSpeak, onDetail,
   notebookDeck, addFromExample, busy, onPriority, onAtlas, onExercise,
-  onPeekChange, exampleIndex = 0, reduceMotion, scrollRef, children, direction = 0, inset = 0,
+  onPeekChange, exampleIndex = 0, reduceMotion, scrollRef, scrollEnabled = true, children, direction = 0, inset = 0,
+  panel, detailReader,
 }) {
-  const { body, muted, accent, paper, voice } = useTheme();
+  const { body, latin, mono, muted, accent, paper, voice } = useTheme();
   const { height, width, fontScale } = useWindowDimensions();
   const box = useRef(null);
   const ownScroll = useRef(null);
@@ -454,6 +484,12 @@ export function StudyReading({
   const request = useRef(0);
   const [peek, setPeek] = useState(null);
   const [exampleStep, setExampleStep] = useState(0);
+  // Scoped to the mounted study item. Its recorded choice and the outside
+  // navigation/grade controls stay in their post-answer state throughout.
+  const [masked, setMasked] = useState(false);
+  const canRecall = revealed && !detail && !protectedWord;
+  const recalling = canRecall && masked;
+  useEffect(() => { if (!canRecall) setMasked(false); }, [canRecall]);
   const rows = useMemo(() => {
     const base=detail ? readingExamples(card) : studyExamples(card);
     return protectedWord ? base : guideExamples(card,base,detail);
@@ -465,8 +501,8 @@ export function StudyReading({
     const timer=setTimeout(()=>{void primeVoice([card.word,line].filter(Boolean),voice).catch(()=>{});},240);
     return ()=>clearTimeout(timer);
   },[card.word,line,voice]);
-  const concealed = protectedWord || (!revealed ? card.word : '');
-  const showAnswer = revealed && (!protectedWord || (detail && !concealedMatch(card.word, protectedWord)
+  const concealed = protectedWord || (!revealed || recalling ? card.word : '');
+  const showAnswer = revealed && !recalling && (!protectedWord || (detail && !concealedMatch(card.word, protectedWord)
     && !concealedMatch(card.lemma, protectedWord)));
   const showPhrases = showAnswer && !protectedWord;
   const patterns = useMemo(() => {
@@ -499,6 +535,13 @@ export function StudyReading({
   function dismissPeek() {
     request.current++;
     setPeek(null);
+  }
+
+  function toggleRecall() {
+    if (!canRecall || busy) return;
+    dismissPeek();
+    feedback('select');
+    setMasked(value => !value);
   }
 
   useEffect(() => {
@@ -567,7 +610,10 @@ export function StudyReading({
   }
 
   const compact = height < 660 || fontScale>1.25;
-  const paddingTop = detail ? 13 : compact ? 15 : Math.min(82, (height - 390) * .135);
+  // The detail fade stays fixed over the scroll viewport. Keep the entire
+  // ornament clear of it at rest, including on compact accessibility layouts.
+  const fadeHeight = 20;
+  const paddingTop = detail ? fadeHeight + 2 : compact ? 4 : Math.min(82, (height - 390) * .135) - 30;
   const canExpand=!detail&&showAnswer&&!!onDetail;
   const practice=detail&&revealed&&!protectedWord&&typeof onExercise==='function'
     ? (mode,row)=>{
@@ -577,12 +623,17 @@ export function StudyReading({
     }:undefined;
   const stackTools=(Math.min(width,730)-48)/fontScale<245;
   return (
-    <View ref={box} style={styles.reading} collapsable={false} onLayout={dismissPeek}>
+    <View ref={box} style={styles.reading} collapsable={false} onLayout={dismissPeek}
+      onTouchStart={detailReader ? ()=>{panel.current=peek ? true : detailReader.start();} : undefined}>
       <ScrollView
         ref={scroll}
+        {...(detailReader ? {bounces:false,scrollEventThrottle:16,onScroll:detailReader.onScroll} : {})}
         contentContainerStyle={[styles.paper, { paddingTop, paddingBottom: 28 + inset }]}
         showsVerticalScrollIndicator={false}
         directionalLockEnabled
+        alwaysBounceVertical={false}
+        scrollEnabled={scrollEnabled}
+        disableScrollViewPanResponder={!!detailReader||!scrollEnabled}
         contentInsetAdjustmentBehavior="never"
         onScrollBeginDrag={dismissPeek}
       >
@@ -593,7 +644,7 @@ export function StudyReading({
             { translateY: opacity.interpolate({ inputRange: [0, 1], outputRange: [entry ? 0 : 8, 0] }) },
           ],
         }}>
-          <Headword {...{card,onSpeak,detail,compact,onPriority,busy}} />
+          <Headword {...{card,onSpeak,detail,compact,onPriority,busy,recalling}} onRecall={canRecall ? toggleRecall : undefined} />
           <Insert animate={revealMotion} content={showAnswer ? <Definition {...{card,compact,detail}} /> : null}>
             {detail&&revealed&&!protectedWord&&<View style={{flexDirection:'row',flexWrap:'wrap',columnGap:23,alignItems:'center'}}>
               {onAtlas&&<Pressable accessibilityRole="button" accessibilityLabel="词汇星图" style={({pressed})=>[styles.more,pressed&&pressedText]} onPress={onAtlas}>
@@ -604,13 +655,13 @@ export function StudyReading({
             </View>}
             {detail && showAnswer && card.lemma && card.lemma !== card.word ? (
               <View style={styles.root}>
-                <Text style={[styles.caption, { fontFamily: body, color: muted }]}>原形　{card.lemma}</Text>
+                <Text style={[styles.caption, { fontFamily: body, color: muted }]}>原形　<Text style={{fontFamily:latin}}>{card.lemma}</Text></Text>
                 {card.rootMeaning && card.rootMeaning !== card.meaning ? (
                   <Text style={[styles.translation, { fontFamily: body, color: muted }]}>{card.rootMeaning}</Text>
                 ) : null}
               </View>
             ) : null}
-            {detail && showPhrases && <Usage word={card.word} patterns={patterns} onPractice={practice} busy={busy}/>}
+            {detail && showPhrases && <Usage word={card.word} lemma={card.lemma} patterns={patterns} onPractice={practice} busy={busy}/>}
             <Animated.View style={{
               opacity: exampleMotion.interpolate({ inputRange: [0, 1], outputRange: [.55, 1] }),
               transform: [{ translateX: exampleMotion.interpolate({ inputRange: [0, 1], outputRange: [9, 0] }) }],
@@ -622,15 +673,16 @@ export function StudyReading({
                 // very same bilingual pair again immediately above those two rows.
                 const repeated = !detail && pair && patterns.some(([en,zh]) => en === pair[0] && zh === pair[1]);
                 const usage = repeated ? null : pair ? <>
-                  <Text style={{color:accent,fontWeight:'600'}}>{pair[0]}</Text>
+                  <Text style={{fontFamily:latin,color:accent,fontWeight:'600'}}>{pair[0]}</Text>
                   {'　'}<Text style={{color:muted,fontWeight:'400'}}>{pair[1]}</Text>
-                </> : label;
+                </> : label && /[a-z]/i.test(label) && !/[\u3400-\u9fff]/.test(label)
+                  ? <Text style={{fontFamily:latin}}>{label}</Text> : label;
                 return (
                 <View key={detail ? index : 'study'} style={detail ? styles.detailExample : compact ? styles.exampleCompact : styles.example}>
                   {detail && showAnswer ? (
                     <View style={[styles.usageLine,stackTools&&styles.usageStack]}>
                       <Text style={[styles.usage, stackTools&&styles.stackedUsage, { fontFamily: body, color: accent }]}>
-                        {rows.length > 1 ? <Text style={[styles.ordinal, { color: muted }]}>{String(index + 1).padStart(2, '0')}　</Text> : null}
+                        {rows.length > 1 ? <Text style={[styles.ordinal, { color: muted, fontFamily: mono }]}>{String(index + 1).padStart(2, '0')}　</Text> : null}
                         {row.sense || usage || '例句'}
                       </Text>
                       <View style={styles.sentenceTools}>
@@ -675,12 +727,12 @@ export function StudyReading({
             {canExpand && !displayed.length ? <Attribution rows={[]} onMore={()=>showDetail(card)}/> : null}
             {showPhrases && (detail ? <ReferenceNotes card={card} hasPhrases={patterns.length>0}
               onRelative={onDetail ? inspectRelative : undefined} busy={busy}/> :
-              <Usage word={card.word} lemma={card.lemma} patterns={patterns} brief/>)}
+              <Usage word={card.word} lemma={card.lemma} patterns={patterns} onPractice={undefined} brief/>)}
             {children}
           </Insert>
         </Animated.View>
       </ScrollView>
-      <Fade edge={detail ? 'top' : 'bottom'} color={paper} />
+      <Fade edge={detail ? 'top' : 'bottom'} height={fadeHeight} color={paper} />
       {peek ? <WordPeek result={peek} cards={state.cards} onDetail={showDetail} onDismiss={dismissPeek}
         {...{addFromExample,notebookDeck,busy,onPriority}} /> : null}
     </View>
@@ -710,6 +762,8 @@ const styles = StyleSheet.create({
   reading: { flex: 1 },
   paper: { paddingHorizontal: 24 },
   measuring: { position: 'absolute', top: 0, left: 0, right: 0 },
+  headActions: { flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:10 },
+  recall: { minHeight:44, minWidth:60, alignItems:'flex-end', justifyContent:'center' },
   pronunciation: { minHeight: 44, minWidth: 44, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 13 },
   phonetic: { flexShrink: 1, fontSize: 18, lineHeight: 26, letterSpacing: .15 },
   sense: { flexDirection: 'row', alignItems: 'baseline', columnGap: 6 },
@@ -727,10 +781,11 @@ const styles = StyleSheet.create({
   listenOnly: { width: 44, justifyContent: 'center', marginRight: -13 },
   switchExample: { flexDirection: 'row', alignItems: 'center', gap: 11, minHeight: 44, minWidth: 62, paddingLeft: 10 },
   counter: { fontSize: 14, lineHeight: 21, fontVariant: ['tabular-nums'] },
-  pages: { flexDirection: 'row', gap: 6, paddingHorizontal: 2 },
-  dot: { width: 4, height: 4, borderRadius: 2 },
-  marker: { position: 'absolute', top: 0, left: 0, width: 8, height: 4, borderRadius: 2 },
-  sentence: { fontSize: 21, lineHeight: 32, letterSpacing: -.2 },
+  pages: { flexDirection: 'row', gap: 6, paddingHorizontal: 2, height: 8, alignItems:'center' },
+  dot: { width: 4, height: 4 },
+  marker: { position:'absolute',top:0,left:0,width:8,height:8,alignItems:'center',justifyContent:'center' },
+  wave: {flexDirection:'row',gap:1,alignItems:'center',height:20},
+  sentence: { fontSize: 21, lineHeight: 32 },
   sentenceCompact: { fontSize: 18, lineHeight: 25 },
   controlsCompact: { marginTop: 2 },
   translationCompact: { fontSize: 15, lineHeight: 22, paddingTop: 6 },

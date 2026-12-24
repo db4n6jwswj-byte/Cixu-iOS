@@ -1,7 +1,7 @@
 import React,{memo,useCallback,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {Alert,Platform,View,useWindowDimensions} from 'react-native';
 import * as Updates from 'expo-updates';
-import {checkManually,runningVersion,updateStatus} from './updatePolicy';
+import {checkManually,runningVersion,updateStatus,resourceChanges,appliedDiff} from './updatePolicy';
 import {waitForWrites} from './storage';
 import {modes as hapticModes} from './feedbackPolicy';
 import {feedback,getCompletionSound,setCompletionSound} from './feedback';
@@ -18,15 +18,17 @@ import {
   createModifierWithEventListener,
 } from '@expo/ui/swift-ui/modifiers';
 import {Scene,useTheme} from './ui';
-import {formRow,formRowBackground,hairline,listRow,ownStyles,pageEdges} from './rowStyle.ios';
+import {formRowBackground,hairline,listRow,ownStyles,pageEdges} from './rowStyle.ios';
 import {daily,history,status} from './model';
 import {libraryContentHeight,libraryIndex,previewMeaning,rowPronunciation} from './libraryData';
 import {Segments,BookMenu} from './Apple';
 import {SwiftMark} from './Symbols.ios';
+import {typeStyle,titleFace} from './typeStyle.ios';
 import {DesktopIcons,hasIconAssets} from './DesktopIcons.ios';
 import {WallpaperPicker} from './WallpaperPicker';
 import {MovingContent} from './TabMotion.ios';
 import {PracticeChart} from './PracticeChart';
+import {ReviewLink} from './ReviewOutlook';
 import {LibraryLinks} from './PracticeLinks';
 import {commonMeaning} from './meaningGuide';
 
@@ -47,7 +49,7 @@ const underText=alignmentGuide('listRowSeparatorLeading',44);
 const lineEnd=width=>alignmentGuide('listRowSeparatorTrailing',width-40);
 const digit=monospacedDigit();
 const unbounded=ignoreSafeArea({regions:'all',edges:'all'});
-const small=font({textStyle:'subheadline'});
+const small=(t,text='')=>font(typeStyle(t,{textStyle:'subheadline'},titleFace(text)));
 const single=[lineLimit(1),minimumScaleFactor(.75)];
 const keyFor=item=>item.id;
 const byState={all:'全部',new:'未学',learning:'在学',graduated:'掌握',familiar:'熟词',notebook:'单词本'};
@@ -85,7 +87,7 @@ function Page({title,route,onSearch,onAdd=undefined,children}) {
     <Toolbar>
       <ZStack modifiers={[navigationTitle(title),navigationBarTitleDisplayMode('inline')]}>
         <Group modifiers={[unbounded]}><RNHostView>
-          <View pointerEvents="none" style={{flex:1}}><Scene readingList={readingList}/></View>
+          <View pointerEvents="none" style={{flex:1}}><Scene readingList={readingList} route={route}/></View>
         </RNHostView></Group>
         <MovingContent route={route}>
           {fadeEdges?<Mask>{children}{edgeMask}</Mask>:children}
@@ -120,8 +122,8 @@ function Empty({message,symbol,action,onPress}) {
 }
 
 const wordStack=[stretch];
-const wordTitle=font({textStyle:'title3',weight:'medium'});
-const wordStatus=[small,layoutPriority(1),...single];
+const wordTitle=t=>font(typeStyle(t,{textStyle:'title3',weight:'medium'},'latin'));
+const wordStatus=[layoutPriority(1),...single];
 
 // Expo reuses this component for different items. The menu and handlers
 // belong to the slot, but a tap must always resolve the last committed card.
@@ -191,12 +193,12 @@ function LibraryScreen({state,onDetail,onSearch,onDeck,onAdd,onBook,onSpeak,onPr
     row:[...clearRows,listInsets,hairline,lineEnd(width)],button:[listRow(t)],
     budget:fontScale>1.18||t.reader?0:Math.floor((width-93)/Math.max(1,fontScale)),
     stack:[stretch,frame({minHeight:contentHeight}),hit],
-    title:[wordTitle,layoutPriority(1),foregroundStyle(t.ink),...single],
+    title:[wordTitle(t),layoutPriority(1),foregroundStyle(t.ink),...single],
     ipa:[font({textStyle:'footnote'}),foregroundStyle(t.muted),...single],
-    subtitle:[small,foregroundStyle(t.muted),lineLimit(1)],
-    status:[...wordStatus,foregroundStyle(t.accent)],
+    subtitle:[small(t),foregroundStyle(t.muted),lineLimit(1)],
+    status:[small(t),...wordStatus,foregroundStyle(t.accent)],
     arrow:<DetailArrow t={t}/>,reader:t.reader,
-  }),[t.ink,t.muted,t.accent,t.dark,t.reader,contentHeight,width,fontScale]);
+  }),[t.ink,t.muted,t.accent,t.dark,t.reader,t.pixel,t.latin,contentHeight,width,fontScale]);
   const render=useCallback(({item})=><LibraryWord {...{item,style,onDetail,onSpeak,onPriority}}/>,[style,onDetail,onSpeak,onPriority]);
   const filtered=!!text||filter!=='all';
   return <Page {...{onSearch,onAdd}} title="词库" route={1}>
@@ -205,14 +207,20 @@ function LibraryScreen({state,onDetail,onSearch,onDeck,onAdd,onBook,onSpeak,onPr
       <HStack modifiers={[...clear,listRowInsets({top:0,bottom:0,leading:20,trailing:20})]}>
         <BookMenu {...{t,state,onDeck,onBook,onAdd}}/>
         <Spacer/>
-        {count?<Button label={focused?'看全部':'优先 '+count} modifiers={[plain,foregroundStyle(t.accent),small,
-          frame({minWidth:52,minHeight:44}),layoutPriority(1),hit]} onPress={()=>{
+        {count?<Button modifiers={[plain,foregroundStyle(t.accent),small(t),
+          frame({minWidth:52,minHeight:44}),layoutPriority(1),hit,accessibilityLabel(focused?'看全部':'优先 '+count)]} onPress={()=>{
             feedback('select');clearFilter();setOnly(!focused);
-          }}/>:null}
+          }}>
+          <HStack spacing={5}>
+            {width/fontScale>355?<SwiftMark t={t} name={focused?'arrow.counterclockwise':'pin'} size={15}/>:null}
+            <Text modifiers={[digit,...single]}>{focused?'看全部':'优先 '+count}</Text>
+          </HStack>
+        </Button>:null}
       </HStack>
       {!focused?<Group modifiers={[...clear,listInsets]}><Segments label="学习状态" items={libraryFilters} value={filter} onChange={setFilter}/></Group>:null}
       {cards.length?<VStack spacing={0} modifiers={[...clear,listRowInsets({top:0,bottom:0,leading:20,trailing:20})]}>
-        <RNHostView matchContents={{vertical:true}}><LibraryLinks {...{t,cards,onDrill}}/></RNHostView>
+        <RNHostView matchContents={{vertical:true}}><LibraryLinks {...{t,cards}} total={index('all','').length}
+          onDrill={(mode,rows)=>onDrill(mode,rows,(focused?'优先词':byState[filter])+(text.trim()?' · 搜索结果':''))}/></RNHostView>
       </VStack>:null}
       {cards.length?<List.ForEach data={cards} modifiers={clearRows} recycling overscanCount={15}
         estimatedItemSize={contentHeight} keyExtractor={keyFor}>{render}</List.ForEach>:
@@ -228,10 +236,24 @@ export const Library=memo(LibraryScreen);
 function Metric({label,value,t}) {
   return <VStack spacing={5} modifiers={[frame({maxWidth:Infinity}),accessibilityElement('combine'),
     accessibilityLabel(label+' '+value)]}>
-    <Text modifiers={[font({textStyle:'title2',weight:'semibold'}),digit,foregroundStyle(t.ink),...single,
+    <Text modifiers={[font(typeStyle(t,{textStyle:'title2',weight:'semibold',design:'monospaced'})),digit,foregroundStyle(t.ink),...single,
       ...numberMotion(t,parseInt(value,10))]}>{value}</Text>
-    <Text modifiers={[small,foregroundStyle(t.muted),...single]}>{label}</Text>
+    <Text modifiers={[small(t),foregroundStyle(t.muted),...single]}>{label}</Text>
   </VStack>;
+}
+
+// A short English running head fits beside the Chinese section name only
+// where it has room. VoiceOver reads the Chinese heading once.
+function SectionHeading({t,title,english,large=false}){
+  const {width,fontScale}=useWindowDimensions();
+  const showEnglish=!t.reader&&width/fontScale>=356;
+  return <HStack spacing={10} alignment="firstTextBaseline">
+    <Text modifiers={[font(typeStyle(t,large?{textStyle:'title3',weight:'semibold'}:
+      {textStyle:'subheadline',weight:'medium'})),foregroundStyle(large?t.ink:t.muted),layoutPriority(1)]}>{title}</Text>
+    {showEnglish?<Spacer minLength={0}/>:null}
+    {showEnglish?<Text modifiers={[font(typeStyle(t,{textStyle:'caption'},large?'latin':'pixel')),
+      foregroundStyle(t.muted),accessibilityHidden(),...single]}>{english}</Text>:null}
+  </HStack>;
 }
 
 function dateLabel(time,now) {
@@ -246,7 +268,7 @@ function dateLabel(time,now) {
   return dateText+'  '+String(date.getHours()).padStart(2,'0')+':'+String(date.getMinutes()).padStart(2,'0');
 }
 
-export function Stats({state,now,onSearch,onHistory,onHome,onDaily}) {
+export function Stats({state,now,onSearch,onHistory,onHome,onDaily,onAbout}) {
   const t=useTheme();
   const {width,fontScale}=useWindowDimensions();
   const narrow=width<365||fontScale>1.2;
@@ -271,14 +293,14 @@ export function Stats({state,now,onSearch,onHistory,onHome,onDaily}) {
     return <Button modifiers={[listRow(t),...clearRows,listInsets,hairline,lineEnd(width)]} onPress={()=>onHistory(card,item)}>
       <HStack spacing={10} modifiers={[stretch,frame({minHeight:49}),hit]}>
         <VStack alignment="leading" spacing={4} modifiers={[stretch]}>
-          <Text modifiers={[font({textStyle:'title3',weight:'medium'}),foregroundStyle(t.ink),...single]}>{card.word}</Text>
-          <Text modifiers={[font({textStyle:'footnote'}),digit,foregroundStyle(t.muted),...single]}>{dateLabel(item.time,now)}</Text>
+          <Text modifiers={[wordTitle(t),foregroundStyle(t.ink),...single]}>{card.word}</Text>
+          <Text modifiers={[font(typeStyle(t,{textStyle:'footnote'})),digit,foregroundStyle(t.muted),...single]}>{dateLabel(item.time,now)}</Text>
         </VStack>
-        <Text modifiers={[small,foregroundStyle(t.accent),layoutPriority(1),...single]}>{answer}</Text>
+        <Text modifiers={[small(t),foregroundStyle(t.accent),layoutPriority(1),...single]}>{answer}</Text>
         <DetailArrow t={t}/>
       </HStack>
     </Button>;
-  },[cardMap,onHistory,now,width,t.muted,t.accent,t.ink,t.dark]);
+  },[cardMap,onHistory,now,width,t.muted,t.accent,t.ink,t.dark,t.pixel,t.latin,t.reader]);
   return <Page title="统计" route={2} onSearch={onSearch}>
     <List modifiers={[listStyle('plain'),scrollContentBackground('hidden'),...viewport]}>
       <VStack spacing={20} modifiers={[...clear,listRowInsets({top:6,bottom:14,leading:20,trailing:20})]}>
@@ -287,20 +309,24 @@ export function Stats({state,now,onSearch,onHistory,onHome,onDaily}) {
         </RNHostView>
         {hasActivity?null:<VStack spacing={15} modifiers={[frame({maxWidth:Infinity,minHeight:narrow?160:212})]}>
           <SwiftMark t={t} name="chart.bar" size={36}/>
-          <Text modifiers={[font({textStyle:'headline'}),foregroundStyle(t.ink)]}>最近 {period} 天没有练习</Text>
-          {queue?<Text modifiers={[small,foregroundStyle(t.muted)]}>{'全部词库 · '+queue}</Text>:null}
+          <Text modifiers={[font(typeStyle(t,{textStyle:'headline'})),foregroundStyle(t.ink)]}>最近 {period} 天没有练习</Text>
+          {queue?<Text modifiers={[small(t),foregroundStyle(t.muted)]}>{'全部词库 · '+queue}</Text>:null}
           <Button label="去学习" onPress={onHome} modifiers={[
             buttonStyle('bordered'),buttonBorderShape('capsule'),
-            controlSize('large'),tint(t.accent)]}/>
+            controlSize('large'),tint(t.accent),font(typeStyle(t,{textStyle:'body'}))]}/>
         </VStack>}
         <HStack modifiers={[padding({top:8})]}>
           <Metric t={t} label="连续学习" value={metrics.streak+' 天'}/>
           <Metric t={t} label="已掌握" value={String(graduated)}/>
           <Metric t={t} label="熟词" value={String(familiar)}/>
         </HStack>
+        <RNHostView matchContents={{vertical:true}}>
+          <ReviewLink {...{state,now,onAbout}}/>
+        </RNHostView>
       </VStack>
-      {records.length?<Text modifiers={[font({textStyle:'title3',weight:'semibold'}),foregroundStyle(t.ink),
-        ...clear,listRowInsets({top:12,bottom:4,leading:20,trailing:20})]}>最近学习</Text>:null}
+      {records.length?<Group modifiers={[...clear,listRowInsets({top:12,bottom:4,leading:20,trailing:20})]}>
+        <SectionHeading t={t} title="最近学习" english="Recent activity" large/>
+      </Group>:null}
       {records.length?<List.ForEach data={records} modifiers={clearRows} estimatedItemSize={Math.max(49,Math.ceil(41*fontScale)+4)} keyExtractor={keyFor}>{render}</List.ForEach>:
         null}
     </List>
@@ -309,7 +335,7 @@ export function Stats({state,now,onSearch,onHistory,onHome,onDaily}) {
 
 function RowLabel({t,title,icon}) {
   return <Label title={title} icon={<SwiftMark t={t} name={icon} size={19}/>}
-    modifiers={[foregroundStyle(t.ink),layoutPriority(1),...single]}/>;
+    modifiers={[font(typeStyle(t,{textStyle:'body'},titleFace(title))),foregroundStyle(t.ink),layoutPriority(1),...single]}/>;
 }
 
 // A setting that is changed once needs a row, not a permanent row of buttons.
@@ -317,11 +343,18 @@ function RowLabel({t,title,icon}) {
 // menu grows out of its label, so that shows only the value. The name stays.
 function MenuRow({t,label,icon,items,value,onChange}) {
   const current=items.find(item=>item.id===value)?.title||'';
+  const {width,fontScale}=useWindowDimensions();
+  const level=items===hapticModes&&width/fontScale>345?items.findIndex(item=>item.id===value):-1;
   const row=part=><HStack spacing={8} modifiers={[stretch,frame({minHeight:32}),hit]}>
     <HStack modifiers={[layoutPriority(1),opacity(part==='name'?1:0)]}><RowLabel t={t} title={label} icon={icon}/></HStack>
     <Spacer minLength={4}/>
     <HStack spacing={8} modifiers={[opacity(part==='name'?0:1)]}>
-      <Text modifiers={[small,foregroundStyle(t.muted),...single]}>{current}</Text>
+      {level>=0?<HStack spacing={2} alignment="bottom" modifiers={[accessibilityHidden()]}>
+        {[6,10,14].map((height,i)=><Rectangle key={i} modifiers={[frame({width:4,height}),
+          foregroundStyle(t.accent),opacity(i<level?1:.22),
+          ...(t.lessMotion?[]:[animation(Animation.smooth({duration:.18}),level)])]}/>)}
+      </HStack>:null}
+      <Text modifiers={[small(t,current),foregroundStyle(t.muted),...single]}>{current}</Text>
       <Image systemName="chevron.up.chevron.down" size={12} color={t.muted+'a8'}/>
     </HStack>
   </HStack>;
@@ -337,12 +370,12 @@ function MenuRow({t,label,icon,items,value,onChange}) {
 }
 
 function ChoiceRow({label,icon,detail='',onPress,t,disclosure=true,busy=false}) {
-  return <Button onPress={onPress} modifiers={[formRow(t),compactRow,disabled(busy)]}>
+  return <Button onPress={onPress} modifiers={[listRow(t),compactRow,disabled(busy)]}>
     <HStack spacing={8} modifiers={[stretch,frame({minHeight:32}),hit]}>
       <RowLabel t={t} title={label} icon={icon}/>
       <Spacer minLength={4}/>
       {busy?<ProgressView modifiers={[controlSize('small'),tint(t.accent)]}/>:null}
-      {detail?<Text modifiers={[small,foregroundStyle(t.muted),...single]}>{detail}</Text>:null}
+      {detail?<Text modifiers={[small(t,detail),foregroundStyle(t.muted),...single]}>{detail}</Text>:null}
       {disclosure?<DetailArrow t={t}/>:null}
     </HStack>
   </Button>;
@@ -353,10 +386,23 @@ function UpdateRow({t}) {
   const [manual,setManual]=useState('idle');
   const status=updateStatus(native,manual);
   const progress=native.downloadProgress;
+  const target=native.downloadedUpdate||native.availableUpdate;
+  const changes=useMemo(()=>resourceChanges(Updates.manifest,target?.manifest),[target?.manifest]);
+  const id=native.downloadedUpdate?.updateId||(status==='ready'?null:Updates.updateId);
+  const [diffId,setDiffId]=useState(null);
+  React.useEffect(()=>{
+    let live=true;
+    if(id)Updates.readLogEntriesAsync(7*86400000).then(logs=>{
+      if(live&&appliedDiff(logs,id))setDiffId(id);
+    }).catch(()=>{});
+    return ()=>{live=false;};
+  },[id]);
+  const patched=!!id&&diffId===id;
+  const changeText=changes?(changes.changed?'有 '+changes.changed+' 项资源变化，'+changes.unchanged+' 项未变。':'本次资源没有变化。'):'';
   const text={
     checking:'检查中…',downloading:progress>0?'下载中 '+Math.floor(progress*100)+'%':'下载中…',
-    current:'已是最新',failed:'重试',ready:'已就绪',restarting:'正在重启…',
-    idle:'',
+    current:'已是最新',failed:'重试',ready:patched?'差量补丁已就绪':'已就绪',restarting:'正在重启…',
+    idle:patched?'已应用差量补丁':'增量优先',
   };
   async function reload() {
     setManual('restarting');
@@ -370,7 +416,7 @@ function UpdateRow({t}) {
   }
   async function press() {
     if (status==='ready') {
-      Alert.alert('应用更新','现在重新打开词序，或等下次启动时自动应用。',[
+      Alert.alert('应用更新',changeText+(patched?'代码补丁已校验。':'')+'现在重启，或等下次启动时自动应用。',[
         {text:'稍后',style:'cancel'},{text:'现在重启',onPress:reload},
       ]);
       return;
@@ -393,14 +439,16 @@ export function Settings({state,onDeck,onSearch,onAdd,onData,onAbout,onGoal}) {
   const version=useMemo(()=>runningVersion(Updates,__DEV__,require('../app.json').expo.version),[]);
   const {height,fontScale}=useWindowDimensions();
   const compact=height-t.top-t.bottom<842 || fontScale>1.05;
-  const rowBackground=formRowBackground(t);
+  // One translucent fill per section. The pressed state adds only a highlight.
+  const rowBackground=formRowBackground(t,true);
+  const heading=(title,english)=><SectionHeading {...{t,title,english}}/>;
   return <Page title="设置" route={3} onSearch={onSearch}>
     <Form modifiers={[scrollContentBackground('hidden'),listSectionSpacing(compact?'compact':'default'),tint(t.accent),...viewport]}>
-      <Section title="学习" modifiers={[rowBackground]}>
+      <Section header={heading('学习','Study plan')} modifiers={[rowBackground]}>
         <ChoiceRow t={t} label="当前词库" icon="book" detail={state.homeDeck||'全部词库'} onPress={onDeck}/>
         <ChoiceRow t={t} label="每日新词" icon="scope" detail={state.settings.goal+' 词'} onPress={onGoal}/>
       </Section>
-      <Section title="声音与触感" modifiers={[rowBackground]}>
+      <Section header={heading('声音与触感','Sound & haptics')} modifiers={[rowBackground]}>
         <ChoiceRow t={t} label="朗读声音" icon="speaker.wave.2" detail={{alba:'Alba · 英式',us:'系统 · 美式',gb:'系统 · 英式'}[t.voice]} onPress={()=>onAbout('voice')}/>
         <Toggle isOn={t.speak} onIsOnChange={v=>t.setOption('speak',v)} modifiers={[compactRow,frame({minHeight:32})]}>
           <RowLabel t={t} title="自动朗读新单词" icon="waveform"/>
@@ -410,25 +458,26 @@ export function Settings({state,onDeck,onSearch,onAdd,onData,onAbout,onGoal}) {
         </Toggle>
         <MenuRow t={t} label="触感反馈" icon="hand.tap" items={hapticModes} value={t.haptics} onChange={v=>t.setOption('haptics',v)}/>
       </Section>
-      <Section title="外观" modifiers={[rowBackground]}>
-        <ChoiceRow t={t} label="节日外观" icon="calendar" detail={t.festivalName} onPress={()=>onAbout('festivals')}/>
+      <Section header={heading('外观','Appearance')} modifiers={[rowBackground]}>
+        <ChoiceRow t={t} label="主题画廊" icon="paintpalette" detail={t.festivalName} onPress={()=>onAbout('festivals')}/>
         <MenuRow t={t} label="显示模式" icon="circle.lefthalf.filled" items={schemes} value={t.scheme}
           onChange={v=>{feedback('select');t.setOption('scheme',v);}}/>
-        {!t.festival?<VStack modifiers={[stretch,listRowInsets({top:9,bottom:9,leading:12,trailing:12}),underText]}>
+        {!t.festival&&!t.scene?<VStack modifiers={[stretch,listRowInsets({top:9,bottom:9,leading:12,trailing:12}),underText]}>
           <RNHostView matchContents={{vertical:true}}>
             <WallpaperPicker t={t}/>
           </RNHostView>
         </VStack>:null}
         {hasIconAssets?<DesktopIcons t={t} modifiers={[compactRow]} label={<RowLabel t={t} title="桌面图标" icon="app"/>}/>:null}
       </Section>
-      <Section title="词库与数据" modifiers={[rowBackground]}>
+      <Section header={heading('词库与数据','Library & backups')} modifiers={[rowBackground]}>
         <ChoiceRow t={t} label="添加或导入单词" icon="plus" onPress={onAdd}/>
         <ChoiceRow t={t} label="导出备份" icon="square.and.arrow.up" disclosure={false} onPress={()=>onData('export')}/>
         <ChoiceRow t={t} label="从备份恢复" icon="arrow.counterclockwise" disclosure={false} onPress={()=>onData('restore')}/>
       </Section>
-      <Section title="关于词序" modifiers={[rowBackground]} footer={
+      <Section header={heading('关于词序','About Cixu')} modifiers={[rowBackground]} footer={
         <VStack alignment="leading" spacing={4} modifiers={[stretch,foregroundStyle(t.muted),padding({bottom:8})]}>
           <Text modifiers={versionLine}>{'版本 '+version.installed+(!__DEV__&&Updates.isEnabled?'（'+version.update+'）':'')}</Text>
+          {!__DEV__&&Updates.isEnabled&&<Text modifiers={[...versionLine,font(typeStyle(t,{textStyle:'footnote'}))]}>相同资源可复用，有可用补丁时只下载代码差异。</Text>}
         </VStack>}>
         <ChoiceRow t={t} label="来源与鸣谢" icon="info.circle" onPress={()=>onAbout('credits')}/>
         {!__DEV__&&Updates.isEnabled?<UpdateRow t={t}/>:null}

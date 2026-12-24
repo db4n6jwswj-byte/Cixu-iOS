@@ -1,7 +1,7 @@
 import {wallpaperNames} from './appearance';
 
 // Static imports make the entire collection available offline in OTA builds.
-// The reflected hue is confined to the wallpaper, never applied to controls.
+// The reflected hue also tints the material above the wallpaper.
 const artwork={
   ice:{source:null,light:'#afccfb',dark:'#416398'},
   tide:{source:require('../assets/wallpapers/tide.webp'),light:'#80dacc',dark:'#226967'},

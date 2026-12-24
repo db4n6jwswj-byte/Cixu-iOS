@@ -570,4 +570,4 @@ function reduce(state, action, now = Date.now()) {
   return {...next,homeDeck,revision:state.revision + 1};
 }
 
-module.exports = {initialState, reduce, queue, preview, daily, history, getLatest, status, validateBackup, backupOf, hydrate,canUndoSearchAdd};
+module.exports = {initialState, reduce, queue, preview, daily, history, getLatest, status, readyForReview, validateBackup, backupOf, hydrate,canUndoSearchAdd};

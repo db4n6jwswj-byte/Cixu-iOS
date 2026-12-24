@@ -11,6 +11,7 @@ const leaving=2000;  // Longer than a sheet needs to arrive and leave again.
 
 const initial={stack:[],phase:'idle',id:0,at:0,popped:false,waiting:null};
 const same=(a,b)=>a.type===b.type&&a.event===b.event&&a.data===b.data&&
+  a.memo?.day===b.memo?.day&&a.memo?.mode===b.memo?.mode&&a.memo?.source===b.memo?.source&&a.memo?.ids===b.memo?.ids&&
   (a.card===b.card||!!a.card&&!!b.card&&(a.card.id||a.card.word)===(b.card.id||b.card.word));
 const show=(panel,at,id)=>({...initial,stack:[panel],phase:'open',id,at});
 
@@ -44,4 +45,19 @@ function sheets(state,action) {
   }
 }
 
-module.exports={sheets,initial,settled,repeated,leaving};
+// Page coordinates retain the distance travelled before PanResponder takes
+// ownership. Resist only after the leading edge has followed the first 64pt.
+function backDistance(event,start,fallback){
+  const touch=event?.changedTouches?.[0]??event;
+  const x=touch?.pageX;
+  return Math.max(0,Number.isFinite(x)&&!(x===0&&touch.pageY===0)?x-start:fallback);
+}
+function backOffset(dx){
+  return dx<=64?dx:64+48*Math.tanh((dx-64)/48);
+}
+function backIntent(dx,vx,age){
+  const velocity=age>=0&&age<80&&Number.isFinite(vx)?vx:0;
+  return dx>15&&dx+velocity*95>75;
+}
+
+module.exports={sheets,initial,settled,repeated,leaving,backDistance,backOffset,backIntent};

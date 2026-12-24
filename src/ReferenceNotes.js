@@ -39,7 +39,7 @@ export function Usage({word,lemma,patterns,brief=false,onPractice,busy=false}) {
       </Pressable>}
     </View>}
     {patterns.map(([pattern,zh])=><View style={s.pattern} key={pattern}>
-      <Text selectable={!brief} style={[s.expression,{fontFamily:t.body,color:t.accent}]}>{pattern}</Text>
+      <Text selectable={!brief} style={[s.expression,{fontFamily:t.latin,color:t.accent}]}>{pattern}</Text>
       <Text selectable={!brief} style={[s.copy,{fontFamily:t.body,color:t.ink}]}>{zh}</Text>
     </View>)}
     {!!note&&<Text style={[s.copy,{fontFamily:t.body,color:t.muted}]}>{note}</Text>}
@@ -58,7 +58,7 @@ function Family({word,lemma,onRelative,busy}) {
         accessibilityLabel={row.word+'，'+row.part+' '+row.meaning} accessibilityHint="查看完整词条"
         onPress={()=>onRelative(row)} style={({pressed})=>[s.relative,pressed&&pressedText]}>
         <View style={s.relativeText}>
-          <Text accessibilityLanguage="en-US" style={[s.english,{fontFamily:t.serif,color:t.accent,fontWeight:'500'}]}>{row.word}</Text>
+          <Text accessibilityLanguage="en-US" style={[s.english,{fontFamily:t.latin,color:t.accent,fontWeight:'500'}]}>{row.word}</Text>
           <Text style={[s.copy,{fontFamily:t.body,color:t.ink}]}>
             <Text style={{fontFamily:t.serif,fontStyle:'italic',color:t.muted}}>{row.part+'　'}</Text>{row.meaning}
           </Text>
@@ -149,25 +149,25 @@ export function ReferenceNotes({card,hasPhrases,onRelative,busy}) {
       <Text selectable style={text}>{gloss}</Text>
     </View>}
     {!!info?.forms.length&&<View style={s.section}>
-      <Heading>{root?'原形与变化 · '+root:'词形变化'}</Heading>
+      <Heading>{root?<>原形与变化 · <Text style={{fontFamily:t.latin}}>{root}</Text></>:'词形变化'}</Heading>
       {info.forms.map(([label,form])=><View key={form} style={s.forms}>
-        <Text style={text}>{label}</Text><Text selectable style={[text,{color:t.ink,fontWeight:'500'}]}>{form}</Text>
+        <Text style={text}>{label}</Text><Text selectable style={[text,{fontFamily:t.latin,color:t.ink,fontWeight:'500'}]}>{form}</Text>
       </View>)}
     </View>}
     {senses.length>(topic?1:0)&&<View style={s.section}>
       <Heading>英文释义</Heading>
-      {!!root&&<Text style={text}>{'原形 '+root}</Text>}
+      {!!root&&<Text style={text}>原形 <Text style={{fontFamily:t.latin}}>{root}</Text></Text>}
       {senses.slice(topic?1:0,more?undefined:topic?3:2).map(([pos,definition,near])=>
         <View style={s.gloss} key={definition}>
-          <Text selectable style={[s.english,{fontFamily:t.body,color:t.ink}]}>
+          <Text selectable style={[s.english,{fontFamily:t.serif,color:t.ink}]}>
             <Text style={{fontStyle:'italic',color:t.accent}}>{pos+'  '}</Text>{definition}
           </Text>
-          {!!near.length&&<Text selectable style={text}>{'该义近义词　'+near.join(' · ')}</Text>}
+          {!!near.length&&<Text selectable style={text}>该义近义词　<Text style={{fontFamily:t.latin}}>{near.join(' · ')}</Text></Text>}
         </View>)}
       {senses.length>(topic?3:2)&&<More open={more} setOpen={setMore} label={'其余 '+(senses.length-(topic?3:2))+' 个义项'}/>}
     </View>}
     {!!info?.levels.length&&<Text style={[text,{marginTop:14,fontSize:14}]}>
-      {'词汇等级参考　'+info.levels.map(([pos,level])=>pos+' '+level).join(' · ')}
+      词汇等级参考　<Text style={{fontFamily:t.mono}}>{info.levels.map(([pos,level])=>pos+' '+level).join(' · ')}</Text>
     </Text>}
     <PaperHistory word={word}/>
   </>;

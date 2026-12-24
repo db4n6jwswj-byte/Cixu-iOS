@@ -1,8 +1,9 @@
-import React,{memo,useLayoutEffect,useMemo,useRef,useState} from 'react';
+import React,{memo,useId,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {Animated,Easing,Platform,Pressable,StyleSheet,View,useWindowDimensions} from 'react-native';
+import Svg,{ClipPath,Defs,G,Path,Rect} from 'react-native-svg';
 import {Glyph,Label,pressedText,SlidePicker,useTheme} from './ui';
 import {feedback} from './feedback';
-import {chartData,dayAt,nextDay} from './chartSelection';
+import {chartData,dayAt,chartPoint,chartGuide,nextDay} from './chartSelection';
 import {chartDays} from './dayCardsData';
 
 const web=Platform.OS==='web';
@@ -11,12 +12,67 @@ const quick=Easing.out(Easing.cubic);
 const periods=[{id:7,title:'7 天'},{id:14,title:'14 天'}];
 const actions=[{name:'increment',label:'下一天'},{name:'decrement',label:'前一天'}];
 
+// A fixed-width score advances in seven rows of pixels. Use normal type at
+// accessibility sizes so the number can keep growing with the system text.
+const digits=[
+  [14,17,19,21,25,17,14],[4,12,4,4,4,4,14],[14,17,1,2,4,8,31],
+  [30,1,1,14,1,1,30],[2,6,10,18,31,2,2],[31,16,16,30,1,1,30],
+  [6,8,16,30,17,17,14],[31,1,2,4,8,8,8],[14,17,17,14,17,17,14],[14,17,17,15,1,2,12],
+];
+function Score({value,t}){
+  const {width,fontScale}=useWindowDimensions();
+  const text=String(value);
+  const span=text.length*6-1;
+  const unit=Math.min(5,Math.floor((width-144)/span));
+  if(fontScale>1.15||unit<3||!/^[0-9]+$/.test(text))
+    return <Label style={styles.total} numberOfLines={1} adjustsFontSizeToFit>{text}</Label>;
+  let cells='';
+  for(let n=0;n<text.length;n++){
+    digits[Number(text[n])].forEach((row,y)=>{
+      for(let x=0;x<5;x++)if(row&(16>>x))cells+='M'+(6*n+x)+' '+y+'h1v1h-1Z';
+    });
+  }
+  return <View accessible accessibilityLabel={text} style={{marginRight:3,minHeight:44,justifyContent:'center'}}>
+    <Svg width={span*unit} height={unit*7} viewBox={'0 0 '+span+' 7'} accessible={false}>
+      <Path d={cells} fill={t.ink}/>
+    </Svg>
+  </View>;
+}
+
 function Legend({label,count,color,review=false}){
   return <View style={styles.key}>
     <View style={[styles.dot,{backgroundColor:color,opacity:review?.47:1}]}/>
     <Label style={styles.legend} adjustsFontSizeToFit numberOfLines={1}>{label+' '+count}</Label>
   </View>;
 }
+
+// Both counts retain their exact heights, including a single review on a
+// busy day. The steps and reflections share one clip, never a rounded mask.
+function PixelColumnView({width:w,height:h,total,review,ink,paper,focus}){
+  const id='column'+useId().replace(/[^a-z0-9]/gi,'');
+  const p=Math.min(3,Math.floor(w/5),Math.floor(h/5));
+  const split=h*review/total;
+  if(p<1)return <View style={{height:h,width:w}}>
+    <View style={{height:split,backgroundColor:ink,opacity:.48}}/>
+    <View style={{height:h-split,backgroundColor:ink}}/>
+  </View>;
+  const outline='M0 '+h+'V'+2*p+'H'+p+'V'+p+'H'+2*p+'V0H'+(w-2*p)+'V'+p+'H'+(w-p)+'V'+2*p+'H'+w+'V'+h+'Z';
+  let marks='';
+  for(let y=h-10;y>p*3;y-=10)marks+='M0 '+y+'h'+w+'v1H0Z';
+  return <Svg width={w} height={h} accessible={false}>
+    <Defs><ClipPath id={id}><Path d={outline}/></ClipPath></Defs>
+    <G clipPath={'url(#'+id+')'}>
+      {split>0&&<Rect x={0} y={0} width={w} height={split} fill={ink} opacity={.48}/>}
+      {split<h&&<Rect x={0} y={split} width={w} height={h-split} fill={ink}/>}
+      <Rect x={w-p} y={0} width={p} height={h} fill={paper} opacity={.28}/>
+      <Path d={'M0 '+h+'V0H'+w+'V'+p+'H'+2*p+'V'+2*p+'H'+p+'V'+h+'Z'}
+        fill="#ffffff" opacity={focus?.58:.26}/>
+      {marks&&<Path d={marks} fill={paper} opacity={.21}/>}
+      {split>2*p&&h-split>p&&<Rect x={0} y={split} width={w} height={1} fill="#ffffff" opacity={.30}/>}
+    </G>
+  </Svg>;
+}
+const PixelColumn=memo(PixelColumnView);
 
 // Every bar moves by itself, on the UI thread. The others step back when a day
 // is selected, and the bars of another period rise from the base line.
@@ -34,9 +90,8 @@ function DayBar({day,h,width,strong,focus,rise,t}){
     {translateY:rise.interpolate({inputRange:[0,1],outputRange:[h*.49,0]})},
     {scaleY:rise.interpolate({inputRange:[0,1],outputRange:[.02,1]})},
   ]}]}>
-    {!!day.review&&<View style={{flex:day.review,backgroundColor:t.accent,opacity:.47}}/>}
-    {!!day.learn&&<View style={{flex:day.learn,backgroundColor:t.accent}}/>}
-    {!day.total&&<View style={{flex:1,backgroundColor:focus?t.accent:t.subtle}}/>}
+    {day.total?<PixelColumn width={width} height={h} total={day.total} review={day.review}
+      ink={t.accent} paper={t.paper} focus={focus}/>:<View style={{flex:1,backgroundColor:focus?t.accent:t.subtle}}/>}
   </Animated.View>;
 }
 const Bar=memo(DayBar);
@@ -45,6 +100,7 @@ function Bars({rows,ceiling,selected,choose,summary,t,compact,focus,grow}){
   const width=useRef(0);
   const touch=useRef(null);
   const cursor=useRef(new Animated.Value(0)).current;
+  const [scrubbing,setScrubbing]=useState(false);
   const [size,setSize]=useState(0);
   const count=rows.length;
   const height=compact?114:142;
@@ -56,7 +112,10 @@ function Bars({rows,ceiling,selected,choose,summary,t,compact,focus,grow}){
     return ()=>motion.stop();
   },[rise]);
   function cancel(){
-    if(touch.current?.moving)choose(touch.current.before,false);
+    if(touch.current?.moving){
+      choose(touch.current.before,false);
+      setScrubbing(false);
+    }
     touch.current=null;
   }
   // Hold the horizontal responder from touch-down. A vertical scroll can
@@ -65,23 +124,32 @@ function Bars({rows,ceiling,selected,choose,summary,t,compact,focus,grow}){
     const drag=touch.current;
     if(!drag)return;
     if(e.touches.length>1){cancel();return;}
-    const dx=e.pageX-drag.x,dy=e.pageY-drag.y;
+    const point=chartPoint(e,end?(drag.last||drag):null);
+    if(!point)return;
+    if(!end)drag.last=point;
+    const dx=point.x-drag.x,dy=point.y-drag.y;
+    if(!Number.isFinite(dx)||!Number.isFinite(dy)){cancel();return;}
     if(!drag.moving){
       if(Math.abs(dy)>5&&Math.abs(dx)<Math.abs(dy)*1.25){cancel();return;}
       drag.moving=Math.abs(dx)>5;
       if(!drag.moving&&!end)return;
+      if(drag.moving&&!end)setScrubbing(true);
     }
-    const index=dayAt(drag.start+dx,width.current,count,drag.hover);
+    const x=drag.start+dx;
+    const index=dayAt(x,width.current,count,drag.hover);
+    if(drag.moving&&!end&&index>=0)
+      cursor.setValue(chartGuide(x,width.current,count,index,!t.lessMotion));
     if(index>=0&&index!==drag.hover){
       drag.hover=index;
       choose(!drag.moving&&index===drag.before?-1:index);
     }
-    if(end)touch.current=null;
+    if(end){touch.current=null;setScrubbing(false);}
   }
   const wasVisible=useRef(false);
   useLayoutEffect(()=>{
     if(selected<0||!size){wasVisible.current=false;return;}
-    const toValue=(selected+.5)*size/count;
+    if(scrubbing){wasVisible.current=true;return;}
+    const toValue=chartGuide(null,size,count,selected,false);
     if(t.lessMotion||!wasVisible.current){
       cursor.setValue(toValue);
       wasVisible.current=true;
@@ -90,7 +158,7 @@ function Bars({rows,ceiling,selected,choose,summary,t,compact,focus,grow}){
     const motion=Animated.timing(cursor,{toValue,duration:92,easing:Easing.out(Easing.cubic),useNativeDriver:!web});
     motion.start();
     return ()=>motion.stop();
-  },[cursor,selected,count,size,t.lessMotion]);
+  },[cursor,selected,count,size,t.lessMotion,scrubbing]);
   const adjust=name=>choose(nextDay(selected,count,name));
   const spoken=rows[selected]||summary;
   const spokenValue=spoken.title+'，共 '+spoken.total+' 次，新词 '+spoken.learn+'，复习 '+spoken.review;
@@ -121,13 +189,17 @@ function Bars({rows,ceiling,selected,choose,summary,t,compact,focus,grow}){
         <View pointerEvents="none" style={[styles.columns,{height}]}>
           {[0,.5,1].map(f=><View key={f} style={[styles.grid,{top:f*height,backgroundColor:t.ink}]}/>)}
           {size>0&&<Animated.View style={[styles.guide,{backgroundColor:t.accent,
-            opacity:line,transform:[{translateX:cursor}]}]}/>}
+            opacity:scrubbing?.85:line,transform:[{translateX:cursor}]}]}>
+            <View style={{width:10,height:3,backgroundColor:t.accent}}/>
+            <View style={{width:6,height:2,backgroundColor:t.accent}}/>
+          </Animated.View>}
           {rows.map((day,i)=>{
             const focused=i===selected;
             const h=day.total?Math.max(3,day.total/ceiling*height):2;
             const show=count===7||step>=27||i%2===1;
             return <View style={styles.column} key={day.day}>
-              <Bar {...{day,h,rise,t}} width={count===7?'47%':'57%'} focus={focused} strong={selected<0||focused}/>
+              <Bar {...{day,h,rise,t}} width={Math.max(6,Math.min(28,2*Math.round(step*(count===7?.24:.29))))}
+                focus={focused} strong={selected<0||focused}/>
               {show&&<Label numberOfLines={1} maxFontSizeMultiplier={1.2} style={[styles.day,
                 {fontWeight:focused?'700':'400',color:focused?t.accent:t.muted}]}>{day.axis}</Label>}
             </View>;
@@ -207,7 +279,7 @@ export function PracticeChart({days,onPeriod,emptyText=true,state=undefined,onDa
     </View>
     {summary.total?<>
       <View pointerEvents="none" style={[styles.amount,narrow&&styles.stackedAmount]}>
-        <Label style={styles.total} numberOfLines={1} adjustsFontSizeToFit>{value.total}</Label>
+        <Score value={value.total} t={t}/>
         <Label style={{fontSize:16,color:t.muted,fontWeight:'500'}} numberOfLines={1}>次练习</Label>
       </View>
       <View style={styles.legendRow}>
@@ -235,22 +307,21 @@ const styles=StyleSheet.create({
   header:{flexDirection:'row',alignItems:'center',gap:12,minHeight:44},
   stackedHeader:{minHeight:0,marginTop:8},
   period:{flex:1,fontSize:14},
-  amount:{flexDirection:'row',alignItems:'baseline',gap:5,marginTop:-8},
+  amount:{flexDirection:'row',alignItems:'center',gap:6,marginTop:-4},
   stackedAmount:{marginTop:1},
   total:{fontVariant:['tabular-nums'],fontSize:36,letterSpacing:-1,fontWeight:'600',flexShrink:1},
   legendRow:{flexDirection:'row',alignItems:'center',gap:18,minHeight:44,marginBottom:5},
   key:{flexDirection:'row',alignItems:'center',gap:6,flexShrink:1},
-  dot:{height:9,width:9,borderRadius:5},
+  dot:{height:9,width:9},
   legend:{fontSize:14,fontVariant:['tabular-nums'],flexShrink:1},
   reset:{marginLeft:'auto'},
   resetButton:{minHeight:44,minWidth:44,alignItems:'flex-end',justifyContent:'center'},
   plot:{flexDirection:'row',gap:9},
   columns:{marginTop:10,flexDirection:'row'},
   grid:{position:'absolute',left:0,right:0,height:StyleSheet.hairlineWidth,opacity:.17},
-  guide:{position:'absolute',top:-4,bottom:0,left:-.5,width:1},
+  guide:{position:'absolute',top:-8,bottom:0,left:-.5,width:1,alignItems:'center'},
   column:{flex:1,alignItems:'center',justifyContent:'flex-end'},
-  bar:{maxWidth:28,borderTopLeftRadius:5,borderTopRightRadius:5,borderBottomLeftRadius:1.5,
-    borderBottomRightRadius:1.5,borderCurve:'continuous',overflow:'hidden'},
+  bar:{maxWidth:28,overflow:'hidden'},
   day:{position:'absolute',top:'100%',marginTop:8,fontSize:12,fontVariant:['tabular-nums']},
   scale:{alignItems:'flex-end',justifyContent:'space-between',minWidth:19},
   tick:{fontSize:12,lineHeight:19,fontVariant:['tabular-nums']},

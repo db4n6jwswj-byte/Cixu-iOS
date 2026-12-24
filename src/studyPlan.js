@@ -22,36 +22,34 @@ function saveSessions(sessions) {
   if (!active) return null;
   return JSON.stringify(parked.length?{...active,parked}:active);
 }
-function loadSessions(state,saved) {
+function loadSessions(state,saved,now=Date.now()) {
   if (!saved || typeof saved!=='object') return [];
   const {parked,...active}=saved;
   const result=[];
   for (const entry of [active,...(Array.isArray(parked)?parked:[])]) {
-    const session=restoreRound(state,entry);
+    // Old bookmarks can still list an early review after its pin was removed.
+    const session=fitRound(state,restoreRound(state,entry),now);
     if (session&&!result.some(other=>sameLane(other,session))) result.push(session);
   }
   return result;
 }
 
-// Rebind untouched groups to the new revision. A change to a card in
-// another group (for example via All Decks) invalidates that group's
-// cached questions, never its persisted grading history.
+// Rebind untouched groups to the new revision. Never undo an event already
+// superseded from another group (for example via All Decks).
 function refreshSessions(sessions,state,action,now=Date.now()) {
   if (!sessions.length || action.type==='restore') return [];
   // A priority request affects the next group only. Keep both an answer
   // still on screen and suspended groups, even if they contain this word.
-  if (action.type==='priority') {
+  if (action.type==='priority' && action.value) {
     return sessions.filter(unfinished).map(round=>({...round,revision:state.revision}));
   }
   const id=action.id??action.card?.id;
+  const edited=action.type==='edit'&&state.cards.find(c=>c.id===id);
   const result=[];
   for (const round of sessions) {
     if (!unfinished(round)) continue;
-    if (id && round.items.some(q=>q.id===id)) {
-      const card=state.cards.find(c=>c.id===id);
-      if (action.type!=='edit' || !card || round.deck&&card.deck!==round.deck) continue;
-    }
-    const fitted=fitRound(state,round,now);
+    const preserve=action.type==='priority'||(edited&&(!round.deck||edited.deck===round.deck));
+    const fitted=fitRound(state,round,now,preserve?undefined:id);
     if (fitted) result.push(fitted);
   }
   return result;

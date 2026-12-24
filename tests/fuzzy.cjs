@@ -26,8 +26,35 @@ function loadDictionary() {
   try { return require('../src/dictionary'); }
   finally { Module._load=original; }
 }
-const {lookup,search,notebookEntry,concealedMatch}=loadDictionary();
+const {lookup,search,searchLocal,searchTerm,notebookEntry,concealedMatch}=loadDictionary();
 const {cards}=require('../src/model').initialState();
+
+test('one-row submissions and longer lists rank precise reverse matches before incidental Chinese substrings',async()=>{
+  for(const [term,word] of Object.entries({雪:'snow',火:'fire',书:'book',水:'water',爱:'love',树:'tree'})){
+    for(const limit of [1,31,61]){
+      assert.equal((await search(term,cards,limit))[0]?.word,word,term+' '+limit);
+    }
+  }
+});
+
+test('copying quoted or full-width words works without rewriting literal notebook entries or abbreviations',async()=>{
+  for(const [query,word] of Object.entries({
+    '“Ｈｅｌｌｏ！”':'hello','‘hello’.':'hello','【你 好】':'hello','hello。':'hello',
+    'ｃａｎ＇ｔ.':"can't",'“give  up!”':'give up','「雪」':'snow','U.S.':'U.S.','i.e.':'i.e.',
+  })){
+    const [hit]=await search(query,cards,1);
+    assert.equal(hit?.word,word,query);
+    assert.equal((await notebookEntry(hit,cards)).word,word,query);
+  }
+  const literal={id:'literal',word:'Hello!',meaning:'专用词条',deck:'我的词库'};
+  const mine={id:'mine',word:'hello',meaning:'我的注释',deck:'我的词库'};
+  assert.equal((await search('Hello!',[mine,literal],1))[0],literal);
+  assert.equal(searchLocal('“hello!”',[mine],1)[0],mine);
+  assert.equal(searchTerm("workers’"),"workers'");
+  assert.equal(searchTerm('look\tforward　 to'),'look forward to');
+  assert.equal(searchTerm('e-mail'),'e-mail');
+  assert.equal(searchTerm('C++'),'c++');
+});
 
 test('corrected English words precede obscure prefixes, preserving exact and common hits',async()=>{
   assert.ok(slips('recieve','receive',1)<slips('recieve','relieve',1));

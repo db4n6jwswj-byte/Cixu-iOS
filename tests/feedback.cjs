@@ -11,8 +11,19 @@ function device() {
     impactAsync:style=>{calls.push('impact/'+style);},
     notificationAsync:result=>{calls.push('notification/'+result);},
   };
-  const engine=createFeedback(driver,()=>active,()=>time);
-  return {...engine,calls,driver,advance:ms=>{time+=ms;},foreground:value=>{active=value;}};
+  const queue=new Map();
+  const timers={
+    setTimeout(fn,delay){queue.set(fn,time+delay);return fn;},
+    clearTimeout(fn){queue.delete(fn);},
+  };
+  function advance(ms){
+    time+=ms;
+    for(const [fn,due] of queue){
+      if(time>=due){queue.delete(fn);fn();}
+    }
+  }
+  const engine=createFeedback(driver,()=>active,()=>time,timers);
+  return {...engine,calls,driver,queue,advance,foreground:value=>{active=value;}};
 }
 
 test('feedback uses the saved mode, falling back to the default for unknown preferences',()=>{
@@ -38,6 +49,133 @@ test('feedback uses the saved mode, falling back to the default for unknown pref
     }
     assert.deepEqual(d.calls,expected[id],id);
   }
+});
+
+test('an activation without touch plays one click in the saved mode, only inside the handler',()=>{
+  for(const [mode,pulse] of Object.entries({off:[],gentle:['selection'],standard:['impact/light'],distinct:['impact/rigid']})){
+    const d=device();
+    d.configure(mode);
+    assert.equal(d.press(()=>42),42);
+    assert.deepEqual(d.calls,pulse);
+    d.advance(500);
+    d.press(()=>d.play('select'));
+    d.advance(500);
+    d.press(()=>d.play('next'),false);
+    assert.deepEqual(d.calls,[...pulse,...pulse,...pulse]);
+    d.advance(500);
+    d.play('select');
+    assert.deepEqual(d.calls.slice(3*pulse.length),['standard','distinct'].includes(mode)?['selection']:[]);
+  }
+});
+
+test('physical keys press immediately and lift more lightly, even after a long hold',()=>{
+  const styles={off:[],gentle:['impact/light','selection'],standard:['impact/medium','selection'],
+    distinct:['impact/rigid','impact/light']};
+  for(const [mode,pair] of Object.entries(styles)){
+    const d=device();
+    d.configure(mode);
+    const token=d.keyDown();
+    assert.deepEqual(d.calls,pair.slice(0,1));
+    d.advance(3500);
+    assert.deepEqual(d.calls,pair.slice(0,1));
+    assert.equal(d.press(()=>42,true,token),42);
+    assert.deepEqual(d.calls,pair);
+    d.advance(100);
+    assert.deepEqual(d.calls,pair);
+  }
+});
+
+test('rapid taps commit immediately but their two tactile edges stay apart',()=>{
+  const d=device();
+  const token=d.keyDown();
+  d.advance(8);
+  let actions=0;
+  d.press(()=>{actions++;d.play('next');},false,token);
+  assert.equal(actions,1);
+  d.advance(39);
+  assert.deepEqual(d.calls,['impact/rigid']);
+  d.advance(1);
+  assert.deepEqual(d.calls,['impact/rigid','impact/light']);
+  assert.equal(d.queue.size,0);
+  d.advance(300);
+  assert.equal(actions,1);
+});
+
+test('a semantic cue supplies the rebound rather than a third vibration',()=>{
+  for(const cue of ['select','know','miss','start','complete','change','save','next']){
+    const d=device();
+    const token=d.keyDown();
+    d.advance(100);
+    d.press(()=>{d.play(cue);d.play('select');},false,token);
+    d.advance(300);
+    assert.deepEqual(d.calls,['impact/rigid',cue==='miss'?'impact/soft':'impact/light'],cue);
+  }
+});
+
+test('cancel, drag takeover, rejection and a guarded action have no rebound',()=>{
+  for(const cancel of [
+    ()=>{},(d,token)=>d.press(()=>false,true,token),
+    (d,token)=>d.press(()=>{},false,token),
+    (d,token)=>assert.throws(()=>d.press(()=>{throw Error('aborted');},true,token),/aborted/),
+  ]){
+    const d=device();
+    const token=d.keyDown();
+    cancel(d,token);
+    d.advance(500);
+    assert.deepEqual(d.calls,['impact/rigid']);
+    assert.equal(d.queue.size,0);
+  }
+});
+
+test('a fresh contact, another cue, mode change, background or a stalled timer invalidates an old return',()=>{
+  for(const interrupt of [
+    d=>{d.keyDown();},
+    d=>d.play('know'),
+    d=>{d.configure('off');d.configure('distinct');},
+    d=>{d.foreground(false);d.interrupt();d.foreground(true);},
+    d=>d.foreground(false),
+    d=>d.advance(120),
+  ]){
+    const d=device();
+    const token=d.keyDown();
+    d.advance(10);
+    d.press(()=>{},true,token);
+    assert.equal(d.queue.size,1);
+    const callback=[...d.queue.keys()][0];
+    interrupt(d);
+    d.advance(40);
+    // The native timer could already be queued when JS cancelled it.
+    callback();
+    assert.equal(d.queue.size,0);
+    assert.ok(!d.calls.includes('impact/light'));
+  }
+  const d=device();
+  d.foreground(false);
+  const token=d.keyDown();
+  d.foreground(true);
+  d.press(()=>d.play('select'),true,token);
+  assert.deepEqual(d.calls,[]);
+});
+
+test('result feedback wins, canceled or rejected actions cannot leave a click behind',()=>{
+  const d=device();
+  d.press(()=>false);
+  d.press(()=>{},false);
+  assert.throws(()=>d.press(()=>{throw Error('reject');}),/reject/);
+  d.foreground(false);
+  d.press(()=>{});
+  d.foreground(true);
+  assert.deepEqual(d.calls,[]);
+  for(const cue of ['miss','know','start','complete']){
+    d.press(()=>{d.play(cue);d.advance(500);});
+  }
+  assert.deepEqual(d.calls,['impact/soft','impact/rigid','impact/medium','notification/success']);
+  d.press(()=>d.press(()=>{}));
+  d.advance(30);
+  d.press(()=>{});
+  d.advance(150);
+  d.play('select');
+  assert.deepEqual(d.calls.slice(4),['impact/rigid','selection']);
 });
 
 test('the final ordinary rating stays distinct from completion and a familiar mark can end the group',()=>{

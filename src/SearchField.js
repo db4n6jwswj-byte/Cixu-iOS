@@ -23,7 +23,7 @@ export function SearchField({
       <Glyph name="magnifyingglass" size={17} color={t.muted} style={styles.fixed}/>
       <TextInput ref={field} value={value} onChangeText={onChangeText} placeholder={placeholder}
         accessibilityLabel={accessibilityLabel} autoCapitalize="none" autoCorrect={false} spellCheck={false}
-        style={[styles.input, {fontFamily:t.body, color:t.ink}]} selectionColor={t.accent}
+        style={[styles.input, {fontFamily:t.system, color:t.ink}]} selectionColor={t.accent}
         placeholderTextColor={t.muted} keyboardAppearance={t.dark ? 'dark' : 'light'}
         returnKeyType="search" submitBehavior={onSubmit ? 'submit' : 'blurAndSubmit'}
         onSubmitEditing={e => onSubmit?.(e.nativeEvent.text ?? value)}
@@ -32,8 +32,8 @@ export function SearchField({
     </View>
   );
   return embedded
-    ? <Glass radius={27} style={style}>{input}</Glass>
-    : <Glass radius={18} style={[{marginTop:9}, style]}>{input}</Glass>;
+    ? <Glass tone="field" radius={27} style={style}>{input}</Glass>
+    : <Glass tone="field" radius={18} style={[{marginTop:9}, style]}>{input}</Glass>;
 }
 
 const styles = StyleSheet.create({

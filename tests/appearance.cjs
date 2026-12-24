@@ -91,3 +91,102 @@ test('gradient stops use offsets that react-native-svg accepts on iOS',()=>{
   assert.ok(offsets.length>20);
   for (const offset of offsets) assert.match(offset,/^\d+(?:\.\d+)?%?$/,offset);
 });
+
+const {palette}=require('../src/appearance');
+const {festivals}=require('../src/festivalPolicy');
+const {scenes,scenePalette}=require('../src/sceneCatalog');
+const {alpha,contrast,studioColors,glassRecipe,panelPalette,pixelColors}=require('../src/glassPalette');
+
+test('studio and panel materials follow each festival and scene in both appearances',()=>{
+  for(const dark of [false,true]){
+    const variants=[{},...festivals.map(festival=>({festival,...festival[dark?'dark':'light']})),
+      ...scenes.map(scene=>({scene,...scenePalette(scene,dark)}))];
+    for(const variant of variants){
+      const t={...palette(dark),...variant,dark};
+      Object.assign(t,panelPalette(t,dark?'#416398':'#afccfb'));
+      if(t.festival||t.scene)assert.equal(t.panel,t.paper);
+      for(const surface of [t.panel,t.panelCard,t.card,t.raised]){
+        assert.match(surface,/^#[0-9a-f]{6}$/i);
+        assert.ok(contrast(t.ink,surface)>=4.5,JSON.stringify([surface,t.ink]));
+      }
+      for(let i=0;i<4;i++){
+        const {action,letter}=studioColors(t,i);
+        assert.ok(contrast(action,t.buttonInk)>=5.4);
+        assert.ok(contrast(letter,t.panel)>=6);
+      }
+    }
+  }
+});
+
+test('standalone lenses, fields, menus and prominent actions have ordered densities',()=>{
+  const t={...palette(true),dark:true};
+  const recipes=['lens','control','field','popup','action'].map(tone=>glassRecipe(t,tone));
+  for(const key of ['native','back']){
+    const levels=recipes.map(r=>parseInt(r[key].slice(7),16));
+    assert.ok(levels.every((level,i)=>!i||level>levels[i-1]));
+  }
+  assert.equal(alpha('#112233aa',.5),'#11223380');
+  assert.equal(glassRecipe(t,'action','#112233aa').color,'#112233');
+});
+
+test('pixel faces keep flat fills and readable labels across themes and studio modes',()=>{
+  for(const dark of [false,true]){
+    for(const variant of [{},...festivals.map(festival=>({festival,...festival[dark?'dark':'light']})),
+        ...scenes.map(scene=>({scene,...scenePalette(scene,dark)}))]){
+      const t={...palette(dark),...variant,dark};
+      Object.assign(t,panelPalette(t,dark?'#416398':'#afccfb'));
+      function check(tone,foreground,tint){
+        const {face,edge}=pixelColors(t,tone,tint);
+        for(const fill of [face,edge])assert.match(fill,/^#[0-9a-f]{6}$/i);
+        assert.ok(contrast(face,foreground)>=4.5,JSON.stringify({tone,face,foreground}));
+      }
+      check('action',t.buttonInk);
+      check('control',t.ink);
+      for(let i=0;i<4;i++){
+        const {action,letter}=studioColors(t,i);
+        check('selection',letter,letter);
+        check('action',t.buttonInk,action);
+      }
+    }
+  }
+});
+
+test('shared pixel signs have a visible silhouette and consistent two-ink paths',()=>{
+  const {marks,pixelMark}=require('../src/pixelMarks');
+  for(const key of ['magnifyingglass','speaker.wave.2.fill','pin','pin.fill','plus','checkmark.circle',
+    'waveform','chevron.right','chevron.left','gearshape','book','disc','link','stars','mail']){
+    assert.ok(pixelMark(key)?.[0],key);
+  }
+  assert.notDeepEqual(pixelMark('pin'),pixelMark('pin.fill'));
+  for(const [name,shape] of Object.entries(marks)){
+    assert.equal(shape.length,2);
+    for(const path of shape){
+      assert.match(path,/^(M\d+ \d+H\d+v1H\d+Z)*$/,name);
+      for(const [,start,y,end] of path.matchAll(/M(\d+) (\d+)H(\d+)/g)){
+        assert.ok(+start<+end&&+end<=16&&+y<16,name);
+      }
+    }
+  }
+});
+
+test('pixel UI, English reading and IPA choose independent fonts with safe fallbacks',()=>{
+  const {pixelName,typefaces,labelFace}=require('../src/typography');
+  const ios=typefaces('ios',true,false);
+  assert.equal(ios.body,pixelName);
+  assert.equal(labelFace(ios,'学习',ios.serif).fontFamily,pixelName);
+  assert.equal(labelFace(ios,'新词 40/20').fontWeight,'normal');
+  assert.equal(labelFace(ios,'Choose the missing word.').fontFamily,'Georgia');
+  assert.equal(labelFace(ios,['Tap to pin. ', 'History stays on this device.']).fontFamily,'Georgia');
+  assert.equal(labelFace(ios,'witness',ios.serif),null);
+  assert.equal(ios.serif,'Baskerville');
+  for(const str of ['/fliː/','[fɪt]','/bed/','[tip]','ˈwɪtnəs']){
+    assert.equal(labelFace(ios,str,ios.serif).fontFamily,'System');
+  }
+  assert.equal(typefaces('ios',false,false).body,'System');
+  assert.equal(typefaces('ios',true,true).body,'System');
+  assert.equal(typefaces('ios',true,true).latin,'System');
+  const font=fs.readFileSync(require.resolve('../assets/fonts/'+pixelName+'.ttf'));
+  assert.equal(font.readUInt32BE(0),0x10000);
+  assert.ok(font.includes(Buffer.from(pixelName,'utf16le').swap16()));
+  assert.match(require('../assets/fonts/licenses.json').pixel,/SIL OPEN FONT LICENSE/);
+});

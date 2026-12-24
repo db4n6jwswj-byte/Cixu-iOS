@@ -1,5 +1,5 @@
 import React,{memo,useCallback,useDeferredValue,useLayoutEffect,useMemo,useRef,useState} from 'react';
-import {Keyboard,PanResponder,StyleSheet,View,useWindowDimensions} from 'react-native';
+import {AppState,Keyboard,PanResponder,StyleSheet,View,useWindowDimensions} from 'react-native';
 import {Group,Host,RNHostView,TabView} from '@expo/ui/swift-ui';
 import {animation,Animation,ignoreSafeArea,tabViewStyle,tint} from '@expo/ui/swift-ui/modifiers';
 import {Scene,useTheme} from './ui';
@@ -7,8 +7,8 @@ import {Home} from './Pages';
 import {Library,Settings,Stats} from './NativeScreens.ios';
 import {tabSymbol} from './Symbols.ios';
 import {feedback} from './feedback';
-import {TabMotion,MovingHome} from './TabMotion.ios';
-import {gestureStart,trackSwipe,releasedTab} from './tabSwipe';
+import {TabMotion} from './TabMotion.ios';
+import {createTabTouch,gestureStart,trackSwipe,releasedTab,lookupDistance,cancelHomePress} from './tabSwipe';
 
 const tabs=[
   ['home','学习'],['library','词库'],['stats','统计'],['settings','设置'],
@@ -28,7 +28,6 @@ export function MainPages({route,setRoute,onSearch,panel,state,plan,now,onStart,
   const {height,width}=useWindowDimensions();
   const [pageChange,setPageChange]=useState(0);
   const channels=useRef([]);
-  const atTop=useRef(true);
   const latest=useRef(null);
   function choose(index,fromTabBar=false,ticked=false) {
     if (index<0||index>=tabs.length||index===route) return;
@@ -43,31 +42,48 @@ export function MainPages({route,setRoute,onSearch,panel,state,plan,now,onStart,
     lessMotion:t.lessMotion,reader:t.reader,count:tabs.length};
   const interaction=useMemo(()=>{
     let candidate=null,drag=null;
+    const touch=createTabTouch((route,locked)=>channels.current[route]?.(locked?0:null));
+    const {attempt}=touch;
     function reset() {
       if(drag?.axis==='y')panel.current?.cancel();
-      else if(drag?.axis==='x'&&drag.moved)channels.current[drag.route]?.(null);
+      touch.release();
       candidate=null;
       drag=null;
     }
     function move(event,g) {
       if(!drag)return;
+      if(drag.axis==='y')g=touch.sample(event.nativeEvent,g);
       if(g.numberActiveTouches!==1||drag.route!==latest.current.route){reset();return;}
       if(drag.axis==='y'){
-        panel.current?.move(drag.initialY+g.dy);
+        const dy=lookupDistance(drag,g);
+        if(dy==null){reset();return;}
+        panel.current?.move(dy);
         return;
       }
       const sample=trackSwipe(drag,g,event.nativeEvent.timestamp);
       if(!sample){reset();return;}
       if(sample.tick)feedback('detent');
       if(!latest.current.lessMotion){
-        drag.moved=true;
         channels.current[drag.route]?.(sample.offset);
       }
     }
     const handlers=PanResponder.create({
-      onMoveShouldSetPanResponder:(_,g)=>{
-        candidate=gestureStart(g,{...latest.current,atTop:atTop.current});
-        return !!candidate;
+      onStartShouldSetPanResponderCapture:(e,g)=>{
+        touch.begin(g,e.nativeEvent);
+        return false;
+      },
+      onMoveShouldSetPanResponderCapture:(e,g)=>{
+        const point=touch.sample(e.nativeEvent,g);
+        if(touch.observe(point,latest.current)==='y'){
+          candidate=gestureStart(point,latest.current,attempt);
+          if(candidate?.axis==='y')return true;
+        }
+        return false;
+      },
+      onMoveShouldSetPanResponder:(e,g)=>{
+        const point=touch.sample(e.nativeEvent,g);
+        candidate=gestureStart(point,latest.current,attempt);
+        return !!candidate||cancelHomePress(point,latest.current,attempt);
       },
       onPanResponderGrant:(event,g)=>{
         drag=candidate;
@@ -82,32 +98,41 @@ export function MainPages({route,setRoute,onSearch,panel,state,plan,now,onStart,
         const {onSearch,route,choose}=latest.current;
         if(drag.route!==route){reset();return;}
         if(drag.axis==='y'){
-          const dy=drag.initialY+g.dy;
+          const point=touch.sample(event.nativeEvent,g,true);
+          const dy=lookupDistance(drag,point);
+          if(dy==null){reset();return;}
           drag=null;
-          if(panel.current?.release(dy,g.vy))onSearch('gesture');
+          if(panel.current?.release(dy,point.vy))onSearch('gesture');
           return;
         }
-        const target=releasedTab(drag,event.nativeEvent.timestamp);
+        const lift=event.nativeEvent.changedTouches?.[0];
+        const target=releasedTab(drag,event.nativeEvent.timestamp,lift?.pageX,lift?.pageY);
         const ticked=drag.ticked;
         reset();
         if(target!==route)choose(target,false,ticked);
       },
+      onPanResponderTerminationRequest:()=>!drag,
       onPanResponderReject:reset,
       onPanResponderTerminate:reset,
     });
-    return {handlers,reset};
+    // A nested picker/chart can retain the responder through release.
+    return {handlers,reset,finishTouch:()=>{if(!drag)touch.release();}};
   },[panel]);
   useLayoutEffect(()=>interaction.reset(),[interaction,route,width,height,t.reader,t.lessMotion]);
+  useLayoutEffect(()=>{
+    const sub=AppState.addEventListener('change',state=>{if(state!=='active')interaction.reset();});
+    return ()=>sub.remove();
+  },[interaction]);
   const go=useCallback(index=>latest.current.choose(index),[]);
   const goHome=useCallback(()=>latest.current.choose(0),[]);
-  const onHomeScroll=useCallback(e=>{atTop.current=e.nativeEvent.contentOffset.y<2;},[]);
   // The page in view follows every change at once. The three behind it catch
   // up in a render of their own, which gives way to a touch.
   const live=useMemo(()=>({state,plan,now}),[state,plan,now]);
   const later=useDeferredValue(live);
   const at=index=>index===route?live:later;
   return <TabMotion.Provider value={channels}>
-    <View style={{flex:1,backgroundColor:t.paper}} {...interaction.handlers.panHandlers}>
+    <View style={{flex:1,backgroundColor:t.paper}} {...interaction.handlers.panHandlers}
+      onTouchEnd={interaction.finishTouch} onTouchCancel={interaction.reset}>
     <Host style={{flex:1}} colorScheme={t.dark?'dark':'light'} seedColor={t.accent}
       ignoreSafeArea="keyboard">
       <TabView selection={tabs[route][0]} onSelectionChange={value=>choose(tabs.findIndex(([key])=>key===value),true)}
@@ -117,15 +142,15 @@ export function MainPages({route,setRoute,onSearch,panel,state,plan,now,onStart,
             {index===0?<Group modifiers={[immersive]}>
               <RNHostView>
                 <View style={[styles.home,{minHeight:height}]} collapsable={false}>
-                  <Scene home/>
-                  <MovingHome style={styles.content}>
+                  {!t.festival&&<Scene home/>}
+                  <View style={styles.content}>
                     <HomePage {...at(0)} {...{onStart,onEndPractice,onSearch,onDeck,onBook,onAdd,onSpeak,onAbout,onDaily}}
-                      onRoute={go} onScroll={onHomeScroll}/>
-                  </MovingHome>
+                      onRoute={go}/>
+                  </View>
                 </View>
               </RNHostView>
             </Group>:index===1?<Library state={at(1).state} {...{onDetail,onSearch,onDeck,onAdd,onBook,onSpeak,onPriority,onDrill}}/>:
-              index===2?<StatsPage state={at(2).state} now={at(2).now} {...{onSearch,onHistory,onDaily}} onHome={goHome}/>:
+              index===2?<StatsPage state={at(2).state} now={at(2).now} {...{onSearch,onHistory,onDaily,onAbout}} onHome={goHome}/>:
                 <SettingsPage state={at(3).state} {...{onDeck,onSearch,onAdd,onData,onAbout,onGoal}}/>}
           </TabView.Tab>)}
       </TabView>

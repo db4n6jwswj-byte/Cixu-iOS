@@ -48,6 +48,41 @@ test('two legacy pending retries survive a lower goal and can still be undone in
   assert.deepEqual(previous(undoB,state.revision+2).items,[a,b]);
   assert.equal(round.items.length,7);
 });
+test('removing a superseded answer also removes its legacy retry and recalculates the other undo index',()=>{
+  let state=initialState(),round=startRound(state,'learn',state.homeDeck);
+  const [a,b,c,d,e]=round.items;
+  [state,round]=respond(state,round,1,true);
+  [state,round]=respond(state,round,1,true);
+  state=reduce(state,{type:'delete',id:a.id});
+  const fitted=fitRound(state,round,Date.now(),a.id);
+  assert.deepEqual(fitted.items.map(item=>item.id),[b.id,c.id,b.id,d.id,e.id]);
+  assert.equal(fitted.total,4);
+  assert.equal(fitted.position,1);
+  assert.equal(fitted.answers[0].inserted,2);
+  const reboot=restoreRound(hydrate(state),JSON.parse(JSON.stringify(fitted)));
+  assert.deepEqual(previous(reboot,state.revision+1).items,[b,c,d,e]);
+});
+test('partially superseded optional practice remains optional and preserves the next revealed attempt',()=>{
+  let state=initialState();
+  state=reduce(state,{type:'settings',settings:{goal:2}});
+  let round=startRound(state);
+  const [a,b]=round.items;
+  [state,round]=respond(state,round,1);
+  [state,round]=respond(state,round,1);
+  const practice=next(mark(practiceMisses(round),state,3));
+  const shown=mark(practice,state,3);
+  state=reduce(state,{type:'familiar',id:a.id,value:true});
+  const fitted=fitRound(state,shown,Date.now(),a.id);
+  assert.equal(fitted.total,1);
+  assert.equal(fitted.position,1);
+  assert.deepEqual(fitted.items.map(item=>item.id),[b.id,b.id]);
+  assert.equal(fitted.pending.practice,true);
+  assert.equal(fitted.pending.grade,3);
+  assert.deepEqual(restoreRound(hydrate(state),JSON.parse(JSON.stringify(fitted))),fitted);
+  const concealed=previous(fitted,state.revision);
+  assert.deepEqual(progress(concealed),{mode:'retry',index:0,total:1,canUndo:false});
+  assert.equal(history(state).find(event=>event.cardId===b.id).grade,1);
+});
 test('a full quota never discards an outstanding review in a mixed round',()=>{
   let state=initialState();
   const review=state.cards[0].id;

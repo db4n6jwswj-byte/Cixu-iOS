@@ -7,13 +7,18 @@ import {say,saySequence,stopVoice,warmVoice} from './src/pronunciation';
 import {ratingCue} from './src/feedbackPolicy';
 import {ThemeProvider, useTheme, Action, feedback, Label, Late, OnPanel, Raised, Scene} from './src/ui';
 import {MainPages} from './src/Navigation';
+import {createAxisLock} from './src/gestureAxis';
 import {apple} from './src/Apple';
 import {FormSheet} from './src/Sheets';
 import {Studio,WordPractice} from './src/Studio';
-import {makeRound} from './src/practiceDesk';
 import {FestivalMotionContext} from './src/seasonal';
 import {DayCards} from './src/DayCards';
+import {ReviewAgenda} from './src/ReviewOutlook';
+import {CardPanel} from './src/CardReading';
+import {VerdantiaWalk} from './src/VerdantiaWalk';
 import {WordAtlas} from './src/WordAtlas';
+import {SceneRoom} from './src/SceneRoom';
+import {sceneById} from './src/sceneCatalog';
 import {FestivalPicker} from './src/FestivalPicker';
 import {SearchSheet} from './src/SearchSheet';
 import {Study,WordDetail} from './src/Study';
@@ -28,7 +33,7 @@ import {studyPlan,beginSession,loadSessions,saveSessions,refreshSessions,nextOpt
 import {warmup,concealedMatch} from './src/dictionary';
 import {exampleDeck} from './src/exampleWords';
 import {useHomeWidgets} from './src/widgetBridge';
-import {sheets,initial as noSheet,settled,leaving} from './src/sheetStack';
+import {sheets,initial as noSheet,settled,leaving,backDistance,backOffset,backIntent} from './src/sheetStack';
 import {Preparation} from './src/preparation';
 import {Guard} from './src/guard';
 
@@ -66,22 +71,51 @@ function SheetStage({depth,busy,back,children}) {
     return ()=>slide.stop();
   },[depth,t.lessMotion,x]);
   const swipe=useMemo(()=>{
-    const reset=()=>Animated.spring(x,{toValue:0,stiffness:470,damping:39,mass:1,useNativeDriver:true}).start();
+    const intent=createAxisLock();
+    let origin,initial,at,cancelled;
+    const reset=()=>{
+      cancelled=true;
+      if(current.current.lessMotion)x.setValue(0);
+      else Animated.spring(x,{toValue:0,stiffness:535,damping:43,mass:.9,
+        overshootClamping:true,useNativeDriver:true}).start();
+    };
+    function follow({nativeEvent},g){
+      if(cancelled)return;
+      if(g.numberActiveTouches!==1||current.current.busy)return reset();
+      at=nativeEvent.timestamp;
+      const dx=backDistance(nativeEvent,origin,initial+g.dx);
+      if(!current.current.lessMotion)x.setValue(backOffset(dx));
+    }
     return PanResponder.create({
+      onStartShouldSetPanResponderCapture:({nativeEvent},g)=>{
+        if(g.numberActiveTouches!==1)return false;
+        origin=nativeEvent.touches?.[0]?.pageX??nativeEvent.pageX;
+        intent.reset();
+        return false;
+      },
       onMoveShouldSetPanResponderCapture:(_,g)=>floatingSearch&&current.current.depth>1&&
-        !current.current.busy&&!current.current.reader&&g.moveX-g.dx<23&&g.numberActiveTouches===1&&
-        g.dx>8&&g.dx>Math.abs(g.dy)*1.6,
-      onPanResponderMove:(_,g)=>{if(!current.current.lessMotion)x.setValue(Math.min(78,Math.max(0,g.dx*.44)));},
-      onPanResponderRelease:(_,g)=>{
+        !current.current.busy&&!current.current.reader&&origin<23&&g.numberActiveTouches===1&&
+        intent.update(g.dx,g.dy)==='x'&&g.dx>8,
+      onPanResponderGrant:(e,g)=>{
+        cancelled=false;
+        initial=backDistance(e.nativeEvent,origin,g.dx);
+        follow(e,g);
+      },
+      onPanResponderStart:(_,g)=>{if(g.numberActiveTouches>1)reset();},
+      onPanResponderTerminationRequest:()=>false,
+      onPanResponderMove:follow,
+      onPanResponderRelease:({nativeEvent},g)=>{
+        if(cancelled)return;
+        const dx=backDistance(nativeEvent,origin,initial+g.dx);
         // Settle in every case. Back may only ask about unsaved text, and then
         // this level stays.
         reset();
-        if(!current.current.busy&&g.dx>15&&g.dx+g.vx*95>75){feedback('select');current.current.back();}
+        if(!current.current.busy&&backIntent(dx,g.vx,nativeEvent.timestamp-at)){feedback('select');current.current.back();}
       },
       onPanResponderTerminate:reset,
     });
   },[x]);
-  return <View style={[styles.root,{backgroundColor:t.panel}]} onAccessibilityEscape={back}>
+  return <View style={[styles.root,{backgroundColor:apple&&!t.reduceGlass?t.panel+'c4':t.panel}]} onAccessibilityEscape={back}>
     <Animated.View style={[styles.root,{transform:[{translateX:x}]}]} {...swipe.panHandlers}>
       <OnPanel>{children}</OnPanel>
     </Animated.View>
@@ -280,6 +314,7 @@ function AppContent() {
   },[]);
   function show(type,sheet) {
     if (!move({type,panel:sheet})) return;
+    silence();
     feedback('select');Keyboard.dismiss();setError('');
   }
   const open=sheet=>show('open',sheet); // From a page or the search results.
@@ -310,13 +345,12 @@ function AppContent() {
     silence();
     open({type:'daily',memo:{day}});
   }
-  function libraryDrill(mode,cards) {
+  function libraryDrill(mode,cards,filterName) {
     if(studying||writing.current||covered()||!cards.length)return;
-    const questions=makeRound(cards,mode,5);
-    if(!questions.length){notify('筛选到的词还没有可用的双语例句。');return;}
-    silence();
-    open({type:'studio',memo:{mode,source:'library',ids:cards.map(c=>c.id),
-      session:{mode,questions,pos:0,trials:[],result:null,run:1}}});
+    if(sceneById(mode)?.action){
+      silence();open({type:mode,memo:{filter:cards.map(c=>c.id)}});return;
+    }
+    open({type:'studio',memo:{mode,source:'library',pool:'selection',filterName,ids:cards.map(c=>c.id)}});
   }
   function wordDrill(mode,card,row) {
     if(hidden||secret(card)||writing.current)return;
@@ -325,6 +359,7 @@ function AppContent() {
   }
   const openSearch=useCallback((source=undefined)=>{
     if (hidden||search||covered()||writing.current) {panel.current?.cancel();return;}
+    silence();
     move({type:'close'});
     if (source!=='gesture') feedback('select');
     setSearch(true);
@@ -334,16 +369,29 @@ function AppContent() {
   const pull=useRef(null);
   pull.current={ready:!!round?.pending&&!showing,top:t.top,openSearch};
   const studyPull=useMemo(()=>{
-    let startDy=0,dragging=false;
+    const {lookupContact}=require('./src/lookupGesture');
+    const intent=createAxisLock();
+    let startDy=0,dragging=false,blocked=false,sample;
     const cancel=()=>{
       if (dragging) panel.current?.cancel();
       dragging=false;
     };
     return PanResponder.create({
-      onMoveShouldSetPanResponder:(_,g)=>{
+      onStartShouldSetPanResponderCapture:(event,g)=>{
+        intent.reset();
+        sample=lookupContact(event.nativeEvent);
+        blocked=!pull.current.ready||g.numberActiveTouches!==1;
+        return false;
+      },
+      // Observe the first movement even if the word or a child button
+      // owns it. The same touch cannot grade horizontally and pull lookup.
+      onMoveShouldSetPanResponderCapture:(event,state)=>{
+        if(blocked||!sample)return false;
+        const g=sample(event.nativeEvent,state);
+        if(g.numberActiveTouches!==1||intent.update(g.dx,g.dy)==='x')blocked=true;
         const {ready,top}=pull.current;
-        if (!ready||g.numberActiveTouches!==1||
-            g.moveY-g.dy>=top+106||g.dy<=10||g.dy<=Math.abs(g.dx)*1.5) return false;
+        if (blocked||!ready||g.numberActiveTouches!==1||
+            g.moveY-g.dy>=top+106||g.dy<6||g.dy<=Math.abs(g.dx)*1.5) return false;
         // React Native resets dy to zero when granting the responder.
         startDy=g.dy;
         return true;
@@ -354,16 +402,22 @@ function AppContent() {
         panel.current?.move(startDy);
       },
       onPanResponderStart:(_,g)=>{if(g.numberActiveTouches>1)cancel();},
-      onPanResponderMove:(_,g)=>{
-        if (g.numberActiveTouches!==1) {cancel();return;}
-        if (dragging) panel.current?.move(startDy+g.dy);
+      onPanResponderMove:(event,state)=>{
+        if(!dragging)return;
+        const g=sample(event.nativeEvent,state);
+        if (g.numberActiveTouches!==1||!pull.current.ready) {cancel();return;}
+        panel.current?.move(g.absolute?g.dy:startDy+g.dy);
       },
-      onPanResponderRelease:(_,g)=>{
+      onPanResponderRelease:(event,state)=>{
         if (!dragging) return;
+        if(!pull.current.ready){cancel();return;}
         dragging=false;
-        const dy=startDy+g.dy;
+        const g=sample(event.nativeEvent,state,true);
+        const dy=g.absolute?g.dy:startDy+g.dy;
         if (panel.current?panel.current.release(dy,g.vy):(dy>64||dy>22&&g.vy>.5)) pull.current.openSearch('gesture');
       },
+      onPanResponderTerminationRequest:()=>!dragging,
+      onPanResponderReject:cancel,
       onPanResponderTerminate:cancel,
     });
   },[]);
@@ -523,10 +577,11 @@ function AppContent() {
     const cue=ratingCue(grade,!!pending,round.position===round.items.length-1);
     if (cue!=='complete') feedback(cue);
     const after=updated=>{
+      if (grade===0) silence();
       if (cue==='complete') feedback('complete');
       const rated=mark(round,updated,grade);
       if (grade===0) {
-        silence();setRound(next(rated));
+        setRound(next(rated));
       } else setRound(rated);
       // The Continue button replaces Know at the same coordinates, and the
       // correction replaces Forgot. A second tap from the same double tap must
@@ -562,11 +617,14 @@ function AppContent() {
     if (!activeSheet) return null;
     const pane={state,onSpeak:speak,onClose:close,onDetail:related,memo:activeSheet.memo};
     const explore=(type,card)=>{silence();push({type,card,memo:{}});};
-    if(activeSheet.type==='studio')return <Studio {...pane} onOpen={explore}/>;
+    if(activeSheet.type==='studio')return <Studio {...pane} now={now} onOpen={explore}/>;
     if(activeSheet.type==='exercise'&&!hidden)return <WordPractice {...activeSheet} onSpeak={speak} onClose={close}/>;
     if(activeSheet.type==='atlas'&&!hidden)return <WordAtlas {...pane} card={activeSheet.card}/>;
     if(activeSheet.type==='daily')return <DayCards {...pane}/>;
-    if(activeSheet.type==='festivals')return <FestivalPicker onClose={close}/>;
+    if(activeSheet.type==='agenda')return <ReviewAgenda {...pane} now={now}/>;
+    if(activeSheet.type==='verdantia')return <VerdantiaWalk {...pane} active={foreground&&sheet.phase==='open'&&!hidden}/>;
+    if(activeSheet.type==='festivals')return <FestivalPicker memo={pane.memo} onClose={close} onPlay={type=>explore(type)}/>;
+    if(sceneById(activeSheet.type)?.action&&!hidden)return <SceneRoom {...pane} initial={activeSheet.type} active={foreground&&sheet.phase==='open'}/>;
     if (activeSheet.type!=='detail')
       return <FormSheet key={stack.length+'-'+activeSheet.type} sheet={activeSheet} state={state} nested={stack.length>1} {...{editorGuard,onSwipe}} onUnsaved={setUnsaved}
         onClose={close} onData={transfer} onPush={push} onDetail={related} onSpeak={speak} onCommit={commit} busy={busy} error={error}/>;
@@ -600,7 +658,7 @@ function AppContent() {
     onAdd:()=>actions.current.open({type:'add'}),onDetail:card=>actions.current.detail(card),
     onPriority:(card,value)=>actions.current.onPriority(card,value),
     onDaily:day=>actions.current.dailyCards(day),
-    onDrill:(mode,cards)=>actions.current.libraryDrill(mode,cards),
+    onDrill:(mode,cards,filterName)=>actions.current.libraryDrill(mode,cards,filterName),
     onGoal:()=>actions.current.open({type:'goal'}),
     onHistory:(card,event)=>actions.current.open({type:'history',card,event}),
     onAbout:type=>actions.current.open({type,memo:{}}),onData:kind=>actions.current.transfer(kind),
@@ -640,7 +698,7 @@ function AppContent() {
     {floatingSearch&&state&&<SearchSheet panel={panel} open={search} {...{state,busy,notebookDeck,addFromSearch,undoSearchAdd,onPriority}} onSpeak={speak}
       onDetail={detail} onClose={closeSearch} active={search&&!activeSheet}/>}
     <Toast text={activeSheet?'':message}/>
-    {apple?<apple.PanelSheet key={sheet.id} {...{t,state,stack}} open={!!activeSheet} locked={busy||unsaved}
+    {apple?<apple.PanelSheet key={sheet.id} {...{t,state,stack}} open={!!activeSheet} locked={busy||unsaved} onBack={close}
       onLeave={()=>{if (move({type:'close',id:sheet.id})) swiped();}} onGone={()=>{
         // SwiftUI may report the end of a swipe before its beginning.
         const early=sheetNow.current.phase==='open';
@@ -652,9 +710,10 @@ function AppContent() {
     </apple.PanelSheet>:showing&&<Modal visible transparent={search} presentationStyle={search?'overFullScreen':'pageSheet'}
       animationType={search||t.lessMotion?'none':'slide'} onRequestClose={activeSheet?close:closeSearch}>
       {search&&<SearchSheet {...{state,busy,notebookDeck,addFromSearch,undoSearchAdd,onPriority}} onSpeak={speak} onDetail={detail} onClose={closeSearch} active={!activeSheet}/>}
-      {activeSheet&&<SheetStage depth={stack.length} busy={busy} back={close}>
-        {renderSheet()}
-      </SheetStage>}
+      {activeSheet&&<CardPanel t={t} inline open type={activeSheet.type} depth={stack.length}
+        locked={busy||unsaved} onLeave={close}>
+        <SheetStage depth={stack.length} busy={busy} back={close}>{renderSheet()}</SheetStage>
+      </CardPanel>}
     </Modal>}
   </View>;
 }

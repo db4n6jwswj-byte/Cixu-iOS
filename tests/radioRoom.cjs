@@ -1,0 +1,66 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {radioCues,radioPlayer}=require('../src/radioQueue');
+
+const items=[{card:{word:'overlook'},line:{en:'Do not overlook the risks.'}},
+  {card:{word:'custom'},line:{en:' '}},
+  {card:{word:'rough'},line:{en:'The estimate was rough.'}}];
+test('radio playlists start at the requested track and skip missing examples without shifting cues',()=>{
+  const before=JSON.stringify(items);
+  const full=radioCues(items,0,true,true);
+  assert.deepEqual(full.map(v=>v.index),[0,0,1,2,2]);
+  assert.deepEqual(full.map(v=>v.example),[false,true,false,false,true]);
+  assert.deepEqual(radioCues(items,1,true,true),full.slice(2));
+  assert.deepEqual(radioCues(items,0,true,false),full.slice(0,2));
+  assert.deepEqual(radioCues(items,0,false,true).map(v=>v.text),['overlook','custom','rough']);
+  assert.deepEqual(radioCues(items,2,false,false).map(v=>v.text),['rough']);
+  assert.equal(before,JSON.stringify(items));
+});
+test('a delayed finish cannot override a seek or a stop',async()=>{
+  const events=[],jobs=[];
+  const player=radioPlayer(()=>events.push('stop'));
+  function launch(from){
+    return player.play(radioCues(items,from,true,true),.8,(texts,opts)=>new Promise(resolve=>jobs.push({texts,opts,resolve})),
+      cue=>events.push(cue.text),ok=>events.push(ok?'end':'error'));
+  }
+  const first=launch(0);
+  assert.equal(jobs[0].opts.rate,.8);
+  jobs[0].opts.onStep(0);
+  const next=launch(1);
+  jobs[0].opts.onStep(1);jobs[0].resolve(true);
+  await first;
+  assert.deepEqual(events,['overlook','stop']);
+  jobs[1].opts.onStep(1);player.stop();player.stop();
+  jobs[1].opts.onStep(2);jobs[1].resolve(false);
+  await next;
+  assert.deepEqual(events,['overlook','stop','rough','stop']);
+});
+test('playback ends only on actual narration success and failure stays retryable',async()=>{
+  const player=radioPlayer(()=>assert.fail('nothing active'));
+  const results=[];
+  for(const speak of [async()=>false,async()=>{throw Error('missing audio');},async()=>true]){
+    await player.play(radioCues(items,0,false,true),1,speak,()=>{},ok=>results.push(ok));
+  }
+  assert.deepEqual(results,[false,false,true]);
+  player.stop();
+});
+test('shadowing echoes every available cue before moving on, including single-track replay',async()=>{
+  const cues=radioCues(items,0,true,true,true);
+  assert.deepEqual(cues.map(c=>[c.index,c.example,c.pass]),[
+    [0,false,1],[0,false,2],[0,true,1],[0,true,2],
+    [1,false,1],[1,false,2],[2,false,1],[2,false,2],[2,true,1],[2,true,2],
+  ]);
+  assert.deepEqual(radioCues(items,1,false,false,true).map(s=>s.text),['custom','custom']);
+  const player=radioPlayer(()=>{}),events=[];
+  await player.play(cues,.8,async(texts,options)=>{
+    assert.equal(options.gapMs,2800);
+    assert.equal(options.rate,.8);
+    assert.equal(texts[0],texts[1]);
+    options.onStep(0);
+    player.stop();
+    options.onStep(1);
+    return true;
+  },cue=>events.push(cue.pass),()=>events.push('finish'));
+  assert.deepEqual(events,[1]);
+});

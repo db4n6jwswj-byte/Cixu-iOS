@@ -56,7 +56,7 @@ export function DeckInput({value,onChange,books}) {
   const [open,setOpen]=useState(false);
   return <>
     <TextInput accessibilityLabel="导入到词库" value={value} onChangeText={onChange}
-      autoCorrect={false} autoCapitalize="none" style={[styles.field,{color:t.ink,fontFamily:t.body,backgroundColor:t.soft}]}/>
+      autoCorrect={false} autoCapitalize="none" style={[styles.field,{color:t.ink,fontFamily:t.system,backgroundColor:t.soft}]}/>
     {books.length>0&&<Pressable accessibilityRole="button" accessibilityState={{expanded:open}} onPress={()=>setOpen(!open)}
       style={{minHeight:44,justifyContent:'center'}}>
       <Label style={{color:t.accent}}>{open?'收起已有词库':'选取已有词库'}</Label>
@@ -70,7 +70,7 @@ export function GoalInput({value,onChange,presets}) {
   return <>
     <TextInput accessibilityLabel="每天最多学习的新词数" value={value} keyboardType="number-pad"
       onChangeText={v=>onChange(v.replace(/[^0-9]/g,'').slice(0,3))}
-      style={[styles.field,{color:t.ink,fontFamily:t.body,backgroundColor:t.soft}]}/>
+      style={[styles.field,{color:t.ink,fontFamily:t.system,backgroundColor:t.soft}]}/>
     <View style={{flexDirection:'row',justifyContent:'space-between',gap:6}}>
       {presets.map(n=><Pressable key={n} onPress={()=>onChange(String(n))} accessibilityRole="button"
         accessibilityState={{selected:Number(value)===n}} style={[styles.goal,{backgroundColor:Number(value)===n?t.accent:t.soft}]}>

@@ -1,5 +1,6 @@
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
-import {ActivityIndicator,Animated,Easing,Platform,Pressable,ScrollView,StyleSheet,useWindowDimensions,View} from 'react-native';
+import {ActivityIndicator,Animated,Easing,Platform,Pressable,StyleSheet,useWindowDimensions,View} from 'react-native';
+import {PanelScroll} from './PanelScroll';
 import Svg,{Circle,ClipPath,Defs,Ellipse,G,Path,RadialGradient,Rect,Stop} from 'react-native-svg';
 import {Label,Glyph,IconButton,pressedText,useTheme} from './ui';
 import {feedback} from './feedback';
@@ -179,7 +180,7 @@ function FindWord({cards,visit}) {
   return <View style={s.find}>
     <SearchField ref={input} value={text} onChangeText={value=>{ticket.current++;setText(value);}}
       placeholder="英文单词或中文释义" onSubmit={submit}/>
-    <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" automaticallyAdjustKeyboardInsets>
+    <PanelScroll keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" automaticallyAdjustKeyboardInsets>
       {!!term&&found?.term===term&&!results?.length&&<Label style={[s.tip,{color:t.muted}]}>
         {found.error?'离线词典暂时不可用':'没有找到这个词'}
       </Label>}
@@ -192,7 +193,7 @@ function FindWord({cards,visit}) {
         </View>
         <Label numberOfLines={1} style={{color:t.muted,fontSize:14}}>{commonMeaning(item).meaning}</Label>
       </Pressable>)}
-    </ScrollView>
+    </PanelScroll>
   </View>;
 }
 
@@ -285,18 +286,18 @@ export function WordAtlas({state,card,onDetail,onSpeak,onClose,memo}) {
     if (find) {feedback('select');setFind(false);}
     else onClose();
   }
-  return <View style={[s.root,{backgroundColor:t.panel}]} onAccessibilityEscape={close}>
+  return <View style={[s.root,{backgroundColor:t.reduceGlass?t.panel:t.panel+'42'}]} onAccessibilityEscape={close}>
     <View style={s.header}>
-      <IconButton name="chevron.left" size={19} label={find?'取消选词':'返回'} onPress={close}/>
+      <IconButton glass name="chevron.left" size={19} label={find?'取消选词':'返回'} onPress={close}/>
       <View style={s.identity}>
         <Dipper color={colors.paper}/>
         <Label accessibilityRole="header" style={s.title}>{find?'选择中心词':'词汇星图'}</Label>
       </View>
-      <IconButton name={find?'xmark':'magnifyingglass'} size={20} label={find?'收起搜索':'搜索中心词'}
+      <IconButton glass name={find?'xmark':'magnifyingglass'} size={20} label={find?'收起搜索':'搜索中心词'}
         onPress={()=>{feedback('select');setFind(!find);}}/>
     </View>
     {find?<FindWord cards={state.cards} visit={visit}/>:
-      <ScrollView ref={scroll} contentInsetAdjustmentBehavior="never"
+      <PanelScroll ref={scroll} contentInsetAdjustmentBehavior="never"
         contentContainerStyle={[s.content,{paddingBottom:Math.max(t.bottom,18)+24}]}>
         {trail.length>1&&<View style={s.trail}>
           <Pressable accessibilityRole="button" accessibilityLabel={'回到起始词 '+trail[0].card.word}
@@ -342,7 +343,7 @@ export function WordAtlas({state,card,onDetail,onSpeak,onClose,memo}) {
               <Label style={{color:t.accent}}>{result.error?'再试一次':'换个词探索'}</Label>
             </Pressable>
           </View>}
-      </ScrollView>}
+      </PanelScroll>}
   </View>;
 }
 

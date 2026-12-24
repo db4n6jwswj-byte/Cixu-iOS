@@ -5,6 +5,7 @@ import {readPreference,writePreference} from './preferences';
 import {playCompletionSound,stopCompletionSound} from './pronunciation';
 
 const engine=createFeedback(Haptics,()=>AppState.currentState==='active',()=>performance.now());
+AppState.addEventListener?.('change',state=>{if(state!=='active')engine.interrupt();});
 let enabled,lastCue=-Infinity;
 export function getCompletionSound(){
   if(enabled===undefined){
@@ -29,3 +30,5 @@ export function feedback(event='select',preview=false){
   void playCompletionSound();
 }
 export const setFeedbackMode=engine.configure;
+export const keyDown=engine.keyDown;
+export const pressKey=engine.press;

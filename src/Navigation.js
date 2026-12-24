@@ -2,6 +2,9 @@ import React, {useMemo, useRef, useState} from 'react';
 import {Animated, Easing, Keyboard, PanResponder, Platform, Pressable, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {feedback, Glass, Glyph, Label, Scene, useTheme} from './ui';
 import {Home, Library, Settings, Stats} from './Pages';
+import {createAxisLock} from './gestureAxis';
+import {createTabTouch,gestureStart,lookupDistance,cancelHomePress} from './tabSwipe';
+import {lookupDrag,moveLookup,releaseLookup} from './lookupGesture';
 
 const tabs=[['学习','rectangle.stack',Home],['词库','book.closed',Library],['统计','chart.bar',Stats],['设置','gearshape',Settings]];
 const driver=Platform.OS!=='web';
@@ -20,8 +23,10 @@ function Dock({route,onChoose}) {
     const {left,step}=info.current;
     return Math.max(0,Math.min(3,Math.floor((x-left)/step)));
   }
+  const intent=useMemo(createAxisLock,[]);
   const handlers=useMemo(()=>PanResponder.create({
-    onMoveShouldSetPanResponderCapture:(_,g)=>Math.abs(g.dx)>6&&Math.abs(g.dx)>Math.abs(g.dy),
+    onStartShouldSetPanResponderCapture:()=>{intent.reset();return false;},
+    onMoveShouldSetPanResponderCapture:(_,g)=>g.numberActiveTouches===1&&intent.update(g.dx,g.dy)==='x',
     onPanResponderGrant:(_,g)=>setHover(at(g.moveX)),
     onPanResponderMove:(_,g)=>setHover(at(g.moveX)),
     onPanResponderRelease:(_,g)=>{
@@ -36,7 +41,7 @@ function Dock({route,onChoose}) {
       easing:Easing.out(Easing.cubic),useNativeDriver:driver}).start();
   },[active,hover,t.lessMotion,step]);
   return <View pointerEvents="box-none" style={[styles.dock,{bottom:Math.max(13,t.bottom-6)}]}>
-    <Glass radius={33} style={{width:barWidth,padding:5}}>
+    <Glass tone="dock" radius={33} style={{width:barWidth,padding:5}}>
       <View style={styles.tabs} {...handlers.panHandlers} onLayout={e=>setWidth(e.nativeEvent.layout.width)}>
         {!!width&&<Animated.View pointerEvents="none" style={[styles.lens,{backgroundColor:t.soft,width:step,
           transform:[{translateX:lens}]}]}/>}
@@ -52,7 +57,7 @@ function Dock({route,onChoose}) {
 
 export function MainPages({route,setRoute,onSearch,...props}) {
   const t=useTheme();
-  const {width}=useWindowDimensions();
+  const {width,height}=useWindowDimensions();
   const offset=useRef(new Animated.Value(0)).current;
   const [peek,setPeek]=useState(null);
   const [visited,remember]=useState([route]);
@@ -61,7 +66,11 @@ export function MainPages({route,setRoute,onSearch,...props}) {
   const state=useRef(null);
   const base=useRef(0);
   const dragAxis=useRef('');
+  const [frozen,freeze]=useState(null);
+  const touch=useMemo(()=>createTabTouch((route,hold)=>freeze(hold?route:null)),[]);
+  const homePull=useRef(null);
   const pull=useRef(new Animated.Value(0)).current;
+  const previewPull=useRef(null);
   const preview=useRef(null);
   const cancel=()=>{
     motion.current?.stop();
@@ -90,36 +99,90 @@ export function MainPages({route,setRoute,onSearch,...props}) {
       showPreview(null);
     });
   }
-  state.current={route,width,choose,onSearch,top:t.top};
+  state.current={route,width,height,choose,onSearch,top:t.top,bottom:t.bottom,reader:t.reader};
+  function cancelPull(){
+    touch.release();
+    dragAxis.current='';
+    homePull.current=null;
+    previewPull.current=null;
+    pull.setValue(0);
+  }
+  function followPull(g){
+    const dy=lookupDistance(homePull.current,g);
+    if(dy==null||g.numberActiveTouches!==1||base.current!==state.current.route){cancelPull();return;}
+    const drag=previewPull.current;
+    moveLookup(drag,dy);
+    pull.setValue(drag.value);
+  }
   const handlers=useMemo(()=>PanResponder.create({
-    onMoveShouldSetPanResponder:(_,g)=>{
+    onStartShouldSetPanResponderCapture:(event,g)=>{
+      touch.begin(g,event.nativeEvent);
+      return false;
+    },
+    onMoveShouldSetPanResponderCapture:(event,g)=>{
+      if(!motion.current)touch.observe(touch.sample(event.nativeEvent,g),state.current);
+      return false;
+    },
+    onMoveShouldSetPanResponder:(event,stateAtMove)=>{
+      const g=touch.sample(event.nativeEvent,stateAtMove);
       const {route,top}=state.current;
-      if (g.numberActiveTouches!==1||motion.current) return false;
-      if (g.dy>10 && g.dy>Math.abs(g.dx)*1.6 && (g.y0<top+91||scroll.current[route]<2)) {
+      if (state.current.reader||motion.current) return false;
+      if(route===0){
+        homePull.current=gestureStart(g,state.current,touch.attempt);
+        if(!homePull.current)return cancelHomePress(g,state.current,touch.attempt);
         dragAxis.current='y';return true;
       }
-      if (Math.abs(g.dx)>11&&Math.abs(g.dx)>Math.abs(g.dy)*1.45) {
+      homePull.current=null;
+      const axis=touch.observe(g,state.current);
+      if (axis==='y'&&g.dy>10 && g.dy>Math.abs(g.dx)*1.6 && (g.moveY-g.dy<top+91||scroll.current[route]<2)) {
+        homePull.current={route,initialX:g.dx,initialY:g.dy};
+        dragAxis.current='y';return true;
+      }
+      if (axis==='x'&&Math.abs(g.dx)>7) {
         dragAxis.current='x';return true;
       }
       return false;
     },
-    onPanResponderGrant:()=>{base.current=state.current.route;},
-    onPanResponderMove:(_,g)=>{
-      const {width}=state.current;
-      if (dragAxis.current==='y') {
-        pull.setValue(Math.min(1,Math.max(0,g.dy/110)));
-        return;
+    onPanResponderGrant:(event,g)=>{
+      base.current=state.current.route;
+      if(dragAxis.current==='y'){
+        const drag=lookupDrag(false,67);
+        previewPull.current=drag;
+        drag.start=0;
+        pull.stopAnimation(value=>{
+          if(previewPull.current===drag&&drag.position==null)drag.start=value;
+        });
+        followPull(touch.sample(event.nativeEvent,g));
       }
+    },
+    onPanResponderStart:(_,g)=>{
+      if(g.numberActiveTouches<=1)return;
+      if(dragAxis.current==='x')state.current.choose(base.current,true);
+      cancelPull();
+    },
+    onPanResponderMove:(event,g)=>{
+      if(!dragAxis.current)return;
+      const {width}=state.current;
+      if (dragAxis.current==='y')return followPull(touch.sample(event.nativeEvent,g));
       const direction=Math.sign(g.dx);
       const dest=base.current-direction;
       const valid=direction!==0&&dest>=0&&dest<tabs.length;
       showPreview(valid?dest:null);
       offset.setValue(valid?Math.max(-width,Math.min(g.dx,width)):g.dx*.12);
     },
-    onPanResponderRelease:(_,g)=>{
+    onPanResponderRelease:(event,g)=>{
+      touch.release();
+      if(!dragAxis.current)return;
       if(dragAxis.current==='y') {
-        if(g.dy>81||(g.dy>24&&g.vy>.5))state.current.onSearch();
-        Animated.timing(pull,{toValue:0,duration:180,useNativeDriver:driver}).start();
+        const point=touch.sample(event.nativeEvent,g,true);
+        const dy=lookupDistance(homePull.current,point);
+        const drag=previewPull.current;
+        homePull.current=null;
+        previewPull.current=null;
+        const open=dy!=null&&base.current===state.current.route&&!state.current.reader&&
+          releaseLookup(drag,dy,point.vy).commit;
+        if(open)state.current.onSearch();
+        Animated.timing(pull,{toValue:0,duration:open?0:145,useNativeDriver:driver}).start();
       } else {
         const pass=Math.abs(g.dx)>28||(Math.abs(g.dx)>15&&Math.abs(g.vx)>.46);
         const target=base.current-Math.sign(g.dx);
@@ -127,10 +190,15 @@ export function MainPages({route,setRoute,onSearch,...props}) {
       }
       dragAxis.current='';
     },
-    onPanResponderTerminate:()=>{pull.setValue(0);state.current.choose(base.current,true);dragAxis.current='';},
+    onPanResponderTerminationRequest:()=>dragAxis.current!=='x',
+    onPanResponderReject:cancelPull,
+    onPanResponderTerminate:()=>{
+      if(dragAxis.current==='x')state.current.choose(base.current,true);
+      cancelPull();
+    },
   }),[]);
   return <View style={styles.stage}>
-    <View style={styles.stage} {...handlers.panHandlers}>
+    <View style={styles.stage} {...handlers.panHandlers} onTouchEnd={touch.release} onTouchCancel={touch.release}>
       {tabs.map(([,name,Page],i)=>{
         if (!visited.includes(i)&&i!==route&&i!==peek) return null;
         const current=i===route,shown=current||i===peek;
@@ -138,16 +206,16 @@ export function MainPages({route,setRoute,onSearch,...props}) {
         return <Animated.View key={name} accessibilityElementsHidden={!current} importantForAccessibility={current?'auto':'no-hide-descendants'}
           pointerEvents={current?'auto':'none'} style={[StyleSheet.absoluteFill,!shown&&{display:'none'},
             {transform:[{translateX:position}]}]}>
-          <Scene home={i===0} readingList={i===1||i===2}/>
+          {(i!==0||!t.festival)&&<Scene home={i===0} readingList={i===1||i===2} route={i}/>}
           <View style={styles.width}>
-            <Page {...props} onSearch={onSearch} onRoute={choose}
-              onScroll={e=>{scroll.current[i]=Math.max(0,e.nativeEvent.contentOffset.y);}}/>
+            <Page {...props} scrollEnabled={frozen!==i} onSearch={onSearch} onRoute={choose}
+              {...i===0?{}:{onScroll:e=>{scroll.current[i]=Math.max(0,e.nativeEvent.contentOffset.y);}}}/>
           </View>
         </Animated.View>;
       })}
-      <Animated.View pointerEvents="none" style={[styles.pull,{top:t.top,opacity:pull,
+      <Animated.View pointerEvents="none" style={[styles.pull,{top:t.top,opacity:pull.interpolate({inputRange:[0,.45],outputRange:[0,1],extrapolate:'clamp'}),
         transform:[{translateY:pull.interpolate({inputRange:[0,1],outputRange:[-38,29]})}]}]}>
-        <Glass radius={24} style={styles.indicator}><Glyph name="magnifyingglass" color={t.accent} size={21}/></Glass>
+        <Glass tone="lens" radius={24} style={styles.indicator}><Glyph name="magnifyingglass" color={t.accent} size={21}/></Glass>
       </Animated.View>
     </View>
     <Dock route={route} onChoose={choose}/>

@@ -2,6 +2,7 @@ import React from 'react';
 import {StyleSheet,Text,View} from 'react-native';
 import {Image} from 'expo-image';
 import {LinearGradient} from 'expo-linear-gradient';
+import Svg,{Path} from 'react-native-svg';
 import {feedback} from './feedback';
 import {Appear,Tile} from './ui';
 import {wallpapers} from './wallpapers';
@@ -30,7 +31,11 @@ export function WallpaperPicker({t}) {
               {source?<Image source={source} contentFit="cover" accessible={false}
                 enforceEarlyResizing allowDownscaling style={StyleSheet.absoluteFill}/>:<IcePreview dark={t.dark}/>}
             </View>
-            <Appear shown={checked} style={[StyleSheet.absoluteFill,styles.ring,{borderColor:t.accent}]}/>
+            <Appear shown={checked} style={StyleSheet.absoluteFill}>
+              <Svg width="100%" height="100%" viewBox="0 0 48 56" preserveAspectRatio="none" accessible={false}>
+                <Path fill={t.accent} d="M0 3h3V0h11v2H5v2H2v10H0z M48 3h-3V0H34v2h9v2h3v10h2z M0 53h3v3h11v-2H5v-2H2V42H0z M48 53h-3v3H34v-2h9v-2h3V42h2z"/>
+              </Svg>
+            </Appear>
           </View>
           <Text numberOfLines={1} maxFontSizeMultiplier={1.5} adjustsFontSizeToFit
             style={[styles.name,{fontFamily:t.body,fontWeight:checked?'600':'400',color:checked?t.accent:t.muted}]}>
@@ -49,7 +54,6 @@ const styles=StyleSheet.create({
   row:{width:'100%',flexDirection:'row',justifyContent:'center'},
   choice:{flex:1,minWidth:44,minHeight:44,maxWidth:88,alignItems:'center',gap:3},
   preview:{width:'96%',maxWidth:67,aspectRatio:.85,padding:4},
-  crop:{flex:1,borderRadius:11,borderCurve:'continuous',overflow:'hidden'},
-  ring:{borderRadius:15,borderCurve:'continuous',borderWidth:2},
+  crop:{flex:1,borderRadius:8,borderCurve:'continuous',overflow:'hidden'},
   name:{fontSize:12,lineHeight:17},
 });

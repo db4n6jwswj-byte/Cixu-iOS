@@ -1,6 +1,8 @@
 import React from 'react';
 import {SymbolView} from 'expo-symbols';
-import {Image} from '@expo/ui/swift-ui';
+import {PixelGlyph} from './PixelGlyph';
+import {pixelMark} from './pixelMarks';
+import {Image,RNHostView} from '@expo/ui/swift-ui';
 import {accessibilityHidden} from '@expo/ui/swift-ui/modifiers';
 
 export function Mark({t,name,size=20,color=t.accent,style=undefined,weight=/** @type {import('expo-symbols').SymbolWeight} */ ('medium')}) {
@@ -9,6 +11,9 @@ export function Mark({t,name,size=20,color=t.accent,style=undefined,weight=/** @
 }
 
 export function SwiftMark({t,name,size=20,color=t.accent}) {
+  if(pixelMark(name))return <RNHostView matchContents>
+    <PixelGlyph name={name} size={size} color={color}/>
+  </RNHostView>;
   return <Image systemName={name} color={color} size={size} modifiers={[accessibilityHidden()]}/>;
 }
 

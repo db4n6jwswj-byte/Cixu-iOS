@@ -6,7 +6,9 @@ import {examDecks,deckTaken,examImport} from './examDecks';
 import {DeckInput, DeckPicker, FormButton, FormText, GoalInput, Group, SettingsForm, VoiceInput} from './FormControls';
 import {stopVoice} from './pronunciation';
 import {feedback} from './feedback';
-import notices from '../assets/notices.json';
+import sources from '../assets/notices.json';
+import fonts from '../assets/fonts/licenses.json';
+const notices={...sources,...fonts};
 
 const titles={deck:'选择词库',add:'添加到词库',import:'导入词库',restore:'恢复备份',goal:'每日新词',
   credits:'来源与鸣谢',history:'学习记录',voice:'朗读声音'};
@@ -19,7 +21,7 @@ function Field({label,value,onChangeText,multiline=false,english=false}) {
     <Label style={{color:t.muted,fontSize:14}}>{label}</Label>
     <TextInput accessibilityLabel={label} value={value} onChangeText={onChangeText}
       autoCorrect={!english} autoCapitalize={english?'none':'sentences'}
-      multiline={multiline} style={[styles.field,{color:t.ink,fontFamily:t.body,backgroundColor:t.soft},multiline&&{minHeight:76,textAlignVertical:'top'}]}/>
+      multiline={multiline} style={[styles.field,{color:t.ink,fontFamily:t.system,backgroundColor:t.soft},multiline&&{minHeight:76,textAlignVertical:'top'}]}/>
   </View>;
 }
 const editedText=(value,original)=>(value||'').trim()!==(original||'').trim();
@@ -95,7 +97,7 @@ const papers=[
 const licenses=[
   ['wordnet','WordNet 英文释义与同义词'],['profile','词形与词汇等级'],
   ['examples','双语例句'],['dictionary','ECDICT 英汉词典'],['phonetics','英式发音词表'],['alba','Alba 英式发音'],
-  ['scp','SCP 图像与档案'],['book','词库来源'],['exams','考试词库来源'],['program','程序与调度器许可'],
+  ['pixel','像素字体 · Fusion Pixel'],['scp','SCP 图像与档案'],['book','词库来源'],['exams','考试词库来源'],['program','程序与调度器许可'],
 ].filter(([id])=>notices[id]?.trim());
 const summary='《十年高考阅读进阶》收录 '+require('./readingBook').count.toLocaleString('en-US')+' 个词。双语例句选自公开语料和词序原创内容。';
 function Sources() {

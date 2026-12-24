@@ -70,6 +70,46 @@ test('early review can be cancelled with the exact schedule and history intact',
   assert.deepEqual(find(cancelled,third).schedule,find(original,third).schedule);
 });
 
+test('unpinning the sole early review removes the suspended shortcut, including older bookmarks',()=>{
+  const original=rate(base,first,3,day(0,8));
+  const early=pin(original,first);
+  const paused=beginSession(early,[],'review',now);
+  assert.equal(paused[0].items[0].id,first);
+  const cancel={type:'priority',id:first,value:false};
+  const s=reduce(early,cancel,now);
+  const groups=refreshSessions(paused,s,cancel,now);
+  assert.deepEqual(groups,[]);
+  assert.equal(studyPlan(s,groups,now).review.first,undefined);
+  assert.equal(beginSession(s,groups,'review',now),null);
+  assert.equal(saveSessions(groups),null);
+  const old=JSON.parse(saveSessions([{...paused[0],revision:s.revision}]));
+  assert.deepEqual(loadSessions(roundtrip(s),old,now),[]);
+  assert.equal(beginSession(s,groups,'review',day(1))[0].items[0].id,first);
+  assert.deepEqual(find(s,first).schedule,find(original,first).schedule);
+  assert.deepEqual(history(s),history(original));
+});
+
+test('unpinning one early review preserves a pending reveal and reviews already due',()=>{
+  let s=rate(rate(rate(base,first,3,day(0,8)),second,3,day(-2)),third,3,day(-3));
+  s=pin(pin(pin(s,first),second),third);
+  const [review]=beginSession(s,[],'review',now);
+  assert.deepEqual(review.items.map(item=>item.id),[third,second,first]);
+  s=rate(s,third,1);
+  let groups=[mark(review,s,1)];
+  const pending=groups[0].pending;
+  for(const id of [first,second]){
+    const cancel={type:'priority',id,value:false};
+    s=reduce(s,cancel,now);
+    groups=refreshSessions(groups,s,cancel,now);
+  }
+  const [restored]=loadSessions(roundtrip(s),JSON.parse(saveSessions(groups)),now);
+  assert.deepEqual(restored.pending,pending);
+  assert.equal(restored.total,2);
+  assert.deepEqual(restored.items.map(item=>item.id),[third,second]);
+  assert.equal(next(restored).position,1);
+  assert.deepEqual(ids(s,'review'),[second]);
+});
+
 test('answers consume priority and undo restores the exact rank, due date and history',()=>{
   for (const start of [base,rate(base,third,3,day(0,8))]) {
     const queued=pin(start,third);

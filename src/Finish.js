@@ -1,6 +1,8 @@
 import React, {useLayoutEffect,useRef, useState} from 'react';
-import {Animated, Easing, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View, useWindowDimensions} from 'react-native';
-import {Action, Appear, Glyph, IconButton, Label, pressedText, useTheme} from './ui';
+import {Animated, Easing, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions} from 'react-native';
+import {Action, Appear, Glass, IconButton, Label, pressedText, useTheme} from './ui';
+import {PixelMark,StudyTrack} from './StudyPixels';
+import {FestivalStamp} from './FestivalStamp';
 import {missedItems} from './round';
 import {feedback} from './feedback';
 import {commonMeaning} from './meaningGuide';
@@ -56,7 +58,7 @@ export function Finish({round,state,onHome,onMore,onUndo,onDetail,onSpeak,busy,m
   // not leave the group, start something else, or show an answer.
   const switched=useRef(-Infinity);
   const turn=value=>{switched.current=performance.now();setInSpelling(value);};
-  const steady=action=>(...args)=>{if (performance.now()-switched.current>=350) action(...args);};
+  const steady=action=>(...args)=>performance.now()-switched.current>=350?action(...args):false;
   const arrival=useRef(new Animated.Value(t.lessMotion?1:0)).current;
   useLayoutEffect(()=>{
     if (t.lessMotion) {arrival.setValue(1);return;}
@@ -83,18 +85,18 @@ export function Finish({round,state,onHome,onMore,onUndo,onDetail,onSpeak,busy,m
   const early=()=>performance.now()-revealed.current<350;
   // Return only checks this word. A second submit must never skip feedback.
   const check=(value=input)=>{
-    if (checked||!value.trim()) return;
+    if (checked||!value.trim()) return false;
     feedback(normalize(value.trim())===normalize(active.word.trim())?'know':'miss');
     setInput(value);
     reveal();
   };
   const retry=()=>{
-    if (early()) return;
+    if (early()) return false;
     setChecked(false);
     field.current?.focus();
   };
   const next=()=>{
-    if (!checked||early()) return;
+    if (!checked||early()) return false;
     feedback(spelling+1<options.length?'next':'select');
     if (spelling+1<options.length) setSpelling(spelling+1);
     else {turn(false);setSpelling(0);}
@@ -108,26 +110,32 @@ export function Finish({round,state,onHome,onMore,onUndo,onDetail,onSpeak,busy,m
     onAccessibilityEscape={back}>
       <View style={[styles.toolbar,{paddingTop:Math.max(t.top,8)}]}>
         <IconButton glass label={active?'返回本组':'回到首页'} name={active?'chevron.left':'xmark'} onPress={back} disabled={busy}/>
-        {active?<Label numberOfLines={1} adjustsFontSizeToFit style={styles.counter}>拼写　{spelling+1} / {options.length}</Label>:null}
+        {active?<Label numberOfLines={1} adjustsFontSizeToFit style={[styles.counter,{fontFamily:t.body}]}>拼写　<Text style={{fontFamily:t.mono}}>{spelling+1} / {options.length}</Text></Label>:null}
         {active?<View style={styles.balance}/>:<IconButton glass label="上一个" name="arrow.uturn.backward" onPress={steady(onUndo)} disabled={busy}/>}
       </View>
     <ScrollView key={active?active.id:'summary'} style={styles.fill} keyboardShouldPersistTaps="handled"
       contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false}
       contentContainerStyle={[styles.content,{paddingBottom:compact&&!active?Math.max(t.bottom+4,10):Math.max(t.bottom+8,24)}]}>
-      {active?<View style={[styles.group,{paddingTop:roomy?40:12}]}>
+      {active?<View style={[styles.group,{paddingTop:roomy?18:4}]}>
+        <StudyTrack index={spelling} completed={spelling+Number(checked)} total={options.length}
+          reduced={t.lessMotion} color={t.accent} label="拼写进度"/>
         <Label accessibilityRole="header" style={styles.prompt}>{checked?spellingMeaning:maskAnswer(spellingMeaning,active.word).masked}</Label>
-        {prompt?<Label style={{fontSize:17,lineHeight:26,color:t.muted}}>{prompt}</Label>:null}
-        <View style={[styles.inputRow,{backgroundColor:t.soft}]}>
+        {prompt?<Label style={{fontFamily:t.serif,fontSize:18,lineHeight:26,color:t.muted}}>{prompt}</Label>:null}
+        <Glass tone="field" radius={23}>
+        <View style={styles.inputRow}>
           <TextInput ref={field} autoFocus={!checked} value={input} onChangeText={v=>{setInput(v);setChecked(false);}} accessibilityLabel="拼写单词"
             onSubmitEditing={e=>check(e.nativeEvent.text)} autoCapitalize="none" autoComplete="off" autoCorrect={false} spellCheck={false}
             keyboardAppearance={t.dark?'dark':'light'} selectionColor={t.accent} returnKeyType="done"
             clearButtonMode="while-editing"
-            style={[styles.input,{fontFamily:t.serif,color:t.ink}]} placeholder="输入单词" placeholderTextColor={t.muted}/>
+            style={[styles.input,{fontFamily:t.latin,color:t.ink}]} placeholder="Type the word" placeholderTextColor={t.muted}/>
           <IconButton name="speaker.wave.2.fill" color={t.accent} label="听发音" onPress={()=>{feedback('select');onSpeak(active.word);}}/>
         </View>
+        </Glass>
         <Appear shown={checked} style={styles.answer}>{checked?<>
-          <Glyph name={correct?'checkmark.circle':'arrow.uturn.backward'} color={t.accent} size={18}/>
-          <Label accessibilityLiveRegion="polite" style={{color:t.ink,fontSize:18,flexShrink:1,fontWeight:'500'}}>{correct?'正确':'正确拼写：'+active.word}</Label>
+          <PixelMark name={correct?'check':'flag'} color={t.accent} size={18}/>
+          <Label accessibilityLiveRegion="polite" style={{color:t.ink,fontFamily:t.body,fontSize:18,flexShrink:1,fontWeight:'500'}}>
+            {correct?'正确':<>正确拼写：<Text style={{fontFamily:t.latin}}>{active.word}</Text></>}
+          </Label>
         </>:null}</Appear>
         <Action title={review?'重试':checked?advance:'检查'} onPress={steady(review?retry:checked?next:()=>check())} primary disabled={!input.trim()&&!checked}/>
         {(!checked||review)&&<Pressable accessibilityRole="button" onPress={steady(review?next:reveal)} style={({pressed})=>[styles.rest,pressed&&pressedText]}>
@@ -140,12 +148,18 @@ export function Finish({round,state,onHome,onMore,onUndo,onDetail,onSpeak,busy,m
               opacity:arrival,
               transform:[{scale:arrival.interpolate({inputRange:[0,.72,1],outputRange:[.67,1.09,1]})}],
             }}>
-              <Glyph name="checkmark.circle" size={34} color={t.accent}/>
+              <Glass tone="lens" radius={21} style={{height:42,width:42,justifyContent:'center',alignItems:'center'}}>
+                {t.festival?<View><FestivalStamp id={t.festival.id} dark={t.dark} size={30}/></View>:
+                  <PixelMark name="cup" size={24} color={t.accent}/>}
+              </Glass>
             </Animated.View>
           <Label accessibilityRole="header" style={[styles.title,compact&&{fontSize:28}]} adjustsFontSizeToFit numberOfLines={1}>本组完成</Label>
           </View>
-          <Label style={{color:t.muted,lineHeight:23}}>{practiced?'重练不计入学习记录。':
-            cards.length+' 个词，'+(uncertain?uncertain+' 个不认识':'全部认识')}</Label>
+          <Label accessibilityLabel={practiced?'重练不计入学习记录。':cards.length+' 个词，'+(uncertain?uncertain+' 个不认识':'全部认识')}
+            style={{fontFamily:t.serif,fontSize:17,color:t.muted,lineHeight:23}}>
+            {practiced?'Practice won’t change your progress.':
+              cards.length+(cards.length===1?' word':' words')+'  ·  '+(uncertain?uncertain+' to review':'All known')}
+          </Label>
           <View style={{marginTop:roomy?25:compact?6:14}}>
             {cards.map((c,i)=><Animated.View key={c.id} style={{
               opacity:arrival.interpolate({inputRange:[0,.025+.085*i,1],outputRange:[.28,.28,1]}),
@@ -153,11 +167,12 @@ export function Finish({round,state,onHome,onMore,onUndo,onDetail,onSpeak,busy,m
             }}><Pressable style={({pressed})=>[styles.result,roomy&&styles.roomy,compact&&styles.compact,pressed&&pressedText]}
               onPress={steady(()=>onDetail(c))} accessibilityRole="button">
               <View style={styles.entry}>
-                <Label style={{fontFamily:t.serif,fontWeight:'500',fontSize:20}} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.7}>{c.word}</Label>
+                <Label style={{fontFamily:t.latin,fontWeight:'500',fontSize:20}} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.7}>{c.word}</Label>
                 {roomy?<Label numberOfLines={1} style={{fontSize:14,color:t.muted}}>{commonMeaning(c).focus||commonMeaning(c).meaning}</Label>:null}
               </View>
               <Label style={{fontSize:14,color:results.get(c.id)===1?t.accent:t.muted}}>{({0:'熟词',1:'不认识',3:'认识'})[results.get(c.id)]}</Label>
-              <Glyph name="chevron.right" color={t.muted} size={12}/>
+              <PixelMark name={results.get(c.id)===1?'flag':results.get(c.id)===0?'star':'check'}
+                color={results.get(c.id)===1?t.accent:t.muted} size={15}/>
               {i<cards.length-1 && <View pointerEvents="none" style={[styles.separator,{backgroundColor:t.ink+'20'}]}/>}
             </Pressable></Animated.View>)}
           </View>
@@ -201,7 +216,7 @@ const styles=StyleSheet.create({
   roomy:{minHeight:65},compact:{minHeight:44},entry:{flex:1,gap:3},
   separator:{position:'absolute',height:StyleSheet.hairlineWidth,bottom:0,left:0,right:0},
   answer:{flexDirection:'row',gap:8,alignItems:'center',paddingHorizontal:4,minHeight:32},
-  inputRow:{flexDirection:'row',alignItems:'center',paddingLeft:19,paddingRight:6,minHeight:56,borderRadius:28,borderCurve:'continuous'},
+  inputRow:{flexDirection:'row',alignItems:'center',paddingLeft:19,paddingRight:6,minHeight:56},
   input:{position:'relative',zIndex:1,flex:1,minWidth:0,minHeight:46,fontSize:21},
   extras:{flexDirection:'row',gap:10},extra:{flex:1},
   footer:{flexDirection:'row',flexWrap:'wrap',columnGap:10},

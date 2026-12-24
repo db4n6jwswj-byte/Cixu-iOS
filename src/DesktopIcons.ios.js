@@ -1,5 +1,6 @@
 import React,{useCallback,useEffect,useRef,useState} from 'react';
 import {ActivityIndicator,Alert,AppState,Text as Caption,View} from 'react-native';
+import {typeStyle} from './typeStyle.ios';
 import {Image} from 'expo-image';
 import {requireOptionalNativeModule} from 'expo';
 import {DisclosureGroup,HStack,RNHostView,Spacer,Text,VStack} from '@expo/ui/swift-ui';
@@ -68,7 +69,7 @@ export function DesktopIcons({t,modifiers,label}) {
     <DisclosureGroup.Label><HStack spacing={8} modifiers={[frame({minHeight:32})]}>
       {label}
       <Spacer minLength={4}/>
-      <Text modifiers={[font({textStyle:'subheadline'}),foregroundStyle(t.muted),lineLimit(1),minimumScaleFactor(.8)]}>
+      <Text modifiers={[font(typeStyle(t,{textStyle:'subheadline'})),foregroundStyle(t.muted),lineLimit(1),minimumScaleFactor(.8)]}>
         {pending?'切换中…':desktopIcons[current]?.title||'自定义'}
       </Text>
     </HStack></DisclosureGroup.Label>
@@ -93,7 +94,8 @@ export function DesktopIcons({t,modifiers,label}) {
               </Appear>
             </View>
             <Caption maxFontSizeMultiplier={1.25} numberOfLines={1} adjustsFontSizeToFit
-              style={{fontSize:12,lineHeight:17,color:checked?t.accent:t.muted,fontWeight:checked?'600':'400'}}>{title}</Caption>
+              style={{fontSize:12,lineHeight:17,fontFamily:t.pixel,color:checked?t.accent:t.muted,
+                fontWeight:checked&&!t.pixel?'600':'400'}}>{title}</Caption>
           </Tile>;
         })}
       </View>

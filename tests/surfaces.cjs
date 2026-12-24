@@ -78,6 +78,8 @@ test('native library and history show one continuous theme behind recycled rows 
     './model':model,'./libraryData':require('../src/libraryData'),'./meaningGuide':require('../src/meaningGuide'),
     './Apple':{BookMenu:host,Segments:host},'./TabMotion.ios':{MovingContent:host},'./Symbols.ios':{SwiftMark:host},
     './PracticeLinks':{LibraryLinks:host},'./PracticeChart':{PracticeChart:host},
+    './ReviewOutlook':{ReviewLink:capture('agenda')},
+    './typeStyle.ios':require('../src/typeStyle.ios'),
   };
   const code=ts.transpileModule(fs.readFileSync(require.resolve('../src/NativeScreens.ios'),'utf8'),{
     fileName:'NativeScreens.jsx',compilerOptions:{jsx:ts.JsxEmit.ReactJSX,
@@ -88,8 +90,14 @@ test('native library and history show one continuous theme behind recycled rows 
   for(const dark of [false,true])for(const Page of [out.Library,out.Stats]){
     theme={...palette(dark),dark,reduceGlass:!dark};
     seen.length=0;
-    renderToStaticMarkup(React.createElement(Page,{state,now}));
+    const onAbout=()=>{};
+    renderToStaticMarkup(React.createElement(Page,{state,now,onAbout}));
     const find=kind=>seen.find(([name])=>name===kind)?.[1];
+    if(Page===out.Stats){
+      assert.equal(find('agenda').onAbout,onAbout);
+      assert.equal(find('agenda').state,state);
+      assert.equal(find('agenda').now,now);
+    }else assert.equal(find('agenda'),undefined);
     assert.equal(find('scene').readingList,true);
     assert.equal(!!find('mask'),!theme.reduceGlass);
     for(const kind of ['pool',Page===out.Library?'menu':'button']){

@@ -40,3 +40,4 @@ coverage/
 .expo-shared/
 .vscode/
 .idea/
+/generated/lexical/

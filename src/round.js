@@ -1,6 +1,6 @@
 'use strict';
 
-const {queue, getLatest, daily, status} = require('./model');
+const {queue, getLatest, daily, status, readyForReview} = require('./model');
 const groupSize=5;
 
 // Keep "mix" readable for old shortcuts and saved rounds. Automatic starts
@@ -20,28 +20,37 @@ function startRound(state, mode='auto', deck=state.homeDeck, now=Date.now()) {
     items:source.map(card=>({id:card.id,retry:false,context:card.schedule?.reps||0})),answers:[],pending:null};
 }
 
-// A lower daily goal or an answer outside this round may consume reserved
-// slots. Keep the current reveal, previous answers and all scheduled reviews.
-function fitRound(state, round, now=Date.now()) {
+// Keep revealed answers and retries even though their schedule has moved on.
+// A change elsewhere can invalidate one word (including its own retry) but
+// must not erase unrelated progress in a suspended group.
+function fitRound(state, round, now=Date.now(), discardId=undefined) {
   if (!round) return null;
   const updated={...round,revision:state.revision};
   const firstOpen=round.position+Number(!!round.pending);
-  let slots=daily(state,now).learn;
-  if (round.items.length-firstOpen<=slots) return updated;
+  let slots;
   const items=round.items.filter((item,index)=>{
+    if (item.id===discardId) return false;
     if (index<firstOpen || item.retry) return true;
     const card=state.cards.find(c=>c.id===item.id);
-    if (!card || status(card)!=='new') return true;
+    if (!card || (round.deck && card.deck!==round.deck)) return false;
+    const kind=status(card);
+    if (kind==='learning') return round.mode!=='learn' && readyForReview(card,now);
+    if (kind!=='new' || round.mode==='review') return false;
+    slots??=daily(state,now).learn;
     if (!slots) return false;
     slots--;
     return true;
   });
   if (items.length===round.items.length) return updated;
-  if (!items[round.position]) return null;
+  const answers=round.answers.filter(answer=>answer.id!==discardId);
+  const position=answers.length;
+  if (!items[position]) return null;
+  const pending=round.pending?.id===discardId?null:round.pending;
+  const total=items.filter(item=>!item.retry).length;
 
   // Each insertion index belongs to the list at the time of that answer.
   // Unwind in undo order, so later retries cannot shift an earlier index.
-  const answers=round.answers.slice(),timeline=items.slice();
+  const timeline=items.slice();
   for (let i=answers.length-1;i>=0;i--) {
     const answer=answers[i];
     if (answer.inserted==null) continue;
@@ -50,7 +59,7 @@ function fitRound(state, round, now=Date.now()) {
     answers[i]={...answer,inserted};
     timeline.splice(inserted,1);
   }
-  return {...updated,items,answers,total:round.total-(round.items.length-items.length)};
+  return {...updated,items,answers,total,position,pending};
 }
 function restoreRound(state, value) {
   if (!value || value.revision!==state.revision || !Array.isArray(value.items) ||

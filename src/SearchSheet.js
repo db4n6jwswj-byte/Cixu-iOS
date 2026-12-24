@@ -1,24 +1,29 @@
-import React, {useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
+import React, {useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import {
   ActivityIndicator, Alert, Animated, FlatList, Keyboard, PanResponder, Platform,
   Pressable, StyleSheet, Text, useWindowDimensions, View,
 } from 'react-native';
 import {useTheme, Glyph, Label, pressedText, Scene} from './ui';
 import {SearchField} from './SearchField';
-import {lookup, normalize, search, searchLocal, warmup, notebookEntry} from './dictionary';
+import {lookup, normalize, search, searchLocal, searchTerm, warmup, notebookEntry} from './dictionary';
 import {notebookIndex} from './exampleWords';
 import {canUndoSearchAdd} from './model';
 import {feedback} from './feedback';
-import {lookupDrag,moveLookup,releaseLookup} from './lookupGesture';
+import {lookupContact,lookupDrag,moveLookup,releaseLookup} from './lookupGesture';
+import {createAxisLock} from './gestureAxis';
 import {PriorityAction,canPrioritize} from './PriorityAction';
 import {resultMeaning} from './readingGuide';
 import {commonMeaning} from './meaningGuide';
-import {searchHistory,rememberLookup,viewedLookup} from './searchHistory';
+import {searchHistory,rememberLookup,viewedLookup,orderedHistory} from './searchHistory';
 
 const step = 30;
 const web = Platform.OS === 'web';
 const keepFocus=web?{onMouseDown:event=>event.preventDefault()}:{};
 const previewCount=6;
+// UIKit 26 can add a soft edge to the first rows of a UIScrollView near
+// glass. Put its top edge above the clipped viewport and cancel that inset
+// in the content. Row zero and the scroll-to-top position stay unchanged.
+const edgeReserve=Platform.OS==='ios'&&parseInt(String(Platform.Version),10)>=26?52:0;
 
 function NotebookButton({card,notebook}) {
   const t=useTheme();
@@ -66,7 +71,7 @@ function Result({card, onPress, onSpeak, rowHeight, exact, last, notebook, stack
           <Label numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.72}
             style={[styles.word, exact && styles.match]}>{card.word}</Label>
           {exact && !!transcription && <Label numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.8}
-            style={[styles.phonetic,stacked&&styles.stackedPhonetic,{color:t.muted}]}>{transcription}</Label>}
+            style={[styles.phonetic,stacked&&styles.stackedPhonetic,{color:t.muted,fontFamily:t.system}]}>{transcription}</Label>}
         </View>
         <Label numberOfLines={exact?2:1} style={[styles.meaning, {color:exact?t.ink:t.muted}]}>
           {start<0?definition:<>{definition.slice(0,start)}<Text style={{color:t.accent,fontWeight:'700'}}>{focus}</Text>{definition.slice(start+focus.length)}</>}
@@ -82,31 +87,62 @@ function Result({card, onPress, onSpeak, rowHeight, exact, last, notebook, stack
   );
 }
 
-function Recent({card,notebook,recall,minHeight}) {
+function Recent({card,notebook,recall,remove,minHeight}) {
   const t=useTheme();
   const name=card.query?card.query+'，'+card.word:card.word;
+  const pinned=card.pinned===true;
+  const color=pinned?t.accent:t.muted;
+  const times=card.count>1?card.count+' 次':'';
   return <View style={[styles.result,{minHeight}]}>
+    <Pressable accessibilityRole="button" accessibilityState={{selected:pinned}} {...keepFocus}
+      accessibilityLabel={(pinned?'取消置顶 ':'置顶 ')+name} accessibilityHint="仅调整查词记录，不改变学习顺序"
+      onPress={()=>{feedback(pinned?'undo':'save');searchHistory.setPinned(card,!pinned);}}
+      style={({pressed})=>[styles.accessory,pressed&&pressedText]}>
+      <Glyph name={pinned?'pin.fill':'pin'} size={17} color={color}/>
+    </Pressable>
     <Pressable accessibilityRole="button" accessibilityLabel={'重新查询 '+name} {...keepFocus}
+      accessibilityHint={times?'已查 '+times:undefined}
       style={({pressed})=>[styles.recent,pressed&&pressedText]} onPress={()=>recall(card)}>
-      <Glyph name="clock.arrow.circlepath" size={16} color={t.muted}/>
       <View style={styles.recentLabel}>
         <Label numberOfLines={2} style={styles.recentWord}>{card.query||card.word}</Label>
-        {!!card.query&&<Label numberOfLines={1} style={[styles.subtitle,{color:t.muted}]}>{card.word}</Label>}
+        {(!!card.query||!!times)&&<View style={styles.recentInfo}>
+          {!!card.query&&<Label numberOfLines={1} style={[styles.subtitle,{color:t.muted,flexShrink:1}]}>{card.word}</Label>}
+          {!!times&&<Label numberOfLines={1} style={[styles.times,{color:t.muted}]}>{times}</Label>}
+        </View>}
       </View>
     </Pressable>
     <NotebookButton {...{card,notebook}}/>
     <Pressable accessibilityRole="button" accessibilityLabel={'移除 '+name+' 的查词记录'} {...keepFocus}
-      onPress={()=>{feedback('undo');searchHistory.remove(card);}}
+      accessibilityHint="只删除这条历史，保留单词和学习进度"
+      onPress={remove}
       style={({pressed})=>[styles.accessory,pressed&&pressedText]}>
       <Glyph name="xmark" size={14} color={t.muted}/>
     </Pressable>
   </View>;
 }
 
+function HistoryOrder({order,onChange}) {
+  const t=useTheme();
+  return <View style={styles.order} accessibilityRole="tablist" accessibilityLabel="查词记录排序">
+    {[['recent','最近查词'],['frequent','常查优先']].map(([id,title])=>{
+      const current=order===id;
+      return <Pressable key={id} accessibilityRole="tab" accessibilityLabel={title}
+        accessibilityState={{selected:current}} onPress={()=>onChange(id)} {...keepFocus}
+        style={({pressed})=>[styles.orderChoice,pressed&&pressedText]}>
+        <Label maxFontSizeMultiplier={1.3} style={{color:current?t.ink:t.muted,fontSize:15,fontWeight:current?'700':'400'}}>{title}</Label>
+        {current&&<View pointerEvents="none" style={[styles.orderMark,{backgroundColor:t.accent}]}/>}
+      </Pressable>;
+    })}
+  </View>;
+}
+
 function LookupBackdrop({progress,onDismiss}) {
   // A page of its own, as solid as the one it covers. Nothing shines through.
+  const t=useTheme();
   return <Animated.View style={[StyleSheet.absoluteFill,{opacity:progress}]}>
     <Scene/>
+    {!!(t.festival||t.scene)&&<View pointerEvents="none" style={[StyleSheet.absoluteFill,
+      {backgroundImage:'linear-gradient(180deg, '+t.paper+'12, '+t.paper+'7d 22%, '+t.paper+'50 49%, '+t.paper+'00 83%)'}]}/>}
     <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel="收起查词"
       onPress={onDismiss}/>
   </Animated.View>;
@@ -120,12 +156,24 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
   const list = useRef(null);
   const closeRequested = useRef(false);
   const transition = useRef(null);
+  const displayed = useRef(0);
   const selection = useRef(0);
   const hasShown = useRef(false);
   const selected = useRef(false);
-  const {items,failed:historyFailed}=useSyncExternalStore(searchHistory.subscribe,searchHistory.getSnapshot,searchHistory.getSnapshot);
+  const visit=useRef({});
+  const {items,order,failed:historyFailed}=useSyncExternalStore(searchHistory.subscribe,searchHistory.getSnapshot,searchHistory.getSnapshot);
   const [expanded,setExpanded]=useState(false);
-  const recent=expanded?items:items.slice(0,previewCount);
+  const [removed,setRemoved]=useState(null);
+  const ordered=useMemo(()=>orderedHistory(items,order),[items,order]);
+  const preview=useMemo(()=>{
+    const first=ordered.findIndex(row=>!row.pinned);
+    return Math.max(previewCount,first<0?ordered.length:first+1);
+  },[ordered]);
+  const recent=useMemo(()=>{
+    const rows=ordered.slice(0,expanded?ordered.length:preview);
+    if(removed)rows.splice(removed.index,0,removed);
+    return rows;
+  },[expanded,ordered,preview,removed]);
   const [query, setQuery] = useState('');
   const [limit, setLimit] = useState(step);
   const [retry, setRetry] = useState(0);
@@ -141,13 +189,14 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
   const [keyboard, setKeyboard] = useState(0);
   const [header, setHeader] = useState(54);
   const [frozen, setFrozen] = useState(null);
-  const progress = useRef(new Animated.Value(0)).current;
-  const gesture = useRef({offset:0, listTop:0, viewport:0, content:0, canDismiss:false, drag:null, pull:null});
+  // Prepare the native graph before the first pull, not on its first release.
+  const [progress] = useState(()=>new Animated.Value(0,{useNativeDriver:!web}));
+  const gesture = useRef({offset:0, listTop:0, barHeight:0, viewport:0, content:0, canDismiss:false, drag:null, pull:null});
   const options = useRef(null);
-  const term = normalize(query).replace(/\s+/g,' ');
   // Freeze the ranking for the current query. Membership uses live cards,
   // so saving a reverse match cannot shift the list under the user's finger.
   const searchCards=source||state.cards;
+  const term=searchTerm(query,searchCards);
   const local = useMemo(() => term ? searchLocal(term, searchCards, limit + 1) : [], [term, searchCards, limit]);
   const valid = results?.term === term && results.cards === searchCards;
   // An empty panel has nothing to look up. Build the index for its first row.
@@ -186,7 +235,7 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
     recent.reduce((h,card)=>h+(card.query?Math.ceil(18*fontScale):0),0);
   const desired = frozen?.desired ?? Math.min(room,term ? listHeight : historyHeight);
   // The pull distance is independent of the keyboard and the number of hits.
-  const travel = frozen?.travel ?? (top + header + 18);
+  const travel = frozen?.travel ?? (top + header);
   // The same native value drives the entire presentation. The page below is
   // gone before the first row appears, so no text ever lies on other text.
   // Clamp all alphas during the field's small elastic overpull.
@@ -194,11 +243,12 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
     const map=(inputRange,outputRange)=>progress.interpolate({inputRange,outputRange,extrapolate:'clamp'});
     const stops=[0,1,1+10/travel];
     return {
-      material:map([0,.5],[0,1]),
-      field:[{translateY:map(stops,[-travel,0,10])},
-        {scale:map([0,.48,.92],[.96,.982,1])}],
-      resultsOpacity:map([0,.5,.95],[0,0,1]),
-      resultsY:map(stops,[-35,0,5]),
+      material:map([0,.42],[0,1]),
+      // Both the glass and the results move as a single surface. Hide the
+      // edge of the glass at rest without parking it any farther offscreen.
+      translateY:map(stops,[-travel,0,10]),
+      fieldOpacity:map([0,5/travel],[0,1]),
+      resultsOpacity:map([0,.42,.88],[0,0,1]),
     };
   },[progress,travel]);
   options.current = {active, open, onClose, session, lessMotion:t.lessMotion, travel, desired, rowHeight,
@@ -206,7 +256,7 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
 
   function finishReading() {
     const viewed=options.current.viewed;
-    if (!selected.current&&viewed) rememberLookup(viewed,viewed.query);
+    if (!selected.current&&viewed) rememberLookup(viewed,viewed.query,visit.current);
   }
 
   function freezeLayout() {
@@ -216,22 +266,55 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
     if (desired) setFrozen({travel, desired, rowHeight});
   }
 
+  function present(drag) {
+    if(drag.start==null||drag.displayed===drag.value)return;
+    displayed.current=drag.value;
+    progress.setValue(drag.value);
+    drag.displayed=drag.value;
+  }
   function track(drag,dy) {
     const cue=moveLookup(drag,dy);
-    if (drag.start!=null&&!options.current.lessMotion) progress.setValue(drag.value);
+    present(drag);
     if (cue) feedback(cue);
   }
 
   function commitDrag(drag,dy,vy) {
     const {commit,cue}=releaseLookup(drag,dy,vy);
+    present(drag);
     if (cue) feedback(cue);
     return commit;
   }
 
+  // Observe springs only. During the drag every point is written directly,
+  // with no animation, event subscription or second scheduling pass.
+  function stopObserving(){
+    const ticket=transition.current;
+    transition.current=null;
+    if(ticket?.listener!=null)progress.removeListener(ticket.listener);
+    return !!ticket;
+  }
+  function grab(drag,key){
+    if(!stopObserving()){
+      drag.start=drag.closing?1:0;
+      return;
+    }
+    // The last presented frame is usable synchronously, even if touch-up
+    // arrives before the native stopAnimation reply. Do not replay a stale
+    // starting location after a newer movement has already been painted.
+    drag.start=displayed.current;
+    progress.stopAnimation(value=>{
+      if(gesture.current[key]!==drag||drag.released||drag.displayed!=null||!Number.isFinite(value))return;
+      drag.start=displayed.current=value;
+    });
+  }
   function settle(dismiss, vy = 0, preview = false) {
     if (closeRequested.current && !preview) return;
+    stopObserving();
     const ticket = {dismiss};
     transition.current = ticket;
+    if(!options.current.lessMotion)ticket.listener=progress.addListener(({value})=>{
+      if(transition.current===ticket)displayed.current=value;
+    });
     gesture.current.drag = null;
     if (dismiss && !preview) {
       freezeLayout();
@@ -248,7 +331,8 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
         restDisplacementThreshold:.9/travel,restSpeedThreshold:28/travel});
     animation.start(({finished}) => {
       if (transition.current !== ticket) return;
-      transition.current = null;
+      stopObserving();
+      if(finished)displayed.current=target.toValue;
       if (!finished || gesture.current.drag || preview) return;
       if (!dismiss) {
         setFrozen(null);
@@ -274,14 +358,9 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
     panel.current = {
       begin() {
         if (options.current.open) return;
-        transition.current = null;
         const pull = lookupDrag(false,options.current.travel);
         gesture.current.pull = pull;
-        progress.stopAnimation(value=>{
-          if (gesture.current.pull !== pull || pull.released) return;
-          pull.start = value;
-          track(pull,pull.dy);
-        });
+        grab(pull,'pull');
       },
       move(dy) {
         const pull = gesture.current.pull;
@@ -294,8 +373,13 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
         // The handoff must use the displayed speed, not the finger's raw
         // speed past the elastic stop, or a long pull snaps further away.
         const commit=commitDrag(pull,dy,vy);
-        pull.velocity = pull.value>=1?Math.min(0,vy):vy*pull.travel/pull.length;
-        if (commit) return true;
+        if (commit) {
+          // Start settling on lift, without waiting for the page tree to
+          // switch its hit testing. cancel() still owns a rejected opening.
+          settle(false,pull.velocity);
+          pull.handoff=transition.current;
+          return true;
+        }
         gesture.current.pull = null;
         settle(true,pull.velocity,true);
         return false;
@@ -309,12 +393,18 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
     return ()=>{panel.current = null;};
   },[panel,progress]);
 
+  const dismissAxis=useMemo(createAxisLock,[]);
   const responder = useMemo(()=>PanResponder.create({
     onStartShouldSetPanResponderCapture: event => {
       const data = gesture.current;
       const y = event.nativeEvent.pageY;
+      data.blocked=event.nativeEvent.touches.length!==1;
+      if(data.blocked)return false;
+      data.sample=lookupContact(event.nativeEvent);
+      dismissAxis.reset();
       data.initialDy=0;
-      const inList = y >= data.listTop && y <= data.listTop + data.viewport;
+      const listStart=data.listTop+data.barHeight;
+      const inList = y >= listStart && y <= listStart + data.viewport;
       // A swipe that starts mid-list keeps scrolling that list, even if it reaches
       // the end. A fresh upward swipe at the end can dismiss the sheet.
       data.canDismiss = !inList || data.offset + data.viewport >= data.content - 2;
@@ -322,57 +412,70 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
       // resting, leave taps, text selection and result scrolling untouched.
       return !!transition.current && options.current.active;
     },
-    onMoveShouldSetPanResponderCapture: (_, g) => {
+    onMoveShouldSetPanResponderCapture: (event, state) => {
+      const data=gesture.current;
+      if(data.blocked||!data.sample)return false;
+      const g=data.sample(event.nativeEvent,state);
+      if(g.numberActiveTouches!==1){data.blocked=true;return false;}
+      // Observe sideways movements even when too small to dismiss. Changing
+      // the text insertion point must never become an upward dismissal.
       const take=options.current.active && gesture.current.canDismiss && g.numberActiveTouches===1 &&
-        (g.dy < -5 || !!transition.current && g.dy > 5) && Math.abs(g.dy)>Math.abs(g.dx)*1.25;
+        dismissAxis.update(g.dx,g.dy)==='y' &&
+        (g.dy < -5 || !!transition.current && g.dy > 5);
       // PanResponder zeroes dy at grant, sometimes losing most of a fast swipe.
       if (take) gesture.current.initialDy=g.dy;
       return take;
     },
     onPanResponderGrant: () => {
       const leaving = closeRequested.current;
-      transition.current = null;
       closeRequested.current = false;
       freezeLayout();
       const drag = lookupDrag(true,options.current.travel);
       drag.leaving = leaving;
       drag.initialDy=drag.dy=gesture.current.initialDy||0;
       gesture.current.drag = drag;
-      // The native driver reports its position asynchronously. Retain the
-      // latest movement while waiting and discard callbacks from old drags.
-      progress.stopAnimation(value => {
-        if (gesture.current.drag !== drag) return;
-        drag.start = value;
-        track(drag,drag.dy);
-      });
+      grab(drag,'drag');
+      if(drag.dy!==0)track(drag,drag.dy);
     },
     onPanResponderStart: (_,g) => {
       if (g.numberActiveTouches>1&&gesture.current.drag) settle(false);
     },
-    onPanResponderMove: (_, g) => {
+    onPanResponderMove: (event, state) => {
       const drag = gesture.current.drag;
       if (!drag) return;
+      const g=gesture.current.sample(event.nativeEvent,state);
       if (g.numberActiveTouches!==1) {settle(false);return;}
-      track(drag,drag.initialDy+g.dy);
+      // During the spring we capture at touch-down, before the axis is known.
+      const dy=g.absolute?g.dy:drag.initialDy+g.dy;
+      if (dismissAxis.update(g.dx,dy)==='y') track(drag,dy);
     },
-    onPanResponderRelease: (_, g) => {
+    onPanResponderRelease: (event, state) => {
       const drag = gesture.current.drag;
-      if (drag) settle(commitDrag(drag,drag.initialDy+g.dy,g.vy),g.vy);
+      if (!drag) return;
+      const g=gesture.current.sample(event.nativeEvent,state,true);
+      const dy=g.absolute?g.dy:drag.initialDy+g.dy;
+      if (dismissAxis.update(g.dx,dy)==='x') return settle(false);
+      const dismiss=commitDrag(drag,dy,g.vy);
+      settle(dismiss,drag.velocity);
     },
+    onPanResponderTerminationRequest:()=>!gesture.current.drag,
     onPanResponderTerminate: () => {if (gesture.current.drag) settle(false);},
-  }),[progress]);
+  }),[progress,dismissAxis]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) {
-      transition.current = null;
+      stopObserving();
       closeRequested.current = false;
       hasShown.current = false;
       gesture.current.offset = 0;
       gesture.current.drag = gesture.current.pull = null;
       selection.current++;
+      displayed.current=0;
       progress.setValue(0);
       selected.current=false;
+      visit.current={};
       setExpanded(false);
+      setRemoved(null);
       list.current?.scrollToOffset({offset:0,animated:false});
       setQuery('');setResults(null);setFrozen(null);setLimit(step);setKeyboard(0);
       setSource(null);setAddFailed('');resolved.current.clear();
@@ -393,11 +496,12 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
     closeRequested.current = false;
     const pull = gesture.current.pull;
     gesture.current.pull = null;
+    if(pull?.handoff&&transition.current===pull.handoff)return;
     settle(false,pull?.velocity||0);
   }, [active,open]);
   useEffect(() => () => {
     selection.current++;
-    transition.current = null;
+    stopObserving();
     gesture.current.drag = null;
     progress.stopAnimation();
   }, [progress]);
@@ -463,7 +567,7 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
         if (await addFromSearch(full,card.word,session)) {
           if (term&&options.current.session===session&&selection.current===request) {
             selected.current=true;
-            rememberLookup(normalize(full.word)===key?card:{word:card.word,lemma:full.word,inferredForm:true},term);
+            rememberLookup(normalize(full.word)===key?card:{word:card.word,lemma:full.word,inferredForm:true},term,visit.current);
           }
         } else if (options.current.session===session) setAddFailed(key);
       }
@@ -482,7 +586,8 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
     if (submitted) {
       // Return can arrive before the debounced search. Do not open an
       // unrelated local substring match while the exact entry is loading.
-      [card] = await search(submitted, state.cards, 1);
+      if(submitted===term&&valid&&!failed)card=rows[0];
+      else [card]=await search(submitted,state.cards,step+1);
       if (!card || id !== selection.current) return;
     }
     card=liveResult(card);
@@ -490,23 +595,25 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
     if (card.dictionary) full = await lookup(card.word, state.cards).catch(() => null) || card;
     if (id !== selection.current || !options.current.active || closeRequested.current) return;
     selected.current=true;
-    rememberLookup(full,submitted||term);
+    rememberLookup(full,submitted||term,visit.current);
     input.current?.blur();
     onDetail(full);
   }
   function type(value) {
     selection.current++;
-    const next=normalize(value).replace(/\s+/g,' ');
+    const next=searchTerm(value,state.cards);
     if (next !== term) {
       if (!next) finishReading();
       selected.current=false;
+      visit.current={};
       setSource(next?state.cards:null);
+      setRemoved(null);
       setAddFailed('');
       list.current?.scrollToOffset({offset:0, animated:false});
       gesture.current.offset = 0;
       // Two different queries can yield the same list dimensions. In that
       // case iOS will not send another layout event.
-      if (!!next!==!!term) gesture.current.content = gesture.current.viewport = 0;
+      if (!!next!==!!term) gesture.current.content = 0;
       setLimit(step);
     }
     setQuery(value);
@@ -515,34 +622,70 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
     feedback('select');
     type(card.query||card.word);
     selected.current=true;
-    rememberLookup(card,card.query);
+    rememberLookup(card,card.query,visit.current);
     input.current?.focus();
   }
   function pronounce(card) {
     selected.current=true;
-    rememberLookup(card,term);
+    rememberLookup(card,term,visit.current);
     onSpeak(card.word);
+  }
+  function removeHistory(card,index) {
+    const restore=searchHistory.remove(card);
+    if(!restore)return;
+    feedback('undo');
+    setRemoved({word:card.word,index,restore});
+  }
+  function restoreHistory(){
+    if(removed?.restore()){setRemoved(null);feedback('save');}
   }
   function clearHistory() {
     const title='清空查词记录？';
-    const body='将移除这台设备上的所有查词记录，单词本和学习进度不受影响。';
-    const clear=()=>{feedback('undo');searchHistory.clear();setExpanded(false);};
+    const pinned=items.filter(row=>row.pinned).length;
+    const body='将永久删除本机全部 '+items.length+' 条查词记录'+(pinned?'，含 '+pinned+' 条置顶':'')+'。单词本和学习进度不受影响。';
+    const clear=()=>{feedback('undo');searchHistory.clear();setExpanded(false);setRemoved(null);};
     if (web) {
       if (globalThis.confirm?.(title+'\n'+body)) clear();
     } else Alert.alert(title,body,[{text:'取消',style:'cancel'},{text:'清空',style:'destructive',onPress:clear}],
       {cancelable:true,userInterfaceStyle:t.dark?'dark':'light'});
+  }
+  function changeOrder(next){
+    if(next===order)return;
+    feedback('select');
+    list.current?.scrollToOffset({offset:0,animated:false});
+    gesture.current.offset=0;
+    searchHistory.setOrder(next);
   }
   function expand() {
     feedback('select');
     if (expanded) list.current?.scrollToOffset({offset:0,animated:false});
     setExpanded(!expanded);
   }
+  // Keep the sort and edit controls outside the scroll effect and at the
+  // same position while reading longer histories. A landscape keyboard can
+  // leave room for only a single row, in which case everything must scroll.
+  const pinTitle=!term&&desired>=(items.length>preview?88:44)+recentHeight;
+  const historyTitle=!term&&<View style={styles.historyTitle}>
+    {items.length?<HistoryOrder order={order} onChange={changeOrder}/>:
+      <Label accessibilityRole="header" style={styles.heading}>最近查词</Label>}
+    {items.length>preview&&
+      <Pressable accessibilityRole="button" accessibilityState={{expanded}} {...keepFocus}
+        accessibilityLabel={expanded?'收起更早的记录':'展开全部 '+items.length+' 条查词记录'}
+        style={({pressed})=>[styles.historyAction,pressed&&pressedText]} onPress={expand}>
+        <Label style={[styles.link,{color:t.accent}]}>{expanded?'收起':'全部 '+items.length}</Label>
+        <Glyph name={expanded?'chevron.up':'chevron.down'} size={11} color={t.accent}/>
+      </Pressable>}
+    {!!items.length&&<Pressable accessibilityRole="button" accessibilityLabel="清空查词记录" {...keepFocus}
+      style={({pressed})=>[styles.historyAction,pressed&&pressedText]} onPress={clearHistory}>
+      <Label style={[styles.link,{color:t.accent}]}>清空</Label>
+    </Pressable>}
+  </View>;
   const listProps={
-    style:styles.list,initialNumToRender:8,keyboardShouldPersistTaps:'always',keyboardDismissMode:'none',
+    style:styles.list,contentContainerStyle:styles.listContent,
+    initialNumToRender:8,keyboardShouldPersistTaps:'always',keyboardDismissMode:'none',
     contentInsetAdjustmentBehavior:'never',automaticallyAdjustKeyboardInsets:false,
-    bounces:false,scrollEventThrottle:16,showsVerticalScrollIndicator:false,
-    onLayout:e=>{gesture.current.viewport=e.nativeEvent.layout.height;},
-    onContentSizeChange:(_,h)=>{gesture.current.content=h;},
+    bounces:false,directionalLockEnabled:true,scrollEventThrottle:16,showsVerticalScrollIndicator:false,
+    onContentSizeChange:(_,h)=>{gesture.current.content=Math.max(0,h-edgeReserve);},
     onScroll:e=>{gesture.current.offset=e.nativeEvent.contentOffset.y;},
   };
   gesture.current.listTop = top + header + 14;
@@ -553,39 +696,39 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
       onAccessibilityEscape={() => settle(true)}
       pointerEvents={active ? 'auto' : 'none'} {...responder.panHandlers}>
       <LookupBackdrop progress={motion.material} onDismiss={()=>settle(true)}/>
-      <View pointerEvents="box-none" style={[styles.content,{marginTop:top,width:panelWidth}]}>
-        <Animated.View style={{transform:motion.field}} onLayout={e=>setHeader(e.nativeEvent.layout.height)}>
+      <Animated.View pointerEvents="box-none" style={[styles.content,{marginTop:top,width:panelWidth,
+        transform:[{translateY:motion.translateY}]}]}>
+        <Animated.View style={{opacity:motion.fieldOpacity}} onLayout={e=>setHeader(e.nativeEvent.layout.height)}>
           <SearchField embedded ref={input} value={query} onChangeText={type}
             accessibilityLabel="英文单词或中文释义" placeholder="查单词或中文释义"
-            onSubmit={text=>show(null,normalize(text))} onEscape={()=>settle(true)}/>
+            onSubmit={text=>show(null,searchTerm(text,state.cards))} onEscape={()=>settle(true)}/>
         </Animated.View>
-        <Animated.View pointerEvents="box-none" style={[styles.body,{height:desired,opacity:motion.resultsOpacity,
-          transform:[{translateY:motion.resultsY}]}]}>
+        <Animated.View pointerEvents="box-none" style={[styles.body,{height:desired,opacity:motion.resultsOpacity}]}>
+          {pinTitle&&historyTitle}
+          <View style={styles.viewport} collapsable={false} onLayout={({nativeEvent:{layout}})=>{
+            gesture.current.barHeight=layout.y;
+            gesture.current.viewport=layout.height;
+          }}>
           {!term ?
             <FlatList key="recent" ref={list} {...listProps} data={recent}
               keyExtractor={item=>normalize(item.word)}
               ListHeaderComponent={<>
-                <View style={styles.historyTitle}>
-                  <Label accessibilityRole="header" style={styles.heading}>最近查词</Label>
-                  {items.length>previewCount&&
-                    <Pressable accessibilityRole="button" accessibilityState={{expanded}} {...keepFocus}
-                      accessibilityLabel={expanded?'收起更早的记录':'展开全部 '+items.length+' 条查词记录'}
-                      style={({pressed})=>[styles.historyAction,pressed&&pressedText]} onPress={expand}>
-                      <Label style={[styles.link,{color:t.accent}]}>{expanded?'收起':'全部 '+items.length}</Label>
-                      <Glyph name={expanded?'chevron.up':'chevron.down'} size={11} color={t.accent}/>
-                    </Pressable>}
-                  {!!items.length&&<Pressable accessibilityRole="button" accessibilityLabel="清空查词记录" {...keepFocus}
-                    style={({pressed})=>[styles.historyAction,pressed&&pressedText]} onPress={clearHistory}>
-                    <Label style={[styles.link,{color:t.accent}]}>清空</Label>
-                  </Pressable>}
-                </View>
+                {!pinTitle&&historyTitle}
                 {historyFailed&&<Label accessibilityLiveRegion="polite" style={[styles.note,{color:t.muted}]}>
                   无法读写查词记录，变更未保存
                 </Label>}
               </>}
-              renderItem={({item})=><Recent card={item} notebook={notebook} recall={recall} minHeight={recentHeight}/>}
-              ListFooterComponent={!historyFailed&&<Label style={[styles.note,{color:t.muted}]}>
-                {items.length?'记录仅保存在本机':'查过的词会保存在这台设备上'}
+              renderItem={({item,index})=>item===removed?
+                <Pressable {...keepFocus} accessibilityRole="button" accessibilityLiveRegion="polite"
+                  accessibilityLabel={'撤销移除 '+item.word+' 的查词记录'} onPress={restoreHistory}
+                  style={({pressed})=>[styles.removed,{minHeight:recentHeight},pressed&&pressedText]}>
+                  <Label numberOfLines={1} style={{flex:1,fontSize:15,color:t.muted}}>已移除 {item.word}</Label>
+                  <Glyph name="arrow.uturn.backward" size={16} color={t.accent}/>
+                  <Label style={[styles.link,{color:t.accent}]}>撤销</Label>
+                </Pressable>:
+                <Recent card={item} notebook={notebook} recall={recall} remove={()=>removeHistory(item,index)} minHeight={recentHeight}/>}
+              ListFooterComponent={!historyFailed&&<Label accessibilityLabel={items.length?'点图钉置顶，记录仅保存在本机':'查过的词会保存在这台设备上'} style={[styles.note,{color:t.muted,fontFamily:t.latin}]}>
+                {items.length?'Tap the pin to keep a word at the top. ':''}History stays on this device.
               </Label>}/> :
             <FlatList key="results" ref={list} data={rows} {...listProps}
               extraData={exact} keyExtractor={item=>item.id?'card-'+item.id:'entry-'+normalize(item.word)}
@@ -604,8 +747,9 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
                   <Label style={[styles.moreText,{color:t.accent}]}>{loading?'正在查词…':'显示更多'}</Label>
                 </Pressable>:null}/>
           }
+          </View>
         </Animated.View>
-      </View>
+      </Animated.View>
     </View>
   );
 }
@@ -613,8 +757,10 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
 const styles=StyleSheet.create({
   hidden:{opacity:0},
   content:{alignSelf:'center'},
-  body:{marginTop:14,overflow:'hidden'},
-  list:{flex:1,paddingHorizontal:5},
+  body:{marginTop:14,overflow:'hidden',paddingHorizontal:5},
+  viewport:{flex:1,overflow:'hidden'},
+  list:{flex:1,marginTop:-edgeReserve},
+  listContent:{paddingTop:edgeReserve},
   result:{flexDirection:'row',alignItems:'center'},
   hairline:{position:'absolute',bottom:0,left:7,right:6,height:StyleSheet.hairlineWidth},
   entry:{flex:1,minWidth:0,paddingVertical:10,paddingLeft:7,paddingRight:6,gap:4,justifyContent:'center',alignSelf:'stretch'},
@@ -630,10 +776,16 @@ const styles=StyleSheet.create({
   accessory:{height:48,width:44,alignItems:'center',justifyContent:'center',flexShrink:0},
   historyTitle:{minHeight:44,paddingLeft:9,flexDirection:'row',alignItems:'center',flexWrap:'wrap'},
   heading:{fontSize:19,fontWeight:'600',flexGrow:1,marginRight:10},
-  historyAction:{minHeight:44,minWidth:44,paddingHorizontal:9,flexDirection:'row',alignItems:'center',gap:4},
-  link:{fontSize:15,fontWeight:'500'},
-  recent:{alignSelf:'stretch',flex:1,flexDirection:'row',alignItems:'center',paddingHorizontal:12,paddingVertical:6,gap:12},
+  order:{flexDirection:'row',alignItems:'center',flexGrow:1,gap:15},
+  orderChoice:{minHeight:44,justifyContent:'center',alignItems:'center'},
+  orderMark:{position:'absolute',bottom:2,width:17,height:3,borderRadius:1.5},
+  historyAction:{minHeight:44,minWidth:44,paddingHorizontal:5,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:3},
+  link:{fontSize:14,fontWeight:'500'},
+  recent:{alignSelf:'stretch',flex:1,minWidth:0,flexDirection:'row',alignItems:'center',paddingLeft:2,paddingRight:6,paddingVertical:4},
+  removed:{flexDirection:'row',alignItems:'center',gap:7,paddingHorizontal:10},
   recentLabel:{flex:1,gap:1},
+  recentInfo:{flexDirection:'row',alignItems:'baseline',gap:8},
+  times:{fontSize:13,fontVariant:['tabular-nums']},
   recentWord:{fontSize:17,fontWeight:'500'},
   subtitle:{fontSize:14},
   note:{fontSize:13,paddingVertical:12,paddingHorizontal:9},
