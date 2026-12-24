@@ -3,12 +3,12 @@ import {
   ActivityIndicator, Animated, FlatList, Keyboard, PanResponder, Platform,
   Pressable, StyleSheet, useWindowDimensions, View,
 } from 'react-native';
-import {BlurView} from 'expo-blur';
-import {LinearGradient} from 'expo-linear-gradient';
-import {useTheme, Glyph, Label} from './ui';
+import {useTheme, Glyph, Label, pressedText, Scene} from './ui';
 import {SearchField} from './SearchField';
 import {lookup, normalize, search, searchLocal, warmup, notebookEntry} from './dictionary';
 import {notebookIndex} from './exampleWords';
+import {spokenMeaning} from './spoken';
+import {useTranscription} from './useTranscription';
 import {canUndoSearchAdd} from './model';
 import {feedback} from './feedback';
 import {lookupDrag,moveLookup,releaseLookup} from './lookupGesture';
@@ -36,7 +36,7 @@ function NotebookButton({card,notebook}) {
     accessibilityHint={undo?'撤销刚刚收录的 '+saved.word:'保存到'+deck+'，下次学新词时优先安排'}
     accessibilityState={{busy:saving,disabled:busy}} accessibilityLiveRegion="polite"
     disabled={busy} onPress={()=>toggle(card,saved)} {...keepFocus}
-    style={({pressed})=>[styles.accessory,pressed&&styles.pressed]}>
+    style={({pressed})=>[styles.accessory,pressed&&pressedText]}>
     {saving?<ActivityIndicator size="small" color={t.accent}/>:retry?
       <Label numberOfLines={1} style={[styles.saved,{color:t.accent}]}>重试</Label>:undo?
       <View pointerEvents="none" style={styles.undo}>
@@ -50,51 +50,45 @@ function NotebookButton({card,notebook}) {
 
 function Result({card, onPress, onSpeak, rowHeight, exact, last, notebook, stacked}) {
   const t = useTheme();
-  const phonetic = card.phonetic?.trim();
-  const transcription = phonetic && (phonetic.startsWith('[')||phonetic.startsWith('/') ? phonetic : '/'+phonetic+'/');
+  const {meaning,note} = useMemo(()=>spokenMeaning(card),[card.word,card.meaning]);
+  // The slang has a line of its own, or a long entry would push it out.
+  const split = exact && !!meaning && !!note;
+  const transcription = useTranscription(exact ? card : {word:''});
   return (
     <View style={[styles.result,{minHeight:rowHeight}]}>
-      <Pressable accessibilityRole="button" onPress={() => onPress(card)} style={({pressed}) => [styles.entry, pressed && styles.pressed]}>
+      <Pressable accessibilityRole="button" onPress={() => onPress(card)} style={({pressed}) => [styles.entry, pressed && pressedText]}>
         <View style={[styles.resultHeading,stacked&&styles.stackedHeading]}>
           <Label numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.72}
             style={[styles.word, exact && styles.match]}>{card.word}</Label>
           {exact && !!transcription && <Label numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.8}
             style={[styles.phonetic,stacked&&styles.stackedPhonetic,{color:t.muted}]}>{transcription}</Label>}
         </View>
-        <Label numberOfLines={exact?2:1} style={[styles.meaning, {color:exact?t.ink:t.muted}]}>
-          {card.meaning?.replace(/\s+/g, ' ') || (card.lemma ? '原形 ' + card.lemma : '')}
+        <Label numberOfLines={exact&&!split?2:1} style={[styles.meaning, {color:exact?t.ink:t.muted}]}>
+          {(split?meaning:[meaning,note].join(' ')).replace(/\s+/g, ' ').trim() || (card.lemma ? '原形 ' + card.lemma : '')}
         </Label>
+        {split && <Label numberOfLines={1} style={[styles.meaning, {color:t.ink}]}>{note.replace(/\s+/g, ' ')}</Label>}
       </Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel={'朗读 ' + card.word}
-        onPress={() => onSpeak(card.word)} style={({pressed})=>[styles.accessory, pressed&&styles.pressed]}>
+        onPress={() => {feedback('select');onSpeak(card.word);}} style={({pressed})=>[styles.accessory, pressed&&pressedText]}>
         <Glyph name={web?'speaker.wave.2':'speaker.wave.2.fill'} size={exact?21:18} color={exact?t.accent:t.muted}/>
       </Pressable>
       <NotebookButton {...{card,notebook}}/>
-      {!last && <View pointerEvents="none" style={[styles.hairline,{backgroundColor:t.ink+'23'}]}/>}
+      {!last && <View pointerEvents="none" style={[styles.hairline,{backgroundColor:t.ink+'20'}]}/>}
     </View>
   );
 }
 
-function LookupBackdrop({t,progress,onDismiss}) {
-  // One stable material samples the live screen, including the system insets.
-  // Never animate a blur radius or move the underlying SwiftUI navigation.
+function LookupBackdrop({progress,onDismiss}) {
+  // The picture of the page below turns soft. Its text does not shine through.
   return <Animated.View style={[StyleSheet.absoluteFill,{opacity:progress}]}>
-    {t.reduceGlass ? <View pointerEvents="none" style={[StyleSheet.absoluteFill,{backgroundColor:t.paper}]}/> :
-      web ? <LinearGradient pointerEvents="none" style={StyleSheet.absoluteFill}
-        colors={[t.dark?'#2c4561':'#dfedfc',t.paper,t.dark?'#26364a':'#ebf3fc']} locations={[0,.4,1]}/> :
-      <>
-        <BlurView pointerEvents="none" tint={t.dark?'systemMaterialDark':'systemMaterialLight'}
-          intensity={58} style={StyleSheet.absoluteFill}/>
-        <LinearGradient pointerEvents="none" colors={[t.paper+'39',t.paper+'91',t.paper+'ba']}
-          locations={[0,.34,1]} style={StyleSheet.absoluteFill}/>
-      </>}
+    <Scene/>
     <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel="收起查词"
       onPress={onDismiss}/>
   </Animated.View>;
 }
 
 export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDeck, addFromSearch, undoSearchAdd,
-  active = true, open = true, panel = undefined}) {
+  active = true, open = true, panel = undefined, asked = undefined}) {
   const t = useTheme();
   const {height, width, fontScale=1} = useWindowDimensions();
   const input = useRef(null);
@@ -127,7 +121,15 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
   const searchCards=source||state.cards;
   const local = useMemo(() => term ? searchLocal(term, searchCards, limit + 1) : [], [term, searchCards, limit]);
   const valid = results?.term === term && results.cards === searchCards;
-  const findSaved=useMemo(()=>open?notebookIndex(state.cards,notebookDeck):()=>undefined,[state.cards,notebookDeck,open]);
+  // An empty panel has nothing to look up. Build the index for its first row.
+  const live=useMemo(()=>{
+    let find;
+    return item=>(find||=notebookIndex(state.cards,notebookDeck))(item);
+  },[state.cards,notebookDeck]);
+  // A closed panel keeps what it showed instead of following every answer.
+  const membership=useRef(live);
+  if (open) membership.current=live;
+  const findSaved=membership.current;
   const loading = Boolean(term && (!valid || results.limit !== limit));
   const matches = valid ? results.items : local;
   const rows = useMemo(() => matches.slice(0, limit), [matches, limit]);
@@ -135,7 +137,7 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
   const failed = valid && !results.available;
   const top = Math.max(t.top + 9, 18);
   const room = Math.max(48,height-keyboard-top-header-14-(keyboard?8:Math.max(18,t.bottom)));
-  const exact = !!term && !!rows[0] && normalize(rows[0].word)===term;
+  const exact = !!term && !!rows[0] && (rows[0].asked===term || normalize(rows[0].word)===term);
   const panelWidth=Math.min(590,width-(width<360?28:36));
   // Leave two full tap targets beside every result. Move the IPA below the
   // headword when the two would compete for the remaining horizontal space.
@@ -153,16 +155,17 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
   const desired = frozen?.desired ?? Math.min(room,term ? listHeight : recentWords.length*50);
   // The pull distance is independent of the keyboard and the number of hits.
   const travel = frozen?.travel ?? (top + header + 18);
-  // The same native value drives the entire presentation. Keep the blur
-  // still and clamp all alphas during the field's small elastic overpull.
+  // The same native value drives the entire presentation. The page below is
+  // gone before the first row appears, so no text ever lies on other text.
+  // Clamp all alphas during the field's small elastic overpull.
   const motion=useMemo(()=>{
     const map=(inputRange,outputRange)=>progress.interpolate({inputRange,outputRange,extrapolate:'clamp'});
     const stops=[0,1,1+10/travel];
     return {
-      material:map([0,.35,1],[0,.24,1]),
+      material:map([0,.5],[0,1]),
       field:[{translateY:map(stops,[-travel,0,10])},
         {scale:map([0,.48,.92],[.96,.982,1])}],
-      resultsOpacity:map([0,.42,.84,1],[0,0,.78,1]),
+      resultsOpacity:map([0,.5,.95],[0,0,1]),
       resultsY:map(stops,[-35,0,5]),
     };
   },[progress,travel]);
@@ -288,10 +291,12 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
       return take;
     },
     onPanResponderGrant: () => {
+      const leaving = closeRequested.current;
       transition.current = null;
       closeRequested.current = false;
       freezeLayout();
       const drag = lookupDrag(true,options.current.travel);
+      drag.leaving = leaving;
       drag.initialDy=drag.dy=gesture.current.initialDy||0;
       gesture.current.drag = drag;
       // The native driver reports its position asynchronously. Retain the
@@ -341,7 +346,11 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
       selection.current++;
       return;
     }
-    if (hasShown.current) return;
+    // A word can open while the panel is leaving. Bring the panel back after
+    // it, rather than leave it half gone and deaf to every touch.
+    if (hasShown.current&&!closeRequested.current) return;
+    closeRequested.current = false;
+    if (asked?.current) {setQuery(asked.current);asked.current = '';}
     const pull = gesture.current.pull;
     gesture.current.pull = null;
     settle(false,pull?.velocity||0);
@@ -456,7 +465,7 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
       importantForAccessibility={active ? 'yes' : 'no-hide-descendants'}
       onAccessibilityEscape={() => settle(true)}
       pointerEvents={active ? 'auto' : 'none'} {...responder.panHandlers}>
-      <LookupBackdrop t={t} progress={motion.material} onDismiss={()=>settle(true)}/>
+      <LookupBackdrop progress={motion.material} onDismiss={()=>settle(true)}/>
       <View pointerEvents="box-none" style={[styles.content,{marginTop:top,width:panelWidth}]}>
         <Animated.View style={{transform:motion.field}} onLayout={e=>setHeader(e.nativeEvent.layout.height)}>
           <SearchField embedded ref={input} value={query} onChangeText={type}
@@ -468,8 +477,8 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
           {!term ? recentWords.map(card=>
             <View key={card.word} style={styles.recentRow}>
               <Pressable accessibilityRole="button" accessibilityLabel={'重新查询 '+card.word}
-                style={({pressed})=>[styles.recent,pressed&&styles.pressed]}
-                onPress={()=>{type(card.word);input.current?.focus();}}>
+                style={({pressed})=>[styles.recent,pressed&&pressedText]}
+                onPress={()=>{feedback('select');type(card.word);input.current?.focus();}}>
                 <Glyph name="clock.arrow.circlepath" size={16} color={t.muted}/>
                 <Label numberOfLines={1} style={styles.recentWord}>{card.word}</Label>
                 <Glyph name="arrow.up.left" size={15} color={t.muted}/>
@@ -492,10 +501,10 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
                   {failed?'离线词典暂时不可用':'没有找到匹配的词条'}
                 </Label>}
               ListFooterComponent={failed?
-                <Pressable accessibilityRole="button" onPress={()=>{setResults(null);setRetry(n=>n+1);}} style={styles.more}>
+                <Pressable accessibilityRole="button" onPress={()=>{setResults(null);setRetry(n=>n+1);}} style={({pressed})=>[styles.more,pressed&&pressedText]}>
                   <Label style={[styles.moreText,{color:t.accent}]}>重新加载词典</Label>
                 </Pressable> : hasMore?
-                <Pressable accessibilityRole="button" disabled={loading} style={styles.more} onPress={()=>setLimit(limit+step)}>
+                <Pressable accessibilityRole="button" disabled={loading} style={({pressed})=>[styles.more,pressed&&pressedText]} onPress={()=>setLimit(limit+step)}>
                   <Label style={[styles.moreText,{color:t.accent}]}>{loading?'正在查词…':'显示更多'}</Label>
                 </Pressable>:null}/>
           }
@@ -524,9 +533,9 @@ const styles=StyleSheet.create({
   meaning:{fontSize:15,lineHeight:21},
   accessory:{height:48,width:44,alignItems:'center',justifyContent:'center',flexShrink:0},
   recentRow:{height:50,flexDirection:'row',alignItems:'center',paddingRight:5},
-  recent:{height:50,flex:1,flexDirection:'row',alignItems:'center',paddingHorizontal:15,gap:13},
+  // Under the magnifier and the text of the field above.
+  recent:{height:50,flex:1,flexDirection:'row',alignItems:'center',paddingLeft:19,paddingRight:15,gap:14},
   recentWord:{fontSize:17,flex:1},
-  pressed:{opacity:.45},
   empty:{textAlign:'center',paddingHorizontal:10,paddingVertical:18,fontSize:16},
   waiting:{marginTop:23},
   more:{minHeight:48,alignItems:'center',justifyContent:'center'},

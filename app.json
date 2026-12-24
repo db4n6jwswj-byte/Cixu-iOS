@@ -13,7 +13,6 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
-    "backgroundColor": "#f1f6fb",
     "platforms": [
       "ios",
       "web"
@@ -30,7 +29,6 @@
     },
     "plugins": [
       "./widgets/withWidgets.js",
-      "./widgets/withIcons.js",
       "expo-sqlite",
       [
         "expo-audio",

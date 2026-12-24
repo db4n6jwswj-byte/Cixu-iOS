@@ -1,7 +1,10 @@
 'use strict';
 
-// Search, popovers and the final transaction must agree on spelling.
+// Search, popovers and the final transaction must agree on spelling. Most
+// words are plain already, and there may be many thousands of them.
+const plain = /^[a-z](?:[a-z' -]*[a-z])?$/;
 function normalize(value) {
+  if (typeof value === 'string' && plain.test(value)) return value;
   return String(value ?? '').trim().toLowerCase().replace(/’/g, "'")
     .replace(/[‐‑]/g, '-').normalize('NFD').replace(/\p{M}/gu, '');
 }

@@ -1,41 +1,34 @@
 import React from 'react';
-import {Pressable,StyleSheet,Text,View} from 'react-native';
+import {StyleSheet,Text,View} from 'react-native';
 import {Image} from 'expo-image';
-import {LinearGradient} from 'expo-linear-gradient';
 import {feedback} from './feedback';
-import {wallpapers} from './wallpapers';
-
-function IcePreview({dark}) {
-  return <LinearGradient style={StyleSheet.absoluteFill} start={{x:0,y:0}} end={{x:.85,y:1}}
-    locations={[0,.39,.46,.48,.54,1]} colors={dark?
-      ['#355781','#3476b5','#9ceaff','#4773ac','#304861','#222e3e']:
-      ['#deefff','#86cdf9','#f5ffff','#79baff','#d4e9ff','#f1f6fb']}/>;
-}
+import {Appear,Tile} from './ui';
+import {picture,wallpapers} from './wallpapers';
 
 export function WallpaperPicker({t}) {
   return <View collapsable={false} style={{width:'100%'}}>
     <View style={styles.row} accessibilityRole="radiogroup" accessibilityLabel="背景">
-      {wallpapers.map(({id,title,source})=>{
+      {wallpapers.map(({id,title})=>{
         const checked=id===t.wallpaper;
-        return <Pressable key={id} accessibilityRole="radio" accessibilityLabel={title+'背景'}
+        return <Tile key={id} accessibilityRole="radio" accessibilityLabel={title+'背景'}
           aria-checked={checked} accessibilityState={{checked}} onPress={()=>{
             if (checked) return;
             feedback('select');
             t.setOption('wallpaper',id);
           }}
-          style={({pressed})=>[styles.choice,pressed&&{opacity:.74}]}>
+          style={styles.choice}>
           <View pointerEvents="none" style={styles.preview}>
             <View style={[styles.crop,{backgroundColor:t.soft}]}>
-              {source?<Image source={source} contentFit="cover" accessible={false}
-                enforceEarlyResizing allowDownscaling style={StyleSheet.absoluteFill}/>:<IcePreview dark={t.dark}/>}
+              <Image source={picture(id,t.dark,false).source} contentFit="cover" contentPosition="top" accessible={false}
+                enforceEarlyResizing allowDownscaling style={StyleSheet.absoluteFill}/>
             </View>
-            {checked&&<View style={[StyleSheet.absoluteFill,styles.ring,{borderColor:t.accent}]}/>}
+            <Appear shown={checked} style={[StyleSheet.absoluteFill,styles.ring,{borderColor:t.accent}]}/>
           </View>
           <Text numberOfLines={1} maxFontSizeMultiplier={1.5} adjustsFontSizeToFit
             style={[styles.name,{fontFamily:t.body,fontWeight:checked?'600':'400',color:checked?t.accent:t.muted}]}>
             {title}
           </Text>
-        </Pressable>;
+        </Tile>;
       })}
     </View>
     {t.reduceGlass&&<Text style={{fontSize:13,color:t.muted,marginTop:8,textAlign:'center'}}>

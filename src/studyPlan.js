@@ -39,9 +39,10 @@ function loadSessions(state,saved) {
 function refreshSessions(sessions,state,action,now=Date.now()) {
   if (!sessions.length || action.type==='restore') return [];
   const id=action.id??action.card?.id;
+  const left=action.type==='removeDeck'&&new Set(state.cards.map(card=>card.id));
   const result=[];
   for (const round of sessions) {
-    if (!unfinished(round)) continue;
+    if (!unfinished(round)||left&&!round.items.every(q=>left.has(q.id))) continue;
     if (id && round.items.some(q=>q.id===id)) {
       const card=state.cards.find(c=>c.id===id);
       if (action.type!=='edit' || !card || round.deck&&card.deck!==round.deck) continue;
@@ -87,10 +88,10 @@ function actionTitle(option) {
   const {mode,saved,size}=option;
   if (saved) {
     if (saved.items[saved.position].practice) return '继续练错词';
-    if (saved.mode==='mix') return '继续原来这组';
-    return mode==='review'?'继续复习':'继续背新词';
+    if (saved.mode==='mix') return '继续上次练习';
+    return mode==='review'?'继续复习':'继续学新词';
   }
-  return (mode==='review'?'复习旧词':'背新词')+' · '+size+' 词';
+  return (mode==='review'?'复习':'学新词')+' · '+size+' 词';
 }
 
 module.exports={studyPlan,beginSession,loadSessions,saveSessions,refreshSessions,nextOption,actionTitle};

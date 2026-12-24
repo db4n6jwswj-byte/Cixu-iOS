@@ -1,8 +1,11 @@
+import {requireOptionalNativeModule} from 'expo';
 import {Asset} from 'expo-asset';
 import {createAudioPlayer, setAudioModeAsync} from 'expo-audio';
 import {File, FileMode, Paths} from 'expo-file-system';
 import * as Speech from 'expo-speech';
+import {reading} from './dictionary';
 import {sentenceAudio} from './sentenceAudio';
+import {read, signs} from './transcription';
 
 /** @type {Record<string, number[]>} */
 const index = require('../assets/Alba.json');
@@ -11,7 +14,9 @@ const words = {
   size:Object.values(index).reduce((end,[start,length]) => Math.max(end,start + length),0),
 };
 const bundles = new Map();
-let session, voices, cancelClip;
+// The same voice as in the recordings, for everything that has none.
+const alba = requireOptionalNativeModule('CixuVoice');
+let session, voices, cancelClip, albaReady;
 let turn = 0;
 
 function configure() {
@@ -47,13 +52,20 @@ function loadBundle({asset, size}) {
   return bundles.get(asset);
 }
 
+function openAlba() {
+  return albaReady ??= alba ? alba.prepare().catch(() => false) : Promise.resolve(false);
+}
+
 /** @returns {Promise<boolean>} */
-export async function warmVoice() {
-  systemVoices();
+export async function warmVoice(choice = 'alba') {
+  // Opening the model can wait until the first page stands still.
+  if (choice === 'alba') setTimeout(openAlba, 1500);
   try {
-    const [file] = await Promise.all([loadBundle(words), configure()]);
+    const [file] = await Promise.all([choice === 'alba' ? loadBundle(words) : null, configure()]);
     return !!file;
   } catch { return false; }
+  // The list of voices shares a queue with the sound itself, so it comes last.
+  finally { systemVoices(); }
 }
 
 function interrupt() {
@@ -95,6 +107,22 @@ async function playClip(phrase, id, probe = false) {
   if (turn !== id || bytes.length !== length) return null;
   const file = new File(Paths.cache, 'cixu-alba-' + clip.id + '-' + start + '.mp3');
   file.writeSync(bytes);
+  return playFile(file, clip.id, probe);
+}
+
+// Says anything that the dictionary knows how to read, without a recording.
+async function playAlba(phrase, id) {
+  if (!await openAlba() || turn !== id) return null;
+  const list = signs(await read(phrase, reading));
+  if (!list || turn !== id) return null;
+  const file = new File(Paths.cache, 'cixu-alba-' + id + '.wav');
+  const written = await alba.speak(list, file.uri);
+  if (written && turn === id) return playFile(file, 'alba');
+  try { file.delete(); } catch {}
+  return null;
+}
+
+function playFile(file, name, probe = false) {
   return new Promise(resolve => {
     let player, listener, timer;
     function close(result = null) {
@@ -118,7 +146,7 @@ async function playClip(phrase, id, probe = false) {
         if (status.error || status.playbackState === 'failed') return close();
         if (probe) {
           if (status.mute && status.isLoaded && status.playing && status.currentTime > 0) {
-            return close({...status,id:clip.id});
+            return close({...status,id:name});
           }
           if (status.didJustFinish) close();
         } else if (status.didJustFinish) close(status);
@@ -152,7 +180,10 @@ export async function say(text, choice = 'alba') {
   const phrase = String(text ?? '').trim();
   await Promise.all([stopped, configure()]);
   if (!phrase || turn !== id) return 'system';
-  if (choice === 'alba' && await playClip(phrase,id).catch(() => null)) return 'alba';
+  if (choice === 'alba') {
+    if (await playClip(phrase, id).catch(() => null)) return 'alba';
+    if (turn === id && await playAlba(phrase, id).catch(() => null)) return 'alba';
+  }
   if (turn !== id) return 'system';
   const language = choice === 'us' ? 'en-US' : 'en-GB';
   const voice = preferredVoice(await systemVoices(), language);

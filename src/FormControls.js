@@ -39,16 +39,26 @@ export function FormText({title='',text,large=false}) {
   </View>;
 }
 
-export function DeckPicker({items,value,onChange}) {
+export function DeckPicker({items,more=[],value,onChange}) {
   const t=useTheme();
-  return <View style={{marginBottom:10}}>
-    {items.map(([id,count])=><Pressable key={id} accessibilityRole="radio" accessibilityState={{checked:id===value}}
-      style={styles.choice} onPress={()=>onChange(id)}>
-      <Label style={{flex:1}}>{id||'全部词库'}</Label>
-      <Label style={{fontSize:14,color:t.muted}}>{count} 词</Label>
-      {id===value?<Glyph name="checkmark" color={t.accent} size={18}/>:<View style={{width:18}}/>}
-    </Pressable>)}
-  </View>;
+  const row=adding=>([id,count])=><Pressable key={id} accessibilityRole="radio" accessibilityState={{checked:id===value}}
+    style={styles.choice} onPress={()=>onChange(id)}>
+    <Label style={{flex:1}}>{id||'全部词库'}</Label>
+    <Label style={{fontSize:14,color:t.muted}}>{count} 词</Label>
+    {adding||id===value?<Glyph name={adding?'plus':'checkmark'} color={t.accent} size={18}/>:<View style={{width:18}}/>}
+  </Pressable>;
+  return <>
+    <View style={{marginBottom:10}}>{items.map(row(false))}</View>
+    {more.length>0&&<Group title="内置词库">{more.map(row(true))}</Group>}
+  </>;
+}
+
+export function DeckRemover({decks,onRemove}) {
+  const [open,setOpen]=useState(false);
+  return <>
+    <Row icon="trash" label="移除词库" onPress={()=>setOpen(!open)}/>
+    {open&&decks.map(([name])=><Row key={name} label={name} onPress={()=>onRemove(name)}/>)}
+  </>;
 }
 
 export function DeckInput({value,onChange,books}) {

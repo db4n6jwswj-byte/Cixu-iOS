@@ -1,9 +1,11 @@
-import React, {useLayoutEffect, useMemo, useRef, useState} from 'react';
+import React, {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {Alert, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, TextInput, View} from 'react-native';
 import {Glyph, IconButton, Label, Row, SectionTitle, useTheme} from './ui';
 import {readingExamples} from './dictionary';
-import {DeckInput, DeckPicker, FormButton, FormText, GoalInput, Group, SettingsForm, VoiceInput} from './FormControls';
+import {DeckInput, DeckPicker, DeckRemover, FormButton, FormText, GoalInput, Group, SettingsForm, VoiceInput} from './FormControls';
 import {stopVoice} from './pronunciation';
+import {builtIn, deckCounts, waiting} from './decks';
+import {feedback} from './feedback';
 import notices from '../assets/notices.json';
 
 const titles={deck:'选择词库',add:'添加到词库',import:'导入词库',restore:'恢复备份',goal:'每日新词',
@@ -26,7 +28,7 @@ function examplesChanged(rows,original) {
   // on save, while an untouched new row doesn't count as an edit.
   return rows.some(({en,zh},i)=>editedText(en,original[i]?.en)||editedText(zh,original[i]?.zh));
 }
-function Editor({card,commit,frame,books,editorGuard}) {
+function Editor({card,commit,frame,books,editorGuard,onUnsaved}) {
   const t=useTheme();
   const [initial]=useState(()=>({
     draft:{...card,deck:card?.id?card.deck:'我的词库'},rows:card?readingExamples(card):[],
@@ -46,6 +48,9 @@ function Editor({card,commit,frame,books,editorGuard}) {
     editorGuard.current=dirty;
     return ()=>{if(editorGuard.current===dirty)editorGuard.current=null;};
   },[editorGuard,initial]);
+  // Only text that would be lost keeps the panel from being swiped away.
+  useEffect(()=>onUnsaved?.(!!editorGuard?.current?.()),[draft,rows,editorGuard,onUnsaved]);
+  useEffect(()=>()=>onUnsaved?.(false),[onUnsaved]);
   function updateRow(i,key,value) {
     update({rows:latest.current.rows.map((row,index)=>i===index?{...row,[key]:value}:row)});
   }
@@ -88,9 +93,9 @@ const papers=[
   ['二语词汇练习','Applied Psycholinguistics','10.1017/S0272263124000706'],
 ];
 const licenses=[
-  ['examples','双语例句'],['dictionary','ECDICT 英汉词典'],['alba','Alba 英式发音'],['book','词库来源'],['program','程序与调度器许可'],
+  ['examples','双语例句'],['dictionary','ECDICT 英汉词典'],['phonetics','补充的音标'],['alba','Alba 英式发音'],['book','高中词库来源'],['exams','考试词库来源'],['meaning','按意思查词的模型'],['program','程序与调度器许可'],
 ].filter(([id])=>notices[id]?.trim());
-const summary='《十年高考阅读进阶》收录 '+require('./readingBook').count.toLocaleString('en-US')+' 个词。双语例句选自公开语料和词序原创内容。';
+const summary='《十年高考阅读进阶》收录 '+require('./readingBook').count.toLocaleString('en-US')+' 个词。雅思、托福、GRE 和专八词库按公开词表整理。双语例句选自公开语料和词序原创内容。';
 function Sources() {
   const t=useTheme();
   const [expanded,setExpanded]=useState('');
@@ -119,8 +124,10 @@ function confirmChange(title,message,label,dark,apply) {
   ],{cancelable:true,userInterfaceStyle:dark?'dark':'light'});
 }
 
-function ImportForm({data,books,onCommit,frame}) {
+function ImportForm({data,books,onCommit,frame,onUnsaved}) {
   const [deck,setDeck]=useState(data.deck||'我的词库');
+  // The chosen file would have to be found again.
+  useEffect(()=>{onUnsaved?.(true);return ()=>onUnsaved?.(false);},[onUnsaved]);
   const {filename,cards,errors}=data;
   const warning=errors.length?errors.length+' 条格式错误，将跳过。\n'+errors.slice(0,3).join('\n'):'';
   const action={label:'导入 '+cards.length+' 个词',disabled:!cards.length||!deck.trim(),
@@ -137,7 +144,7 @@ function ImportForm({data,books,onCommit,frame}) {
   </SheetFrame>;
 }
 
-function GoalForm({initial,onCommit,frame}) {
+function GoalForm({initial,onCommit,frame,onSwipe}) {
   const [goal,setGoal]=useState(String(initial));
   // The confirmation tap may arrive in the same render as a native edit.
   const latest=useRef(goal);
@@ -151,6 +158,16 @@ function GoalForm({initial,onCommit,frame}) {
     const amount=Number(latest.current);
     if (!frame.busy&&allowed(amount)) onCommit({type:'settings',settings:{goal:amount}});
   }};
+  // The other panels save a choice at once. Here it must not get lost when
+  // the panel is swiped away instead of confirmed.
+  useEffect(()=>{
+    if (!onSwipe) return;
+    onSwipe.current=()=>{
+      const amount=Number(latest.current);
+      if (allowed(amount)&&amount!==initial) onCommit({type:'settings',settings:{goal:amount}});
+    };
+    return ()=>{onSwipe.current=null;};
+  });
   const footer=valid?(apple?'':breakdown+'。')+'每日上限为 1 到 200 个新词，复习不受影响。':'请输入 1 到 200 之间的整数。';
   return <SheetFrame frame={frame} action={action}>
     <Group title={apple?'':'每日上限'} footer={footer}>
@@ -163,15 +180,15 @@ function GoalForm({initial,onCommit,frame}) {
 function HistoryForm({card,event,onCommit,onDetail,busy}) {
   const {dark}=useTheme();
   const item={id:card.id,eventId:event.id};
-  const current=event.marked?'熟词':event.grade===1?'没想起':event.grade===2?'有点难':event.grade===4?'很轻松':'认识';
+  const current=event.marked?'熟词':event.grade===1?'不认识':event.grade===2?'有点难':event.grade===4?'很轻松':'认识';
   const time=new Date(event.time).toLocaleString('zh-CN');
   return <>
     <Group footer={time+' · '+current}>
       <FormText title={card.word} text={card.meaning} large/>
       <FormButton icon="book" label="查看完整词条" onPress={()=>onDetail(card)}/>
     </Group>
-    <Group title="更正这次记录">
-      {[1,3].map(grade=><FormButton key={grade} icon={grade===1?'questionmark.circle':'checkmark.circle'} label={grade===1?'改为没想起':'改为认识'} disabled={busy||grade===event.grade}
+    <Group title="修改这次结果">
+      {[1,3].map(grade=><FormButton key={grade} icon={grade===1?'questionmark.circle':'checkmark.circle'} label={grade===1?'改为不认识':'改为认识'} disabled={busy||grade===event.grade}
         onPress={()=>onCommit({type:'regrade',...item,grade})}/>)}
     </Group>
     <Group>
@@ -204,42 +221,50 @@ function SheetFrame({frame,action=undefined,children}) {
   </View>;
 }
 
-export function FormSheet({sheet,state,onClose,onPush,onCommit,onData,onDetail,onSpeak,busy,error,nested=false,editorGuard}) {
+export function FormSheet({sheet,state,onClose,onPush,onBook,onCommit,onData,onDetail,onSpeak,busy,error,nested=false,
+  editorGuard=undefined,onUnsaved=undefined,onSwipe=undefined}) {
   const t=useTheme();
   const {type,card,data,event}=sheet;
   const title=type==='edit'?(card?.id?'编辑词条':'添加单词'):titles[type];
   const frame={title,type,busy,error,onClose,nested};
-  const books=useMemo(()=>{
-    const counts=new Map();
-    if (type==='deck'||type==='import'||type==='edit') for (const c of state.cards) counts.set(c.deck,(counts.get(c.deck)||0)+1);
-    return [...counts];
-  },[type,state.cards]);
+  const books=useMemo(()=>['deck','import','edit'].includes(type)?[...deckCounts(state.cards)]:[],[type,state.cards]);
+  function listen(text) {feedback('select');onSpeak(text);}
   function restore() {
     const warning='本机的 '+state.cards.length+' 个词和 '+state.events.length+' 条评分将被替换为备份中的 '+
       data.cards.length+' 个词和 '+data.events.length+' 条评分。未导出的更改将会丢失。';
     confirmChange('替换本机词库和学习进度？',warning,'恢复备份',t.dark,()=>onCommit({type:'restore',backup:data}));
   }
-  if(type==='edit')return <Editor card={card} commit={onCommit} frame={frame} books={books} editorGuard={editorGuard}/>;
-  if(type==='goal')return <GoalForm initial={state.settings.goal} onCommit={onCommit} frame={frame}/>;
-  if(type==='import')return <ImportForm data={data} books={books} onCommit={onCommit} frame={frame}/>;
+  function remove(deck) {
+    const ids=new Set(state.cards.filter(c=>c.deck===deck).map(c=>c.id));
+    const learned=state.cards.filter(c=>ids.has(c.id)&&(c.schedule||c.familiar)).length;
+    confirmChange('移除“'+deck+'”？','这个词库的 '+ids.size+' 个词'+(learned?'和其中 '+learned+' 个词的学习记录':'')+'会从本机删除。'+
+      (builtIn(deck)?'以后可以从内置词库重新加入'+(learned?'，学习记录不会恢复。':'。'):'未导出的内容无法找回。'),'移除',t.dark,
+      ()=>onCommit({type:'removeDeck',deck}));
+  }
+  if(type==='edit')return <Editor card={card} commit={onCommit} frame={frame} books={books} {...{editorGuard,onUnsaved}}/>;
+  if(type==='goal')return <GoalForm initial={state.settings.goal} {...{onCommit,frame,onSwipe}}/>;
+  if(type==='import')return <ImportForm {...{data,books,onCommit,frame,onUnsaved}}/>;
   return <SheetFrame frame={frame}>
       {type==='credits'&&<Sources/>}
       {type==='deck'&&<>
-        <DeckPicker items={[['',state.cards.length],...books]} value={state.homeDeck}
-          onChange={deck=>deck===state.homeDeck?onClose():onCommit({type:'homeDeck',deck})}/>
-        <Group><FormButton icon="plus" label="添加或导入" onPress={()=>onPush({type:'add'})}/></Group>
+        <DeckPicker key={state.homeDeck+books.length+error} items={[['',state.cards.length],...books]} value={state.homeDeck}
+          more={waiting(state.cards).map(({name,count})=>[name,count])} onChange={deck=>deck===state.homeDeck?onClose():onBook(deck)}/>
+        <Group>
+          <FormButton icon="plus" label="添加或导入" onPress={()=>onPush({type:'add'})}/>
+          {books.length>1&&<DeckRemover decks={books} onRemove={remove}/>}
+        </Group>
       </>}
       {type==='add'&&<>
         <Group>
           <FormButton icon="square.and.pencil" label="手动添加单词" onPress={()=>onPush({type:'edit'})}/>
         </Group>
-        <Group footer="支持 CSV、TSV 和 JSON 文件。">
+        <Group footer="支持 CSV、TSV、JSON。">
           <FormButton icon="arrow.down.doc" label="从文件导入" onPress={()=>onData('import')}/>
           <FormButton icon="doc.text" label="保存词库模板" onPress={()=>onData('template')}/>
         </Group>
       </>}
       {type==='restore'&&<>
-        <Group title="备份内容" footer="恢复后会替换这台设备的词库和进度。">
+        <Group title="备份内容" footer="恢复后会替换本机的词库和进度。">
           <FormText text={data.cards.length+' 个词 · '+data.events.length+' 条评分'}/>
           <FormButton icon="square.and.arrow.up" label="先导出本机备份" onPress={()=>onData('export')} disabled={busy}/>
         </Group>
@@ -248,12 +273,12 @@ export function FormSheet({sheet,state,onClose,onPush,onCommit,onData,onDetail,o
         </Group>
       </>}
       {type==='voice'&&<>
-        <Group footer="Alba 使用本地音频。遇到未收录的单词或例句，会自动用系统英式语音朗读。">
+        <Group footer="Alba 在手机上朗读单词、词组和例句，不需要联网。">
           <VoiceInput value={t.voice} onChange={v=>{stopVoice();t.setOption('voice',v);}}/>
         </Group>
         <Group title="试听">
-          <FormButton label="illustrate" icon="speaker.wave.2" onPress={()=>onSpeak('illustrate')}/>
-          <FormButton label="听一条例句" icon="waveform" onPress={()=>onSpeak('The workflow is illustrated in the following chart.')}/>
+          <FormButton label="illustrate" icon="speaker.wave.2" onPress={()=>listen('illustrate')}/>
+          <FormButton label="听一条例句" icon="waveform" onPress={()=>listen('The workflow is illustrated in the following chart.')}/>
         </Group>
       </>}
       {type==='history'&&<HistoryForm card={card} event={event} onCommit={onCommit} onDetail={onDetail} busy={busy}/>}

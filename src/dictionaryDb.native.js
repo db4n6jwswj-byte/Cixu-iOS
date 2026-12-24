@@ -27,7 +27,13 @@ async function openDictionary() {
     await db.execAsync('PRAGMA query_only = ON');
     const catalog = await db.getFirstAsync('SELECT manifest FROM catalog');
     const manifest = JSON.parse(catalog.manifest);
-    if (!manifest.ends?.length || !manifest.buckets) throw new Error('离线词典索引不完整。');
+    if (!manifest.ends?.length) throw new Error('离线词典索引不完整。');
+    // Copies that earlier versions of the app have left behind.
+    for (const old of folder.list()) {
+      if (old instanceof File && old.name.startsWith('ecdict-') && !old.name.startsWith(database.name)) {
+        try { old.delete(); } catch { /* It only takes up space. */ }
+      }
+    }
     return {
       manifest,
       async read(name) {
@@ -35,6 +41,8 @@ async function openDictionary() {
         if (!page?.payload) throw new Error('离线词典分片缺失。');
         return JSON.parse(strFromU8(gunzipSync(page.payload)));
       },
+      // SQLite looks through its table away from the thread that draws.
+      all: (sql, params) => db.getAllAsync(sql, params),
     };
   } catch (error) {
     await db.closeAsync();

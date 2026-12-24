@@ -9,7 +9,7 @@ const {existingWord,isNotebookWord,normalize} = require('./exampleWords');
 const importer = globalThis.WordImporter;
 const defaults = {goal:20,readingEdition:book.edition};
 const intervals = [1,3,7,14];
-const rank = new Map((book.studyOrder || []).map((word,index) => [word.toLowerCase(),index]));
+const rank = new Map((book.studyOrder || []).map((word,index) => [word.toLowerCase(),index+1]));
 
 let sequence = 0;
 function identifier() {
@@ -56,11 +56,20 @@ function status(card) {
 
 function daily(state, now = Date.now(), days = 7) {
   const totals = new Map();
+  // Neighbouring records mostly share a day. Look the date up once per day,
+  // not once per answer of a whole year.
+  let from = 1, to = 0, today;
   function record(time, first) {
     if (time > now) return;
-    const key = dayKey(new Date(time));
-    if (!totals.has(key)) totals.set(key,{learn:0,review:0});
-    totals.get(key)[first ? 'learn' : 'review']++;
+    if (time < from || time >= to) {
+      const date = new Date(time), key = dayKey(date);
+      // Where summer time starts at midnight, a day begins at one o'clock.
+      from = date.setHours(0,0,0,0);
+      to = date.setHours(24,0,0,0);
+      today = totals.get(key);
+      if (!today) totals.set(key,today = {learn:0,review:0});
+    }
+    today[first ? 'learn' : 'review']++;
   }
   for (const event of state.events) record(event.time,event.first);
   let due = 0, fresh = 0;
@@ -100,10 +109,11 @@ function queue(state, mode = 'learn', deck = '', now = Date.now()) {
   }
   const available = daily(state,now).learn;
   if (!available) return [];
-  const fresh = candidates.filter(card => !card.schedule);
-  if (deck === book.deck || fresh.every(card => card.deck === book.deck)) {
-    const order = card => rank.get(card.word.toLowerCase()) ?? Number.MAX_SAFE_INTEGER;
-    fresh.sort((a,b) => order(a)-order(b));
+  let fresh = candidates.filter(card => !card.schedule);
+  // The other lists of the app are in their order of study already.
+  if (fresh.some(card => card.deck === book.deck)) {
+    fresh = fresh.map(card => ({card,order:card.deck === book.deck && rank.get(card.word.toLowerCase()) || Number.MAX_SAFE_INTEGER}))
+      .sort((a,b) => a.order-b.order).map(entry => entry.card);
   }
   // Both quick-add paths share the same new-word slots and daily goal.
   if (fresh.some(isNotebookWord)) {
@@ -144,7 +154,7 @@ function getLatest(state, id) {
 // Local calendar dates keep the next question available from the start of
 // that day, including across daylight-saving transitions.
 function advance(before, grade, time) {
-  if (grade !== 1 && grade !== 3) throw new Error('请选择「没想起」或「认识」。');
+  if (grade !== 1 && grade !== 3) throw new Error('请选择「不认识」或「认识」。');
   const level = grade === 1 ? 0 : (before?.level ?? 0) + 1;
   let due = null;
   // A miss resets the interval, never the day's progress. Optional recall
@@ -305,6 +315,11 @@ function checkSchedule(schedule) {
   return {kind:'steps',level,due,reps,lastReview};
 }
 
+// Whether a card certainly belongs after another. Rows of one list have the
+// same letters, then eight digits.
+const follows = (a,b) => a.created < b.created || a.created === b.created && a.id < b.id &&
+  a.id.length === b.id.length && /^\d{8}$/.test(b.id.slice(-8)) && a.id.startsWith(b.id.slice(0,-8));
+
 function validateBackup(input) {
   if (input?.format !== 'lexiloop-backup' || ![1,2].includes(input.version)) {
     throw new Error('请选择词序导出的完整备份。');
@@ -312,14 +327,18 @@ function validateBackup(input) {
   const data = input.version === 1 ? convertAndroid(input) : input;
   if (!Array.isArray(data.cards) || !Array.isArray(data.events)) throw new Error('备份缺少词条或学习记录。');
   const settings = settingsFrom(data.settings);
-  const words = new Set(), latest = new Map(), eventIds = new Set();
+  const words = new Map(), latest = new Map(), eventIds = new Set();
+  // An undo finds a mark by its id, so no two records may share one.
+  const marks = new Set(data.events.map(row => row?.id));
   const cards = data.cards.map(row => {
     const clean = fields(row,row?.deck);
-    const key = JSON.stringify([clean.deck,clean.word.toLowerCase()]);
-    if (!validId(row.id) || latest.has(row.id) || words.has(key) || !timestamp(row.created)) {
+    const key = clean.word.toLowerCase();
+    let taken = words.get(clean.deck);
+    if (!taken) words.set(clean.deck,taken = new Set());
+    if (!validId(row.id) || latest.has(row.id) || taken.has(key) || !timestamp(row.created)) {
       throw new Error('备份中的词条编号、单词或创建日期无效。');
     }
-    words.add(key);
+    taken.add(key);
     latest.set(row.id,null);
     const card = withSchedule({...clean,id:row.id,created:row.created},checkSchedule(row.schedule));
     if (row.fromExample === true) card.fromExample=true;
@@ -328,7 +347,8 @@ function validateBackup(input) {
     if (row.familiar != null && typeof row.familiar !== 'boolean') throw new Error('熟词标记无效。');
     if (row.familiar) {
       card.familiar = true;
-      card.familiarMark = validId(row.familiarMark) ? row.familiarMark : identifier();
+      card.familiarMark = validId(row.familiarMark) && !marks.has(row.familiarMark) ? row.familiarMark : identifier();
+      marks.add(card.familiarMark);
     }
     if (row.familiarLearnedAt != null) {
       if (!row.familiar || row.schedule || !timestamp(row.familiarLearnedAt)) throw new Error('熟词的首次学习时间无效。');
@@ -372,7 +392,9 @@ function validateBackup(input) {
       throw new Error('“'+card.word+'”的练习进度和记录不一致。');
     }
   }
-  cards.sort((a,b) => a.created-b.created || a.id.localeCompare(b.id));
+  // The rows are nearly always in order already. Asking the system to compare
+  // the names of 25,000 of them takes longer than everything above.
+  if (cards.some((card,i) => i && !follows(cards[i-1],card))) cards.sort((a,b) => a.created-b.created || a.id.localeCompare(b.id));
   const homeDeck = typeof data.homeDeck === 'string' ? data.homeDeck : undefined;
   return backupOf({cards,events,settings,homeDeck});
 }
@@ -397,6 +419,35 @@ function importWords(state, action, now) {
   }
   if (!additions.length) return state;
   return {...state,cards:state.cards.concat(additions),homeDeck:deck};
+}
+
+// A list that comes with the app. Its rows keep their numbers, so the order of
+// study survives a backup, and choosing it twice adds nothing twice.
+function addDeck(state,action,now) {
+  const deck=action.deck?.trim();
+  if (!deck || !Array.isArray(action.cards) || !action.cards.length) throw new Error('这个词库暂时无法打开。');
+  const ids=new Set(),words=new Set();
+  for (const card of state.cards) {
+    ids.add(card.id);
+    if (card.deck===deck) words.add(card.word.toLowerCase());
+  }
+  const additions=[];
+  for (const row of action.cards) {
+    const key=row.word.toLowerCase();
+    if (!validId(row.id) || ids.has(row.id) || words.has(key)) continue;
+    ids.add(row.id);
+    words.add(key);
+    additions.push({...fields(row,deck),id:row.id,created:now,schedule:null});
+  }
+  if (!additions.length && !words.size) throw new Error('这个词库暂时无法打开。');
+  return {...state,cards:additions.length?state.cards.concat(additions):state.cards,homeDeck:deck};
+}
+function removeDeck(state,{deck}) {
+  const gone=new Set();
+  const cards=state.cards.filter(card=>card.deck!==deck||!gone.add(card.id));
+  if (!gone.size) throw new Error('词库已不存在。');
+  return {...state,cards,events:state.events.filter(event=>!gone.has(event.cardId)),
+    homeDeck:state.homeDeck===deck?cards[0]?.deck||'':state.homeDeck};
 }
 
 // Only a newly created, untouched card carries this mark. It is deliberately
@@ -440,6 +491,8 @@ function change(state, action, now) {
     return {...state,homeDeck:action.deck};
   }
   if (action.type === 'import') return importWords(state,action,now);
+  if (action.type === 'addDeck') return addDeck(state,action,now);
+  if (action.type === 'removeDeck') return removeDeck(state,action);
   if (action.type === 'restore') {
     const data = validateBackup(action.backup);
     return upgradeReading({cards:data.cards,events:data.events,settings:data.settings,homeDeck:data.homeDeck ?? state.homeDeck},[],now);

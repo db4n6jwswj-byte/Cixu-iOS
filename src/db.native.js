@@ -15,6 +15,13 @@ async function open() {
   return db;
 }
 
+// All rows as one text. With every word list there are some 25,000 cards, and
+// one long array is read much faster than so many short ones.
+async function readRows(tx, table) {
+  const row = await tx.getFirstAsync("SELECT group_concat(body,',') AS list FROM (SELECT body FROM " + table + ' ORDER BY rowid)');
+  return JSON.parse('[' + (row?.list || '') + ']');
+}
+
 async function read(db) {
   let state = null;
   await db.withExclusiveTransactionAsync(async tx => {
@@ -28,11 +35,9 @@ async function read(db) {
       }
       return;
     }
-    const cards = await tx.getAllAsync('SELECT body FROM cards ORDER BY rowid');
-    const events = await tx.getAllAsync('SELECT body FROM events ORDER BY rowid');
     state = {
       revision:meta.revision, settings:JSON.parse(meta.settings), homeDeck:meta.deck,
-      cards:cards.map(row => JSON.parse(row.body)), events:events.map(row => JSON.parse(row.body)),
+      cards:await readRows(tx,'cards'), events:await readRows(tx,'events'),
     };
   });
   return state;
@@ -42,13 +47,19 @@ async function read(db) {
 // builds with a small maximum parameter count.
 async function writeRows(tx, table, previous, next) {
   if (previous === next) return;
-  const before = new Map(previous.map(row => [row.id,row]));
-  const writes = [];
-  for (const row of next) {
-    if (before.get(row.id) !== row) writes.push(row);
-    before.delete(row.id);
+  let writes = [], removed = [];
+  // An answer changes one row and adds another. Look rows up by id only after
+  // some were removed or moved.
+  if (next.length >= previous.length && previous.every((row,i) => row.id === next[i].id)) {
+    writes = next.filter((row,i) => row !== previous[i]);
+  } else {
+    const before = new Map(previous.map(row => [row.id,row]));
+    for (const row of next) {
+      if (before.get(row.id) !== row) writes.push(row);
+      before.delete(row.id);
+    }
+    removed = Array.from(before.keys());
   }
-  const removed = Array.from(before.keys());
   for (let i=0; i<removed.length; i+=250) {
     const ids = removed.slice(i,i+250);
     await tx.runAsync('DELETE FROM ' + table + ' WHERE id IN (' + ids.map(() => '?').join(',') + ')',ids);

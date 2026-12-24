@@ -2,6 +2,7 @@ import React, {useMemo, useRef, useState} from 'react';
 import {Animated, Easing, Keyboard, PanResponder, Platform, Pressable, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {feedback, Glass, Glyph, Label, Scene, useTheme} from './ui';
 import {Home, Library, Settings, Stats} from './Pages';
+import {usualHorizon} from './GlassField';
 
 const tabs=[['学习','rectangle.stack',Home],['词库','book.closed',Library],['统计','chart.bar',Stats],['设置','gearshape',Settings]];
 const driver=Platform.OS!=='web';
@@ -52,15 +53,14 @@ function Dock({route,onChoose}) {
 
 export function MainPages({route,setRoute,onSearch,...props}) {
   const t=useTheme();
-  const {width}=useWindowDimensions();
+  const {width,height}=useWindowDimensions();
   const offset=useRef(new Animated.Value(0)).current;
+  const horizon=useRef(new Animated.Value(usualHorizon(height))).current;
   const [peek,setPeek]=useState(null);
   const [visited,remember]=useState([route]);
   const scroll=useRef([0,0,0,0]);
   const motion=useRef(null);
   const state=useRef(null);
-  const base=useRef(0);
-  const dragAxis=useRef('');
   const pull=useRef(new Animated.Value(0)).current;
   const preview=useRef(null);
   const cancel=()=>{
@@ -73,61 +73,37 @@ export function MainPages({route,setRoute,onSearch,...props}) {
     setPeek(tab);
     if (tab!==null) remember(old=>old.includes(tab)?old:[...old,tab]);
   }
-  function choose(tab,viaSwipe=false) {
-    if(tab===route&&!viaSwipe) return;
+  function choose(tab) {
+    if(tab===route) return;
     cancel();
     Keyboard.dismiss();
     const sign=Math.sign(tab-route);
-    if(sign) showPreview(tab);
-    const move=Animated.timing(offset,{toValue:-sign*width,duration:t.lessMotion?0:viaSwipe?235:290,
+    showPreview(tab);
+    const move=Animated.timing(offset,{toValue:-sign*width,duration:t.lessMotion?0:290,
       easing:Easing.bezier(.18,.75,.22,1),useNativeDriver:driver});
     motion.current=move;
     move.start(({finished})=>{
       if (!finished) return;
       motion.current=null;
-      if (sign) {feedback();setRoute(tab);}
+      feedback();
+      setRoute(tab);
       offset.setValue(0);
       showPreview(null);
     });
   }
-  state.current={route,width,choose,onSearch,top:t.top};
+  state.current={route,onSearch,top:t.top};
   const handlers=useMemo(()=>PanResponder.create({
     onMoveShouldSetPanResponder:(_,g)=>{
       const {route,top}=state.current;
       if (g.numberActiveTouches!==1||motion.current) return false;
-      if (g.dy>10 && g.dy>Math.abs(g.dx)*1.6 && (g.y0<top+91||scroll.current[route]<2)) {
-        dragAxis.current='y';return true;
-      }
-      if (Math.abs(g.dx)>11&&Math.abs(g.dx)>Math.abs(g.dy)*1.45) {
-        dragAxis.current='x';return true;
-      }
-      return false;
+      return g.dy>10&&g.dy>Math.abs(g.dx)*1.6&&(g.y0<top+91||scroll.current[route]<2);
     },
-    onPanResponderGrant:()=>{base.current=state.current.route;},
-    onPanResponderMove:(_,g)=>{
-      const {width}=state.current;
-      if (dragAxis.current==='y') {
-        pull.setValue(Math.min(1,Math.max(0,g.dy/110)));
-        return;
-      }
-      const direction=Math.sign(g.dx);
-      const dest=base.current-direction;
-      const valid=direction!==0&&dest>=0&&dest<tabs.length;
-      showPreview(valid?dest:null);
-      offset.setValue(valid?Math.max(-width,Math.min(g.dx,width)):g.dx*.12);
-    },
+    onPanResponderMove:(_,g)=>pull.setValue(Math.min(1,Math.max(0,g.dy/110))),
     onPanResponderRelease:(_,g)=>{
-      if(dragAxis.current==='y') {
-        if(g.dy>81||(g.dy>24&&g.vy>.5))state.current.onSearch();
-        Animated.timing(pull,{toValue:0,duration:180,useNativeDriver:driver}).start();
-      } else {
-        const pass=Math.abs(g.dx)>28||(Math.abs(g.dx)>15&&Math.abs(g.vx)>.46);
-        const target=base.current-Math.sign(g.dx);
-        state.current.choose(pass&&target>=0&&target<tabs.length&&g.dx*g.vx>=-7?target:base.current,true);
-      }
-      dragAxis.current='';
+      if(g.dy>81||(g.dy>24&&g.vy>.5))state.current.onSearch();
+      Animated.timing(pull,{toValue:0,duration:180,useNativeDriver:driver}).start();
     },
-    onPanResponderTerminate:()=>{pull.setValue(0);state.current.choose(base.current,true);dragAxis.current='';},
+    onPanResponderTerminate:()=>pull.setValue(0),
   }),[]);
   return <View style={styles.stage}>
     <View style={styles.stage} {...handlers.panHandlers}>
@@ -138,9 +114,9 @@ export function MainPages({route,setRoute,onSearch,...props}) {
         return <Animated.View key={name} accessibilityElementsHidden={!current} importantForAccessibility={current?'auto':'no-hide-descendants'}
           pointerEvents={current?'auto':'none'} style={[StyleSheet.absoluteFill,!shown&&{display:'none'},
             {transform:[{translateX:position}]}]}>
-          <Scene route={i}/>
+          <Scene kind={i===0?'home':'page'} horizon={horizon}/>
           <View style={styles.width}>
-            <Page {...props} onSearch={onSearch} onRoute={choose}
+            <Page {...props} {...(i===0?{horizon}:null)} onSearch={onSearch} onRoute={choose}
               onScroll={e=>{scroll.current[i]=Math.max(0,e.nativeEvent.contentOffset.y);}}/>
           </View>
         </Animated.View>;
