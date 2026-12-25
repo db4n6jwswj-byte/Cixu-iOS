@@ -1,5 +1,7 @@
 'use strict';
 const {LEARNER_SCHEMA}=require('./compatibility');
+const closedConnections=new WeakSet();
+const isClosed=db=>!!db&&closedConnections.has(db);
 
 function open() {
   return new Promise((resolve,reject) => {
@@ -10,8 +12,16 @@ function open() {
       if(!db.objectStoreNames.contains('migrationBackup')) db.createObjectStore('migrationBackup');
       if(!db.objectStoreNames.contains('sessions')) db.createObjectStore('sessions');
     };
+    let blocked=false;
+    request.onblocked=()=>{blocked=true;reject(Error('请关闭旧版词序页面后重试。学习记录未更改。'));};
     request.onerror = () => reject(request.error);
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      const db=request.result;
+      if(blocked){db.close();return;}
+      db.onversionchange=()=>{closedConnections.add(db);db.close();};
+      db.onclose=()=>closedConnections.add(db);
+      resolve(db);
+    };
   });
 }
 
@@ -82,4 +92,4 @@ function readUpgradeBackup(db) {
     request.onsuccess=()=>resolve(request.result?.snapshot??null);
   });
 }
-module.exports = {open,read,readWorkspace,write,writeSessions,readUpgradeBackup};
+module.exports = {isClosed,open,read,readWorkspace,write,writeSessions,readUpgradeBackup};

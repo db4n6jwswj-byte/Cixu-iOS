@@ -3,17 +3,18 @@
 const SQLite = require('expo-sqlite');
 const {LEARNER_SCHEMA,checkSchema}=require('./compatibility');
 
+async function ensureCompatible(tx){
+  const declared=await tx.getFirstAsync('PRAGMA user_version');
+  checkSchema(declared?.user_version);
+}
 async function open() {
   const db = await SQLite.openDatabaseAsync('cixu-study.db');
   try{
-    const declared=await db.getFirstAsync('PRAGMA user_version');
-    checkSchema(declared?.user_version);
-  }catch(error){
-    try{await db.closeAsync?.();}catch{}
-    throw error;
-  }
-  await db.execAsync('PRAGMA journal_mode = WAL;');
-  await db.withExclusiveTransactionAsync(tx=>tx.execAsync(`
+    await ensureCompatible(db);
+    await db.execAsync('PRAGMA journal_mode = WAL;');
+    await db.withExclusiveTransactionAsync(async tx=>{
+    await ensureCompatible(tx);
+    await tx.execAsync(`
     CREATE TABLE IF NOT EXISTS learner (
       id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL, settings TEXT NOT NULL, deck TEXT NOT NULL
     );
@@ -29,7 +30,12 @@ async function open() {
       generation INTEGER NOT NULL, body TEXT
     );
     PRAGMA user_version = ${LEARNER_SCHEMA};
-  `));
+    `);
+    });
+  }catch(error){
+    try{await db.closeAsync?.();}catch{}
+    throw error;
+  }
   return db;
 }
 
@@ -54,6 +60,7 @@ async function readWorkspace(db) {
   /** @type {any} */
   let result=null;
   await db.withExclusiveTransactionAsync(async tx => {
+    await ensureCompatible(tx);
     const state=await readLearner(tx);
     const bookmark=await tx.getFirstAsync('SELECT revision,generation,body FROM learner_session WHERE id=1');
     result={state,bookmark:bookmark??null};
@@ -77,6 +84,7 @@ async function writeBookmark(tx, revision, session) {
 async function writeSessions(db, revision, session) {
   let generation;
   await db.withExclusiveTransactionAsync(async tx=>{
+    await ensureCompatible(tx);
     const learner=await tx.getFirstAsync('SELECT revision FROM learner WHERE id=1');
     if(learner?.revision!==revision) throw staleSession();
     generation=await writeBookmark(tx,revision,session);
@@ -117,6 +125,7 @@ async function writeRows(tx, table, previous, next) {
 async function write(db, previous, next, session=undefined) {
   let generation;
   await db.withExclusiveTransactionAsync(async tx => {
+    await ensureCompatible(tx);
     const saved = await tx.getFirstAsync('SELECT revision FROM learner WHERE id=1');
     if ((saved?.revision ?? 0) !== (previous?.revision ?? 0)) {
       throw new Error('本地数据已更新，请重新打开后再试。');
@@ -145,6 +154,7 @@ async function write(db, previous, next, session=undefined) {
 async function readUpgradeBackup(db) {
   let snapshot=null;
   await db.withExclusiveTransactionAsync(async tx=>{
+    await ensureCompatible(tx);
     const meta=await tx.getFirstAsync("SELECT body FROM migration_backup_217 WHERE section='learner'");
     if(!meta) return;
     const cards=await tx.getAllAsync("SELECT body FROM migration_backup_217 WHERE section='cards' ORDER BY ordinal");

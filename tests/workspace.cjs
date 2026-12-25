@@ -11,10 +11,14 @@ const now=new Date(2026,11,25,12).getTime();
 
 test('legacy preference imports only once; atomic answer/regrade/undo/cursor survives cold reload and stale writes',async()=>{
   const db=new DatabaseSync(':memory:');
-  let afterCommitFailure=false;
+  let afterCommitFailure=false,concurrentUpgrade=false;
   const bridge={
     execAsync:async sql=>db.exec(sql),
-    getFirstAsync:async sql=>db.prepare(sql).get(),
+    getFirstAsync:async sql=>{
+      const result=db.prepare(sql).get();
+      if(concurrentUpgrade&&sql==='PRAGMA user_version'){concurrentUpgrade=false;db.exec('CREATE TABLE newer_only (id INTEGER); PRAGMA user_version=4');}
+      return result;
+    },
     getAllAsync:async sql=>db.prepare(sql).all(),
     runAsync:async(sql,args=[])=>db.prepare(sql).run(...args),
     withExclusiveTransactionAsync:async fn=>{
@@ -38,6 +42,8 @@ test('legacy preference imports only once; atomic answer/regrade/undo/cursor sur
   await adapter.write(bridge,null,original);
   const active=startRound(original,'learn',original.homeDeck,now);
   const prefer=saveSessions([active]);
+  await assert.rejects(storage.loadWorkspace(undefined,now),error=>error.code==='LEGACY_CURSOR_UNKNOWN');
+  assert.equal((await adapter.readWorkspace(bridge)).bookmark,null);
   let loaded=await storage.loadWorkspace(prefer,now);
   assert.equal(loaded.legacyMigrated,true);
   assert.equal(loaded.generation,1);
@@ -90,9 +96,11 @@ test('legacy preference imports only once; atomic answer/regrade/undo/cursor sur
   assert.deepEqual(final.sessions,[]);
   assert.equal(final.generation,loaded.generation);
   assert.equal(db.prepare('PRAGMA user_version').get().user_version,3);
-  db.exec('PRAGMA user_version = 4');
+  concurrentUpgrade=true;
   await assert.rejects(adapter.open(),error=>error.code==='SCHEMA_INCOMPATIBLE');
   assert.equal(db.prepare('PRAGMA user_version').get().user_version,4);
-  assert.equal((await adapter.readWorkspace(bridge)).state.revision,final.state.revision);
+  assert.ok(db.prepare("SELECT name FROM sqlite_master WHERE name='newer_only'").get());
+  await assert.rejects(adapter.readWorkspace(bridge),error=>error.code==='SCHEMA_INCOMPATIBLE');
+  assert.equal(db.prepare('SELECT revision FROM learner WHERE id=1').get().revision,final.state.revision);
   db.close();
 });

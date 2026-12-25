@@ -21,7 +21,7 @@ export function useLearnerWorkspace({notify,report,setNow,setError,onRecovered})
     writing.current=true;setLoadError('');
     try{
       let legacy;
-      try{legacy=readPreference('round');}catch{notify('本组位置无法读取，已答过的词仍保留学习记录。');}
+      try{legacy=readPreference('round')??null;}catch{notify('本组位置无法读取，已答过的词仍保留学习记录。');}
       let loaded=await loadWorkspace(legacy);
       if(loaded.invalid)notify('旧学习位置无法恢复，已答过的词仍保留学习记录。');
       if(loaded.legacyMigrated&&!loaded.invalid){

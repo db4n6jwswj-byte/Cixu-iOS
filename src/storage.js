@@ -9,7 +9,10 @@ const key = Symbol.for('cn.cixu.learning.store.v2');
 const store = globalThis[key] || (globalThis[key] = {tail:Promise.resolve(),db:null,state:null});
 
 function serial(operation) {
-  const result = store.tail.then(operation);
+  const result = store.tail.then(operation).catch(error=>{
+    if(database.isClosed?.(store.db)||error?.name==='InvalidStateError'){store.db=null;store.state=null;}
+    throw error;
+  });
   store.tail = result.catch(() => undefined);
   return result;
 }
@@ -51,6 +54,9 @@ function loadWorkspace(legacyBody=undefined,now=Date.now()) {
     const state=first?initialState(now):hydrate(records.state);
     const matching=old?.revision===state.revision;
     const legacy=!old&&!first;
+    // undefined means the legacy preference could not be read; null means
+    // it was read successfully and absent. Do not consume an unknown cursor.
+    if(legacy&&legacyBody===undefined)throw Object.assign(Error('旧学习位置暂时无法读取，请重试。原记录未更改。'),{code:'LEGACY_CURSOR_UNKNOWN'});
     const parsed=parseBookmark(state,matching?old.body:legacy?legacyBody:null,now);
     const body=saveSessions(parsed.sessions);
     let generation=old?.generation??0;
