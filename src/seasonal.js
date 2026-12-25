@@ -1,7 +1,8 @@
 import React,{useEffect,useState} from 'react';
 import {AppState,StyleSheet,View} from 'react-native';
 import {sceneById,scenePalette} from './sceneCatalog';
-import {festivals,festivalFor} from './festivalPolicy';
+import {festivals} from './festivalPolicy';
+import {createFestivalController} from './festivalSelection';
 import {FestivalScene} from './Festival';
 import {FestivalParticles} from './FestivalParticles';
 import {readPreference,writePreference} from './preferences';
@@ -11,25 +12,26 @@ import {readPreference,writePreference} from './preferences';
 export const FestivalMotionContext=React.createContext(false);
 
 export function useFestival(dark) {
-  const [festivalMode,setMode]=useState(()=>{
-    try{const id=readPreference('festival');return id==='off'||sceneById(id)||festivals.some(x=>x.id===id)?id:'auto';}catch{return 'auto';}
-  });
-  const [season,setSeason]=useState(()=>festivalFor(new Date()));
+  const [controller]=useState(()=>createFestivalController(readPreference,writePreference));
+  const [current,setCurrent]=useState(()=>controller.current());
   useEffect(()=>{
-    const check=()=>setSeason(festivalFor(new Date()));
-    const timer=setInterval(check,60000);
+    const check=()=>setCurrent(controller.check());
+    // Foreground and periodic checks follow the current local civil date.
+    // No background timer writes theme preferences on a hidden screen.
+    check();
+    const timer=setInterval(()=>{if(AppState.currentState!=='background'&&AppState.currentState!=='inactive')check();},60000);
     const handler=AppState.addEventListener('change',state=>{if(state==='active')check();});
     return ()=>{clearInterval(timer);handler.remove();};
-  },[]);
-  function setFestival(id){
-    setMode(id);
-    try{writePreference('festival',id);}catch{}
-  }
-  const festival=festivals.find(item=>item.id===(festivalMode==='auto'?season:festivalMode));
+  },[controller]);
+  const {state,season,status}=current;
+  const festivalMode=state.selection;
+  const setFestival=id=>setCurrent(controller.select(id));
+  const setAutoFestival=enabled=>setCurrent(controller.toggle(enabled));
+  const festival=festivals.find(item=>item.id===festivalMode);
   const scene=sceneById(festivalMode);
   const colors=festival?.[dark?'dark':'light'];
-  return {scene,...(scene?scenePalette(scene,dark):{}),festival,festivalMode,setFestival,season,
-    festivalName:festivalMode==='auto'?'随节日'+(festival?' · '+festival.title:''):scene?.title||festival?.title||'常规外观',
+  return {scene,...(scene?scenePalette(scene,dark):{}),festival,festivalMode,setFestival,season,autoFestival:state.auto,setAutoFestival,festivalSaveStatus:status,
+    festivalName:(scene?.title||festival?.title||'常规外观')+(state.auto?' · 自动':''),
     ...(colors?{...colors,panel:colors.paper,line:colors.ink+'22',pressed:colors.accent+'18'}:{})};
 }
 export function FestivalBackground({t,home}) {

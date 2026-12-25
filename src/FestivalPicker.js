@@ -247,7 +247,7 @@ export function FestivalPicker({onClose,onPlay,memo}) {
     scroll.current?.scrollTo({y:0,animated:false});
   }
   const dark=preview??t.dark;
-  const tap=id=>{if(id!==t.festivalMode){feedback('detent');t.setFestival(id);}};
+  const tap=id=>{if(id!==t.festivalMode)feedback('detent');t.setFestival(id);};
   return <View style={{flex:1}}>
     <View style={s.bar}>
       <IconButton name="chevron.left" label="返回" onPress={onClose} size={18}/>
@@ -279,20 +279,34 @@ export function FestivalPicker({onClose,onPlay,memo}) {
       })}
     </View>}
     <PanelScroll ref={scroll} contentContainerStyle={{paddingHorizontal:22,paddingBottom:t.bottom+32,maxWidth:560,width:'100%',alignSelf:'center'}}>
-      <View style={{flexDirection:'row',justifyContent:'space-between',flexWrap:'wrap',columnGap:12}}>
-        {[['auto','随节日自动切换'],['off','常规外观']].map(([id,title])=>{
-          const active=t.festivalMode===id;
-          return <Pressable key={id} accessibilityRole="radio" accessibilityState={{checked:active}} onPress={()=>tap(id)}
-            style={({pressed})=>[s.option,pressed&&pressedText]}>
-            {active&&<Glyph name="checkmark" size={16} color={t.accent} weight="bold"/>}
-            <Label style={{fontSize:16,color:active?t.accent:t.muted,fontWeight:active?'700':'400'}}>{title}</Label>
-          </Pressable>;
-        })}
+      <View style={{paddingVertical:4}}>
+        <Pressable accessibilityRole="switch" accessibilityLabel="节日自动切换"
+          accessibilityState={{checked:t.autoFestival}} accessibilityHint="开启后仍可手选，下一新节日才会切换"
+          onPress={()=>{feedback('select');t.setAutoFestival(!t.autoFestival);}}
+          style={({pressed})=>[s.option,{justifyContent:'space-between'},pressed&&pressedText]}>
+          <View style={{flex:1,paddingRight:10}}>
+            <Label style={{fontSize:16,fontWeight:'600',color:t.ink}}>节日自动切换</Label>
+            <Label style={{fontSize:12,color:t.muted,lineHeight:18}}>保留手选主题，下一新节日再切换</Label>
+          </View>
+          <View pointerEvents="none" style={{width:48,height:29,borderRadius:15,borderWidth:1,
+            borderColor:t.autoFestival?t.accent:t.line,backgroundColor:t.autoFestival?t.accent:t.soft,
+            justifyContent:'center',alignItems:t.autoFestival?'flex-end':'flex-start',paddingHorizontal:3}}>
+            <View style={{height:21,width:21,borderRadius:11,backgroundColor:t.autoFestival?t.buttonInk:t.muted}}/>
+          </View>
+        </Pressable>
+        <Pressable accessibilityRole="radio" accessibilityLabel="常规外观" accessibilityState={{checked:t.festivalMode==='off'}}
+          onPress={()=>tap('off')} style={({pressed})=>[s.option,pressed&&pressedText]}>
+          {t.festivalMode==='off'&&<Glyph name="checkmark" size={16} color={t.accent} weight="bold"/>}
+          <Label style={{fontSize:16,color:t.festivalMode==='off'?t.accent:t.muted,fontWeight:t.festivalMode==='off'?'700':'400'}}>常规外观</Label>
+        </Pressable>
+        {t.festivalSaveStatus&&t.festivalSaveStatus!=='saved'&&<Label accessibilityLiveRegion="polite" style={[s.small,{color:t.muted}]}>
+          {t.festivalSaveStatus==='newer'?'检测到新版主题设置；本次选择仅在当前会话有效。':'主题设置暂未保存，将在重新读取或下次检查时重试。'}
+        </Label>}
       </View>
       {tab!=='festival'?<SceneGallery dark={dark} quiet={tab==='quiet'} apply={tap} play={onPlay}/>:<>
       <Label style={[s.small,{color:t.muted,marginBottom:18}]}>
         {dark!==t.dark?(dark?'Night':'Day')+' preview. Saved themes follow your display settings.':
-          t.festivalMode==='auto'?'Scenes change on holidays. Tap to keep one, or hold to preview.':'Tap to keep a scene. Hold to preview. Choose “常规外观” to restore your wallpaper.'}
+          t.autoFestival?'当前主题会保留至下一新节日。轻点选择，长按预览。':'主题由你手动选择。轻点选择，长按预览；常规外观恢复壁纸。'}
       </Label>
       {today.length>1&&<View style={{flexDirection:'row',alignItems:'center',flexWrap:'wrap',gap:15,marginBottom:8}}>
         <Label style={{color:t.muted}}>今日同庆</Label>

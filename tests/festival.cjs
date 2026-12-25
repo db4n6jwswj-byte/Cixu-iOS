@@ -353,7 +353,7 @@ test('only visible home runs the single non-blocking native clock, stopped on cl
   });
   const {FestivalBackground,FestivalMotionContext}=loadJsx('seasonal',{
     './sceneCatalog':require('../src/sceneCatalog'),
-    'react-native':native,'./festivalPolicy':{festivals,festivalFor},'./preferences':{},
+    'react-native':native,'./festivalPolicy':{festivals,festivalFor},'./festivalSelection':require('../src/festivalSelection'),'./preferences':{},
     './FestivalParticles':layers,'./Festival':{FestivalScene:()=>null},
   });
   function render(visible,home,settings={}) {
