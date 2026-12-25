@@ -1,5 +1,5 @@
 'use strict';
-const {resumePractice}=require('./practiceDesk');
+const {resumePractice,readMistakes,revisedMisses}=require('./practiceDesk');
 const key='studio-session-v1';
 // Scope prevents a paused recommendation from reopening another word/deck.
 function practiceScope(memo,deck){
@@ -82,5 +82,21 @@ function archiveInvalidPractice(read,write,now=Date.now()){
   write(key,null);
   return true;
 }
+// Derive the optional mistake ledger from durable answered trials. Replaying
+// the same group is idempotent for each word and recovers a crash between
+// saving the answer and writing the secondary ledger. Never add temp cards.
+function syncPracticeMistakes(read,write,group,cards){
+  const current=readMistakes(read);
+  if(!group||group.mode==='repeat')return {...current,pending:false};
+  let items=current.items;
+  const byId=new Map(cards.map(card=>[card.id,card]));
+  const relevant=group.trials.filter(trial=>{const card=byId.get(trial.card.id);return card?.word===trial.card.word&&trial.card.dailyTemporary!==true;});
+  if(!relevant.length)return {...current,pending:false};
+  if(current.blocked)return {...current,pending:true};
+  for(const trial of relevant)items=revisedMisses(items,byId.get(trial.card.id),trial.ok);
+  if(JSON.stringify(items)===JSON.stringify(current.items))return {...current,pending:false};
+  try{write('studioErrors',JSON.stringify(items));return {items,blocked:false,pending:false};}
+  catch{return {items,blocked:false,pending:true};}
+}
 const practicePresentation=Object.freeze({presentationStyle:'fullScreen',transparent:false,allowSwipeDismissal:false});
-module.exports={practiceScope,validSession,readPracticeRecord,readPracticeSession,persistPracticeSession,archiveInvalidPractice,practicePresentation};
+module.exports={practiceScope,validSession,readPracticeRecord,readPracticeSession,persistPracticeSession,archiveInvalidPractice,syncPracticeMistakes,practicePresentation};
