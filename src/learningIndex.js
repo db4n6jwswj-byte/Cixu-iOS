@@ -7,7 +7,7 @@ const book=require('./readingBook');
 const {isNotebookWord}=require('./exampleWords');
 const {effectiveDue}=require('./dailyPolicy');
 const rank=new Map((book.studyOrder||[]).map((word,i)=>[word.toLowerCase(),i]));
-const eventCaches=new WeakMap(), cardCaches=new WeakMap(), historyCaches=new WeakMap();
+const eventCaches=new WeakMap(), cardCaches=new WeakMap(), historyCaches=new WeakMap(),scheduleDueCache=new WeakMap();
 
 function dayKey(date) {
   return [date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-');
@@ -151,7 +151,9 @@ function ensureDueIndex(index,zone){
   const dueAt=new Map(),dueTimes=[];
   let priorityDue=0;
   for(const card of index.scheduled){
-    const due=effectiveDue(card.schedule);
+    let cached=scheduleDueCache.get(card.schedule);
+    if(!cached||cached.zone!==zone){cached={zone,due:effectiveDue(card.schedule)};scheduleDueCache.set(card.schedule,cached);}
+    const due=cached.due;
     if(due==null)continue;
     dueAt.set(card.id,due);
     if(card.priorityAt!=null)priorityDue++;else dueTimes.push(due);

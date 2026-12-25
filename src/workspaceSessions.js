@@ -1,6 +1,6 @@
 'use strict';
 const {refreshSessions}=require('./studyPlan');
-const {mark,next,previous}=require('./round');
+const {mark,next,previous,fitRound}=require('./round');
 
 function replaceActive(groups,value) {
   const active=typeof value==='function'?value(groups[0]):value;
@@ -11,7 +11,7 @@ const notebookAction=type=>['addFromExample','addFromSearch','undoSearchAdd','pr
 // transaction. Other groups still undergo the existing supersession checks.
 function afterAction(groups, before, after, action, studying, transform=undefined, now=Date.now()) {
   if(transform&&groups[0]){
-    const active=transform(groups[0],after);
+    const active=fitRound(after,transform(groups[0],after),now,undefined,true);
     const parked=after===before?groups.slice(1):refreshSessions(groups.slice(1),after,action,now);
     return active?[active,...parked]:parked;
   }

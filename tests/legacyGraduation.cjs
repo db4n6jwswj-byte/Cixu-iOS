@@ -79,3 +79,22 @@ test('an extreme but historically valid legacy date does not brick startup or in
   assert.equal(next.events,shifted.events);
   assert.equal(next.cards[1].schedule.kind,'fsrs');
 });
+
+
+test('undoing yesterday’s answer refits the active group to today’s lower quota and roundtrip',()=>{
+ const {beginSession,refreshSessions,loadSessions}=require('../src/studyPlan');
+ const {afterAction,undoCurrent}=require('../src/workspaceSessions');
+ const {next}=require('../src/round');
+ const day1=new Date(2026,11,24,9).getTime(),day2=new Date(2026,11,25,9).getTime();
+ let state=m.reduce(m.initialState(day1),{type:'settings',settings:{goal:5,groupSize:5}},day1),groups=beginSession(state,[],'learn',day1);
+ for(let i=0;i<2;i++){
+  const round=groups[0],id=round.items[round.position].id;
+  state=m.reduce(state,{type:'rate',id,grade:3},day1+i);groups=[next(mark(round,state,3))];
+ }
+ const settings={type:'settings',settings:{goal:1}};state=m.reduce(state,settings,day2);groups=refreshSessions(groups,state,settings,day2);
+ const before=state,last=groups[0].answers.at(-1),action={type:'undo',id:last.id,eventId:last.eventId};
+ state=m.reduce(state,action,day2);groups=afterAction(groups,before,state,action,true,undoCurrent,day2);
+ assert.equal(groups[0].position,1);assert.equal(groups[0].total,2);assert.equal(groups[0].items[groups[0].position].id,last.id);
+ assert.deepEqual(loadSessions(m.hydrate(JSON.parse(JSON.stringify(state))),JSON.parse(saveSessions(groups)),day2),groups);
+ assert.equal(groups[0].items.length-groups[0].position,m.daily(state,day2).learn);
+});

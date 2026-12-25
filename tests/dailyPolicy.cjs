@@ -42,3 +42,14 @@ test('DST uses calendar days, explicit early review stays available immediately 
   assert.equal(restored.cards[0].schedule.fsrsDue,state.cards[0].schedule.fsrsDue);
  }finally{if(prior===undefined)delete process.env.TZ;else zone(prior);}
 });
+
+
+test('a valid civil date skipped in the destination timezone remains importable',()=>{
+ const prior=process.env.TZ;try{
+  zone('UTC');const then=new Date(2011,11,29,9).getTime();const s=m.initialState(then);const state=m.reduce(s,{type:'rate',id:s.cards[0].id,grade:1},then);
+  assert.equal(state.cards[0].schedule.dueDay,'2011-12-30');
+  zone('Pacific/Apia');const restored=m.hydrate(JSON.parse(JSON.stringify(state)));
+  assert.equal(restored.cards[0].schedule.dueDay,'2011-12-30');
+  assert.ok(Number.isFinite(effectiveDue(restored.cards[0].schedule)));
+ }finally{if(prior===undefined)delete process.env.TZ;else zone(prior);}
+});

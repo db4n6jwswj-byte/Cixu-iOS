@@ -3,7 +3,7 @@
 // Keep immutable selectors/indexes and genuine FSRS policy in pure domain modules.
 const {status,readyForReview,compareEvents,daily,queue,getLatest,history,priorRatings,noteAppend,cardById,replaceCardEvents}=require('./learningIndex');
 const {advance,engineState,scheduler,migrationRatings,preview,retrievability,replayGraduation}=require('./learningSchedule');
-const {dayStart}=require('./dailyPolicy');
+const {validDayKey}=require('./dailyPolicy');
 require('../shared/importer');
 const book = require('./readingBook');
 const {upgradeReading} = require('./readingUpgrade');
@@ -217,7 +217,7 @@ function checkSchedule(schedule) {
   if (schedule === null) return null;
   if (schedule?.kind==='fsrs') {
     const {due,fsrsDue,kind,dueDay,earlyReview}=schedule;
-    if(dueDay!=null&&!Number.isFinite(dayStart(dueDay))||earlyReview!=null&&typeof earlyReview!=='boolean')throw Error('备份中的复习日期无效。');
+    if(dueDay!=null&&!validDayKey(dueDay)||earlyReview!=null&&typeof earlyReview!=='boolean')throw Error('备份中的复习日期无效。');
     const engine=engineState(schedule);
     if (!timestamp(due)||due<schedule.lastReview||!scheduler.isValidState(engine)) throw new Error('备份中的 FSRS 进度无效。');
     const {stability,stabilityFast,difficulty,learningStep,scheduledDays,reps,lapses,state,lastReview}=engine;

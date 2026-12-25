@@ -32,7 +32,7 @@ import {useLearnerWorkspace} from './src/useLearnerWorkspace';
 import {replaceActive,rateCurrent,undoCurrent} from './src/workspaceSessions';
 import {getLatest,canUndoSearchAdd} from './src/model';
 import {pickWords,pickBackup,exportBackup,exportTemplate} from './src/transfer';
-import {next,practiceMisses,progress} from './src/round';
+import {next,practiceMisses,progress,fitRound} from './src/round';
 import {studyPlan,beginSession,nextOption,actionTitle} from './src/studyPlan';
 import {concealedMatch} from './src/dictionary';
 import {existingWord,exampleDeck} from './src/exampleWords';
@@ -522,7 +522,8 @@ function AppContent() {
   }
   function continueStudy() {
     if(writing.current||!round.pending||performance.now()<continueAfter.current) return;
-    const upcoming=next(round);
+    const upcoming=fitRound(state,next(round),Date.now(),undefined,true);
+    if(!upcoming)return setRound(null,()=>{silence();setStudying(false);});
     return setRound(upcoming,()=>{
       silence();feedback(upcoming.position===upcoming.items.length?'complete':'next');
       blockedUntil.current=performance.now()+doubleTap;
@@ -533,6 +534,12 @@ function AppContent() {
     if (grade===0&&performance.now()<familiarAfter.current) return;
     if (move({type:'close'})) silence(); // Nothing can be in front of this card.
     const pending=round.pending;
+    if(!pending&&!item.practice){
+      const fitted=fitRound(state,round,Date.now(),undefined,true);
+      if(!fitted?.items[fitted.position]||fitted.items[fitted.position].id!==item.id){
+        return setRound(fitted,()=>{if(!fitted)setStudying(false);silence();notify('学习计划已更新，请按剩余任务继续。');});
+      }
+    }
     // Acknowledge the accepted finger action without waiting on storage.
     // Only celebrate the final familiar mark once the write is durable.
     const cue=ratingCue(grade,!!pending,round.position===round.items.length-1);
@@ -559,8 +566,9 @@ function AppContent() {
     const answer=round.pending||round.answers[round.answers.length-1];
     if (!answer) return;
     feedback('undo');
-    const back=()=>{
+    const back=(_updated,groups)=>{
       silence();
+      if(!groups?.[0]||groups[0].deck!==round.deck||groups[0].mode!==round.mode)setStudying(false);
       blockedUntil.current=performance.now()+150;
       // A card has 熟词 where the finish page has this button. Tapping it again
       // to go further back must not mark the word.

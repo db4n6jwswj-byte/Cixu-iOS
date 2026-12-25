@@ -74,8 +74,8 @@ function studyPlan(state,sessions,now=Date.now()) {
 function beginSession(state,sessions,requested,now=Date.now()) {
   const deck=state.homeDeck;
   const mode=requested||studyPlan(state,sessions,now).preferred;
-  const group=sessions.find(r=>unfinished(r)&&r.deck===deck&&lane(r)===mode)||
-    startRound(state,mode,deck,now);
+  const paused=sessions.find(r=>unfinished(r)&&r.deck===deck&&lane(r)===mode);
+  const group=fitRound(state,paused,now)||startRound(state,mode,deck,now);
   if (!group) return null;
   return [group,...sessions.filter(r=>unfinished(r)&&!sameLane(group,r))];
 }

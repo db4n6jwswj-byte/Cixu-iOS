@@ -23,7 +23,7 @@ function startRound(state, mode='auto', deck=state.homeDeck, now=Date.now()) {
 // Keep revealed answers and retries even though their schedule has moved on.
 // A change elsewhere can invalidate one word (including its own retry) but
 // must not erase unrelated progress in a suspended group.
-function fitRound(state, round, now=Date.now(), discardId=undefined) {
+function fitRound(state, round, now=Date.now(), discardId=undefined, keepCompleted=false) {
   if (!round) return null;
   const updated={...round,revision:state.revision};
   const firstOpen=round.position+Number(!!round.pending);
@@ -44,7 +44,7 @@ function fitRound(state, round, now=Date.now(), discardId=undefined) {
   if (items.length===round.items.length) return updated;
   const answers=round.answers.filter(answer=>answer.id!==discardId);
   const position=answers.length;
-  if (!items[position]) return null;
+  if (!items.length||!items[position]&&!keepCompleted) return null;
   const pending=round.pending?.id===discardId?null:round.pending;
   const total=items.filter(item=>!item.retry).length;
 
