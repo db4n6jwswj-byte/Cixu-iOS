@@ -38,4 +38,3 @@ test('theme homes place existing main action before decorative stretch and prese
  for(const [f,art] of [['StillHome.js','{hero}'],['VerdantiaHome.js','<Street']]){
  const s=file(f);assert(s.indexOf('<PracticeAdjacent')<s.lastIndexOf(art));assert.match(s,/practicePosition/);}
 });
-

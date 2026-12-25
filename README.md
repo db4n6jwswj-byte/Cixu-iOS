@@ -67,6 +67,8 @@ npm run export:ios
 
 节日场景的源文件在 `src/festivals/`。修改后运行 `node scripts/render-festivals.cjs` 重新生成日夜底图和前景动画帧。动画与场景共用 200 × 424 像素网格，位置和时序见 `src/particleMotion.js` 与 `src/festivalActors.js`。
 
+主题画廊的节日自动切换独立于手动选择。开启时仍可手选常规、任一节日或场景主题，保留当前外观直到下一新节日发生；关闭后不自动切换。详细规则及 32 种主题动效参见 [主题与动效](docs/theme-motion-refinement.md)。
+
 节期按设备本地日期匹配。`src/festivalPolicy.js` 内置 2024–2050 年的农历节日、清明和冬至日期，依据[香港天文台公历与农历对照表](https://www.hko.gov.hk/en/gts/time/conversion.htm)校订。小年按北方习俗取腊月二十三。表外年份依设备农历支持匹配农历节日，清明和冬至仍可手动选用。
 
 | 目录 | 内容 |
