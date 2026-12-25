@@ -1,0 +1,60 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const {practiceScope,validSession,readPracticeSession,persistPracticeSession,practicePresentation}=require('../src/practicePagePolicy');
+const Module=require('node:module');
+const load=Module._load;
+let makeRound;
+try {
+  Module._load=function(name,...args){return name==='./dictionaryDb'?{}:load.call(this,name,...args);};
+  require('../src/dictionary');
+  ({makeRound}=require('../src/practiceDesk'));
+} finally {Module._load=load;}
+const {initialState}=require('../src/model');
+const fs=require('node:fs');
+
+test('answer route has a separate full-screen presentation with swipe dismissal disabled',()=>{
+  assert.equal(practicePresentation.presentationStyle,'fullScreen');
+  assert.equal(practicePresentation.transparent,false);
+  assert.equal(practicePresentation.allowSwipeDismissal,false);
+  const page=fs.readFileSync(require.resolve('../src/PracticePage.js'),'utf8');
+  assert.match(page,/<Modal visible=\{visible\} \{\.\.\.practicePresentation\}/);
+  assert.match(page,/<CardReading.Provider value=\{null\}>/);
+  assert.doesNotMatch(page,/PanResponder|pageSheet/);
+  const studio=fs.readFileSync(require.resolve('../src/Studio.js'),'utf8');
+  assert.match(studio,/<PracticePage visible=\{pageOpen\|\|twist>=0\}/);
+  assert.match(studio,/<PracticePage visible=\{visible\}/);
+});
+test('practice page saves exact pending answer, score and choices; reopen does not change formal learning',()=>{
+  const state=initialState(), cards=state.cards.slice(0,20);
+  for(const mode of ['context','pairs','dictation','repeat']){
+    const questions=makeRound(cards,mode,5,()=>.37);
+    assert.ok(questions.length>0);
+    const session={mode,questions,pos:0,trials:[],result:null,typed:'draft',run:1};
+    const items=new Map(),read=k=>items.get(k),write=(k,v)=>items.set(k,v);
+    const scope=practiceScope({source:'library',ids:cards.map(c=>c.id)},state.homeDeck);
+    assert.equal(validSession(session),true);
+    persistPracticeSession(read,write,scope,session);
+    assert.equal(readPracticeSession(read,scope,cards,state.homeDeck).typed,'draft');
+    session.result={ok:false,value:'miss'};
+    session.trials.push({ok:false,card:questions[0].card});
+    persistPracticeSession(read,write,scope,session);
+    // Preferences don't contain a second full copy of vocab definitions or schedules.
+    const raw=JSON.parse(read('studio-session-v1'));
+    assert.deepEqual(Object.keys(raw.session.questions[0].card),['id','word']);
+    const restored=readPracticeSession(read,scope,cards,state.homeDeck);
+    assert.deepEqual(restored.result,session.result);
+    assert.equal(restored.trials.length,1);
+    assert.deepEqual(restored.questions.map(q=>q.choices),session.questions.map(q=>q.choices));
+    assert.equal(readPracticeSession(read,'different-deck',cards,state.homeDeck),null);
+    // An edited or deleted answer is never attached to another card.
+    const revised=cards.filter(c=>c.id!==questions[0].card.id);
+    const rebound=readPracticeSession(read,scope,revised,state.homeDeck);
+    if(rebound){assert.equal(rebound.result,null);assert.equal(rebound.trials.length,0);}
+    persistPracticeSession(read,write,'other-scope',null);
+    assert.ok(readPracticeSession(read,scope,cards,state.homeDeck));
+    persistPracticeSession(read,write,scope,null);
+    assert.equal(readPracticeSession(read,scope,cards,state.homeDeck),null);
+    assert.equal(state.events.length,0);
+  }
+});
