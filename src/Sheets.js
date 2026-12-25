@@ -7,6 +7,7 @@ import {DeckInput, DeckPicker, FormButton, FormText, GoalInput, Group, SettingsF
 import {stopVoice} from './pronunciation';
 import {feedback} from './feedback';
 import {gradeLabel,gradeOptions} from './gradePresentation';
+import {learningSettingSpec,settingInputLabel} from './learningSettingPresentation';
 import sources from '../assets/notices.json';
 import fonts from '../assets/fonts/licenses.json';
 const notices={...sources,...fonts};
@@ -175,7 +176,7 @@ function GoalForm({initial,setting='goal',groupSize=10,onCommit,frame,onSwipe}) 
   // The confirmation tap may arrive in the same render as a native edit.
   const latest=useRef(goal);
   const change=value=>{latest.current=value;setGoal(value);};
-  const limits=setting==='retention'?[70,99]:setting==='groupSize'?[5,100]:[1,200];
+  const spec=learningSettingSpec(setting),limits=spec.limits;
   const allowed=n=>Number.isInteger(n)&&n>=limits[0]&&n<=limits[1];
   const savedValue=n=>setting==='retention'?n/100:n;
   const count=Number(goal),valid=allowed(count);
@@ -198,8 +199,8 @@ function GoalForm({initial,setting='goal',groupSize=10,onCommit,frame,onSwipe}) 
   });
   const footer=valid?(setting==='goal'?(apple?'':breakdown+'。')+'每日新词上限，复习不受影响。':setting==='retention'?'百分比，新的实际评分起生效。':'组大小独立于每日新词目标。'):'请输入 '+limits[0]+' 到 '+limits[1]+' 之间的整数。';
   return <SheetFrame frame={frame} action={action}>
-    <Group title={apple?'':'每日上限'} footer={footer}>
-      <GoalInput value={goal} onChange={change} presets={setting==='retention'?[80,85,90,95,99]:[5,10,20,30,50]} breakdown={setting==='goal'?breakdown:''}/>
+    <Group title={apple?'':spec.label} footer={footer}>
+      <GoalInput value={goal} onChange={change} {...{setting,valid,groupSize}} presets={spec.presets} breakdown={setting==='goal'?breakdown:valid?settingInputLabel(setting,count):''}/>
     </Group>
     {!apple&&<Group><FormButton primary {...action} disabled={frame.busy||action.disabled}/></Group>}
   </SheetFrame>;
