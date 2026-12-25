@@ -96,7 +96,7 @@ const papers=[
 ];
 const licenses=[
   ['wordnet','WordNet 英文释义与同义词'],['profile','词形与词汇等级'],
-  ['examples','双语例句'],['dictionary','ECDICT 英汉词典'],['phonetics','英式发音词表'],['alba','Alba 英式发音'],
+  ['examples','双语例句'],['dictionary','ECDICT 英汉词典'],['phonetics','英式发音词表'],['alba','Alba 英式录音'],['coremlMeaning','Core ML 语义搜索与模型许可'],['coremlVoice','Core ML 实时朗读来源与权重许可边界'],
   ['pixel','像素字体 · Fusion Pixel'],['scp','SCP 图像与档案'],['book','词库来源'],['exams','考试词库来源'],['program','程序与调度器许可'],
 ].filter(([id])=>notices[id]?.trim());
 const summary='《十年高考阅读进阶》收录 '+require('./readingBook').count.toLocaleString('en-US')+' 个词。双语例句选自公开语料和词序原创内容。';
@@ -298,7 +298,7 @@ export function FormSheet({sheet,state,onClose,onPush,onCommit,onData,onDetail,o
         </Group>
       </>}
       {type==='voice'&&<>
-        <Group footer="实时模式优先使用本机模型合成；未知词可能为估读。不可用时自动回退到离线录音或系统英式语音。录音优先模式保持原行为。">
+        <Group footer="实时模式需要单独合法配置的本机模型资源；未知词可能为估读。缺少模型时自动回退原有离线录音或系统英式语音。录音优先模式保持原行为。">
           <VoiceInput value={t.voice} onChange={v=>{stopVoice();t.setOption('voice',v);}}/>
         </Group>
         <Group title="试听">

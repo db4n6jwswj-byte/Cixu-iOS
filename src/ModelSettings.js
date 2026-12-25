@@ -50,7 +50,7 @@ export function ModelSettings({onClose}){
     </View>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{paddingHorizontal:24,paddingBottom:Math.max(40,t.bottom+20),gap:12}}>
       <SectionTitle>原生能力</SectionTitle>
-      <Label>本地语音：{caps==null?'检查中':caps.voice?'已提供模型接口':'系统朗读回退'}</Label>
+      <Label>本地语音：{caps==null?'检查中':caps.voice?'本机语音模型资源可用':'未附语音权重，回退原录音或系统朗读'}</Label>
       <Label>语义搜索：{caps==null?'检查中':caps.meaning?'已提供模型接口':'现有离线词典回退'}</Label>
       <Action title="释放模型内存" onPress={()=>act(async live=>{await releaseModels();if(live())setMessage('已释放，下一次使用时重新加载。');})} disabled={busy}/>
       {caps?.externalModels?<><SectionTitle>签名模型更新</SectionTitle>

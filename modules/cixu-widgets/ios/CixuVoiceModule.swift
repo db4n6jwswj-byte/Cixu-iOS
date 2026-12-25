@@ -13,6 +13,14 @@ public final class CixuVoiceModule: Module {
     private var cachedVoice: Voice?
     private var cachedVersion: String?
     private var warmed = false
+    private func hasVoice(_ folder:URL?) -> Bool {
+        guard let folder else {return false}
+        let fm=FileManager.default
+        var text=ObjCBool(false),sound=ObjCBool(false)
+        return fm.fileExists(atPath:folder.appendingPathComponent("integrity.json").path) &&
+            fm.fileExists(atPath:folder.appendingPathComponent("Text.mlmodelc").path,isDirectory:&text) && text.boolValue &&
+            fm.fileExists(atPath:folder.appendingPathComponent("Sound.mlmodelc").path,isDirectory:&sound) && sound.boolValue
+    }
     private func loadVoice() -> Voice? {
         let requested=CixuModels.selectedVersion("voice") ?? ""
         if let cachedVoice, cachedVersion==requested { return cachedVoice }
@@ -31,7 +39,8 @@ public final class CixuVoiceModule: Module {
     public func definition() -> ModuleDefinition {
         Name("CixuVoice")
         AsyncFunction("capability") { () -> Bool in
-            CixuModels.selectedVersion("voice") != nil || Bundle.main.url(forResource: "CixuVoice", withExtension: "bundle") != nil
+            if self.cachedVoice != nil,self.cachedVersion==(CixuModels.selectedVersion("voice") ?? "") {return true}
+            return self.hasVoice(CixuModels.candidate("voice")) || self.hasVoice(Bundle.main.url(forResource: "CixuVoice", withExtension: "bundle"))
         }.runOnQueue(queue)
         AsyncFunction("release") { self.cachedVoice = nil; self.warmed = false }.runOnQueue(queue)
         OnAppEntersBackground {
@@ -95,7 +104,8 @@ final class Voice {
         let first = try text.prediction(from: MLDictionaryFeatureProvider(dictionary: ["signs": input, "noise": noise]))
         guard let mean = first.featureValue(for: "mean")?.multiArrayValue, let spread = first.featureValue(for: "spread")?.multiArrayValue,
               let length = first.featureValue(for: "length")?.multiArrayValue,
-              mean.count==width*count,spread.count==width*count,length.count==count else { return [] }
+              mean.shape.map(\.intValue)==[1,width,count],spread.shape.map(\.intValue)==[1,width,count],
+              length.shape.map(\.intValue)==[1,1,count] else { return [] }
         let (means, spreads) = (Self.numbers(mean), Self.numbers(spread))
         guard means.count==width*count, spreads.count==width*count, means.allSatisfy({$0.isFinite}),spreads.allSatisfy({$0.isFinite}) else { return [] }
         // A sign for a pause between two sounds lasts no longer than a third of a second.
@@ -109,7 +119,7 @@ final class Voice {
             return means[from] + spreads[from] * chance.next() * 0.4
         }
         let second = try sound.prediction(from: MLDictionaryFeatureProvider(dictionary: ["columns": columns]))
-        guard let samples=second.featureValue(for: "samples")?.multiArrayValue, samples.count<=6000*256 else { return [] }
+        guard let samples=second.featureValue(for: "samples")?.multiArrayValue, samples.count==steps.count*256 else { return [] }
         return Self.numbers(samples)
     }
 

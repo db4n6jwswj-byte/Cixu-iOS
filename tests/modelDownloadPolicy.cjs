@@ -13,6 +13,10 @@ test('download policy bounds paths, totals, duplicate files and HTTPS URLs',()=>
     assert.throws(()=>parseManifest(JSON.stringify(manifest([f]))));
   }
   assert.throws(()=>parseManifest(JSON.stringify(manifest([file(),file()]))));
+  for(const files of [[file('integrity.json/x')],[file('Text.mlmodelc')],
+    [file('Text.mlmodelc/p'),file('Text.mlmodelc/P/x')],[file('Text.mlmodelc/P/x'),file('Text.mlmodelc/p')]]){
+    assert.throws(()=>parseManifest(JSON.stringify(manifest(files))));
+  }
   assert.throws(()=>parseManifest(JSON.stringify(manifest([{...file(),size:512*1024*1024},file('Sound.mlmodelc/test.bin')]))));
   assert.throws(()=>parseManifest(JSON.stringify({...manifest(),version:'active'})));
 });

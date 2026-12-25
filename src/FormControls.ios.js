@@ -20,6 +20,7 @@ import {
 } from '@expo/ui/swift-ui/modifiers';
 import {useTheme} from './ui';
 import {feedback} from './feedback';
+import {modelCapabilities} from './modelCapabilities';
 
 // The newer system fills the confirming button with the accent colour.
 const glassAvailable=isLiquidGlassAvailable();
@@ -107,8 +108,13 @@ function Choice({label,note,spoken,chosen,onPress}) {
 
 const voices=[['alba','Alba','录音优先 · 英式'],['alba-live','Alba','实时合成 · 英式'],['us','系统语音','美式'],['gb','系统语音','英式']];
 export function VoiceInput({value,onChange}) {
-  return <>{voices.map(([id,source,voice])=><Choice key={id} label={source} note={voice} spoken={source+'，'+voice}
-    chosen={id===value} onPress={()=>{if (id===value) return;feedback('select');onChange(id);}}/>)}</>;
+  const [caps,setCaps]=React.useState(null);
+  React.useEffect(()=>{let live=true;modelCapabilities().then(result=>{if(live)setCaps(result);});return()=>{live=false;};},[]);
+  return <>{voices.map(([id,source,voice])=>{
+    const description=id==='alba-live'?(caps==null?'检查本机模型':caps.voice?voice:'缺少本机模型 · 回退录音/系统'):voice;
+    return <Choice key={id} label={source} note={description} spoken={source+'，'+description}
+      chosen={id===value} onPress={()=>{if(id===value)return;feedback('select');onChange(id);}}/>;
+  })}</>;
 }
 
 export function FormText({title='',text,large=false}) {

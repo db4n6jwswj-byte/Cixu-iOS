@@ -24,7 +24,7 @@
 
 ## 离线音频
 
-`assets/Alba.db` 和 `assets/voice/lines-*.db` 是预合成的 MP3 读音分片。例句朗读沿用相应原文的许可。Core ML 模型权重和语义搜索资源来自 gaojubs 的 PR #1，见 [补充许可声明](docs/coreml-pr1-notices.md)，语音、语料及制作说明见下文。
+`assets/Alba.db` 和 `assets/voice/lines-*.db` 是预合成的 MP3 读音分片。例句朗读沿用相应原文的许可。Core ML 语义搜索资源与实时朗读接口来自 gaojubs 的 PR #1；语音权重不在公开源码中分发。见 [补充许可声明](docs/coreml-pr1-notices.md)，语音、语料及制作说明见下文。
 
 ## 随包声明原文
 
@@ -253,7 +253,7 @@
 
     词序 iOS 内置词条英式发音 · Alba
 
-    初版词库中的单词使用 Piper 的 en_GB-alba-medium 神经语音模型单独合成。生成步骤包括根据音素对齐裁去多余的首尾停顿，并将单声道音频编码为 Ogg Vorbis。iOS 版将这 3,000 条 Ogg Vorbis 读音逐条转码为 22,050 Hz 的单声道 MP3，在编码前为较强的声音保留峰值余量。语速、音高与词条顺序保持不变。Alba.db 按顺序存放独立的 MP3 片段，Alba.json 记录每个词在音频包中的起始字节与长度。本包只含预先合成的读音及索引，不包含模型权重或合成工具。
+    初版词库中的单词使用 Piper 的 en_GB-alba-medium 神经语音模型单独合成。生成步骤包括根据音素对齐裁去多余的首尾停顿，并将单声道音频编码为 Ogg Vorbis。iOS 版将这 3,000 条 Ogg Vorbis 读音逐条转码为 22,050 Hz 的单声道 MP3，在编码前为较强的声音保留峰值余量。语速、音高与词条顺序保持不变。Alba.db 按顺序存放独立的 MP3 片段，Alba.json 记录每个词在音频包中的起始字节与长度。这部分原音频包含预先合成的读音及索引，不包含模型权重或合成工具。实时朗读接口及模型资源许可边界见另项。
 
     Piper 生成工具项目
     https://github.com/OHF-Voice/piper1-gpl
@@ -276,9 +276,9 @@
 
 ## Core ML 补充
 
-来源：gaojubs PR #1（de66304）。Voice 两个模型 metadata 均标注 Piper en_GB-alba-medium，CC BY 4.0；Piper voices 权重仓库标注 MIT，Alba 语料 CC BY 4.0。Meaning 来源 BAAI/bge-small-zh-v1.5（MIT）、Qwen3-Embedding-0.6B（Apache 2.0，不随 App 分发）。完整原作者许可与归属见 [补充声明](docs/coreml-pr1-notices.md)。旧字典 rank 映射单独按原始 CRC 1778085332 生成，不覆盖现行字典。
+来源：gaojubs PR #1（de66304）。PR 中 Voice 两个模型 metadata 均标注 Piper en_GB-alba-medium，CC BY 4.0；固定模型卡确认 Alba 和 Hi-Fi TTS 训练数据 CC BY 4.0，当前权重仓库声明 MIT。Piper 工程明确说明训练数据的许可不等于权重再分发权，因此此公开分支不包含这两份权重，不宣称它们可自由再分发。Meaning 来源 BAAI/bge-small-zh-v1.5（MIT）、Qwen3-Embedding-0.6B（Apache 2.0，不随 App 分发）。完整原作者许可与归属见 [补充声明](docs/coreml-pr1-notices.md)。旧字典 rank 映射单独按原始 CRC 1778085332 生成，不覆盖现行字典。
 
 
 ## 实时语音改进（fork mix）
 
-演进参考 gaojubs / gojnbs 的 [851b551](https://github.com/gaojubs/Cixu-iOS/commit/851b551962a9d29486fb741990d4e47409c6a602)：上下文异读词、数词/缩略词读法、未知英文名估读及模型音素调整。保留相同 Core ML 权重及原有 Alba 音频；新增可选实时优先模式，不删除录音，不采用 Android ONNX 资源，不改变图标主题。估读只用于用户选中的实时朗读，不写入词库。
+演进参考 gaojubs / gojnbs 的 [851b551](https://github.com/gaojubs/Cixu-iOS/commit/851b551962a9d29486fb741990d4e47409c6a602)：上下文异读词、数词/缩略词读法、未知英文名估读及模型音素调整。保留兼容 Core ML 接口及原有 Alba 音频；公开源码默认缺语音权重，新增可选实时优先模式，不删除录音，不采用 Android ONNX 资源，不改变图标主题。估读只用于用户选中的实时朗读，不写入词库。

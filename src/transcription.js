@@ -38,12 +38,22 @@ function money(sign,text,more='') {
   if (part?.length!==2||more) return amount(text)+more+' '+name;
   return amount(whole)+' '+name+(+part?' '+counted(+part):'');
 }
-const roman={I:1,II:2,III:3,IV:4,V:5,VI:6,VII:7,VIII:8,IX:9};
+const roman={I:1,II:2,III:3,IV:4,V:5,VI:6,VII:7,VIII:8,IX:9,X:10,XI:11,XII:12,XIII:13,XIV:14,XV:15,XVI:16,XVII:17,XVIII:18,XIX:19,XX:20};
 // Numbers and signs as they are read.
 function inWords(text) {
-  return text.replace(/[‘’]/g,"'").replace(/[“”"()[\]{}*_]/g,' ').replace(/\s*(?:—|–|…|\.{3}|--)\s*/g,', ').replace(/&/g,' and ').replace(/=|\+/g,' ')
+  // An equals sign indicates an arithmetic expression, not a compact range.
+  if(text.includes('='))text=text.replace(/(\d)\s*-\s*(?=\d)/g,'$1 minus ');
+  return text.replace(/[‘’]/g,"'").replace(/[“”"()[\]{}*_]/g,' ')
+    // Keep signed quantities and mathematical relations audible. A compact
+    // ASCII or en-dash range is read as 'to'; ordinary hyphenated words stay intact.
+    .replace(/(\d)\s*–\s*(?=\d)/g,'$1 to ').replace(/(\d)-(?=\d)/g,'$1 to ')
+    .replace(/(\d)\s+-\s*(?=\d)/g,'$1 minus ').replace(/−(?=\s*\d)/g,' minus ')
+    .replace(/(^|[^A-Za-z0-9])-(?=\s*\d)/g,'$1 minus ')
+    .replace(/\s*(?:—|–|…|\.{3}|--)\s*/g,', ').replace(/&/g,' and ')
+    .replace(/=/g,' equals ').replace(/\+/g,' plus ').replace(/×/g,' times ').replace(/÷/g,' divided by ')
     .replace(/([$£€])((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)( (?:hundred|thousand|million|billion))?/g,(_,sign,n,more)=>' '+money(sign,n,more))
     .replace(/(\d)\s*([ap])\.?m\b\.?/gi,(_,n,half)=>n+' '+half.toLowerCase()+'-m').replace(/\s*°\s*([CF])\b/g,(_,scale)=>' degrees '+(scale==='C'?'celsius':'fahrenheit'))
+    .replace(/\b(War|Part|Act|Chapter|Book|Type|Phase|Stage|Level|Class|Title|Volume|Section|Grade) (XX|XIX|XVI{0,3}|XIV|XI{0,3}|X)\b/g,(_,name,sign)=>name+' '+counted(roman[sign]))
     .replace(/\b([A-Z][a-z]+) (III?|IV|VI{0,3}|IX)\b/g,(_,name,sign)=>name+' '+(/^(?:War|Part|Act|Chapter|Book|Type|Phase|Stage|Level|Class|Title|Volume|Section|Grade)$/.test(name)?counted(roman[sign]):'the '+ordinal(roman[sign])))
     .replace(/\d{1,3}(?:,\d{3})+(?:\.\d+)?/g,amount)
     .replace(/(\d)\s*%/g,'$1 percent').replace(/\b(\d{1,2}):(\d\d)\b/g,(_,h,m)=>counted(+h)+(+m?' '+(m<10?'oh ':'')+counted(+m):' o\'clock'))

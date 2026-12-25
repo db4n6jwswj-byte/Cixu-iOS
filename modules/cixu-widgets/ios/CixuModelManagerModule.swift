@@ -43,7 +43,9 @@ enum CixuModels {
             let top = String(parts.first!)
             let allowed = m.kind == "voice" ? ["Text.mlmodelc","Sound.mlmodelc","integrity.json"] :
                 ["Meaning.mlmodelc","characters.txt","meaning.bin","rank-words.json","integrity.json"]
-            guard allowed.contains(top) else { throw bad() }
+            let lower=f.path.lowercased()
+            guard allowed.contains(top),(top.hasSuffix(".mlmodelc") ? parts.count>=2 : parts.count==1),
+                  !paths.contains(where:{ $0 != lower && (lower.hasPrefix($0+"/") || $0.hasPrefix(lower+"/")) }) else { throw bad() }
         }
         let required = m.kind == "voice" ? ["integrity.json","Text.mlmodelc/","Sound.mlmodelc/"] :
             ["integrity.json","Meaning.mlmodelc/","characters.txt","meaning.bin","rank-words.json"]
@@ -127,6 +129,12 @@ enum CixuModels {
         guard enabled, let base=try? root(kind), let version=try? String(contentsOf:base.appendingPathComponent("active"),encoding:.utf8),
               safeToken(version) else { return nil }
         return version
+    }
+    // Structural resource discovery only; active() still authenticates every
+    // file before inference. This avoids hashing a large package merely for UI.
+    static func candidate(_ kind: String) -> URL? {
+        guard let version=selectedVersion(kind),version.lowercased() != "active",let base=try? root(kind) else { return nil }
+        return base.appendingPathComponent(version,isDirectory:true)
     }
     static func active(_ kind: String) -> URL? {
         guard let version=selectedVersion(kind) else { return nil }

@@ -26,6 +26,8 @@ test "$(plutil -extract DTPlatformName raw "$plist")" = iphoneos
 binary="$(plutil -extract CFBundleExecutable raw "$plist")"
 xcrun lipo -verify_arch arm64 "$app/$binary"
 test -s "$app/main.jsbundle"
+# Assert nested model resource paths and exact content after CocoaPods archive.
+node scripts/verify-native-models.cjs "$app"
 updates="$app/Expo.plist"
 # Community builds use only the embedded JS bundle.
 if test -s "$updates"; then

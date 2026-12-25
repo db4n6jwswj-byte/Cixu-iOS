@@ -21,8 +21,8 @@ export async function nativeCompatibility(){
   }catch{return null;}
 }
 export async function modelCapabilities(){
-  const capabilities=await Promise.all([available(voice),available(meaning)]);
-  let externalModels=false;try{externalModels=!!await manager?.enabled?.();}catch{}
+  const capabilities=await Promise.all([typeof voice?.speak==='function'&&available(voice),typeof meaning?.headwords==='function'&&available(meaning)]);
+  let externalModels=false;try{externalModels=['enabled','validate','checkFile','install','select','versions'].every(name=>typeof manager?.[name]==='function')&&!!await manager.enabled();}catch{}
   return {voice:capabilities[0],meaning:capabilities[1],externalModels};
 }
 // The transition gate is closed immediately, before native release is
@@ -74,6 +74,10 @@ const discard=file=>{try{if(file?.exists)file.delete();}catch{}};
 export function synthesize(text,signal,guessUnknown=false){
   if(typeof voice?.speak!=='function'||!text||text.length>600||signal.aborted)return Promise.resolve(null);
   return runtime.run('voice',async current=>{
+    if(!current()||signal.aborted)return null;
+    // Public builds may omit the optional Voice model. Avoid dictionary
+    // transcription and temporary files when capability reports it absent.
+    if(typeof voice.capability==='function'&&!await available(voice))return null;
     if(!current()||signal.aborted)return null;
     // File creation is inside the guarded work; a constructor error cannot
     // leave the lane permanently busy.

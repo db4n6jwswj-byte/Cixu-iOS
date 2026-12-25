@@ -17,7 +17,10 @@ function parseManifest(json){
     if(typeof f.path!=='string'||f.path.length>180||!f.path.split('/').every(token)||!allowed.includes(f.path.split('/')[0])||
       seen.has(f.path.toLowerCase())||url.protocol!=='https:'||url.username||url.password||
       !/^[0-9a-f]{64}$/.test(f.sha256)||!Number.isSafeInteger(f.size)||f.size<=0||f.size>MAX)throw Error('模型资源无效');
-    seen.add(f.path.toLowerCase());total+=f.size;
+    const lower=f.path.toLowerCase(),parts=f.path.split('/'),top=parts[0];
+    if(top.endsWith('.mlmodelc')?parts.length<2:parts.length!==1)throw Error('模型文件与目录结构不兼容');
+    if([...seen].some(path=>lower.startsWith(path+'/')||path.startsWith(lower+'/')))throw Error('模型文件与目录路径冲突');
+    seen.add(lower);total+=f.size;
     if(total>MAX)throw Error('模型资源过大');
   }
   return {...m,total};

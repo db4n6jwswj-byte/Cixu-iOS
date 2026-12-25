@@ -22,9 +22,12 @@
 !/widgets/**
 !/modules
 !/modules/**
+# A locally provisioned voice pack is never uploaded to EAS by default.
+/modules/cixu-widgets/ios/Voice/
 !/scripts
 /scripts/*
 !/scripts/altstore-ios.sh
+!/scripts/verify-native-models.cjs
 **/.env*
 **/*.p12
 **/*.p8
