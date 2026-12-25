@@ -85,7 +85,7 @@ test('explicit repair archives corrupt raw bytes before clearing them',()=>{
 
 test('general practice entry restores previous daily recommendation without inserting it into formal vocabulary',()=>{
   const m=require('../src/model').initialState(),{dailyCard}=require('../src/dailyWord');
-  const word=require('../assets/daily-words.json')[0][0],temporary={...dailyCard(word),id:'daily-practice:'+word};
+  const word=require('../assets/daily-words.json')[0][0],temporary={...dailyCard(word),id:'daily-practice:'+word,dailyTemporary:true};
   const scope=practiceScope({source:'recommendation',ids:[temporary.id]},m.homeDeck),general=practiceScope({},m.homeDeck);
   const questions=makeRound([temporary],'dictation',1,()=>.37);
   const session={mode:'dictation',questions,pos:0,trials:[],result:null,typed:'half',run:1};
@@ -95,4 +95,23 @@ test('general practice entry restores previous daily recommendation without inse
   const restored=readPracticeRecord(read,general,m.cards,m.homeDeck,true);
   assert.equal(restored.session.typed,'half');assert.equal(restored.origin,'recommendation');assert.equal(restored.scope,scope);
   assert.equal(restored.session.questions[0].card.id,temporary.id);assert.ok(!m.cards.some(c=>c.id===temporary.id));
+});
+
+
+test('opaque imported daily-practice-like IDs do not collide or become temporary references',()=>{
+  const m=require('../src/model').initialState(),{dailyCard,dailyPracticeCard}=require('../src/dailyWord');
+  const word=require('../assets/daily-words.json')[0][0],card=dailyCard(word),colliding={...m.cards[0],id:'daily-practice:'+word,word:'unrelated imported word'};
+  const state={...m,cards:[colliding,...m.cards.slice(1)]};
+  const temporary=dailyPracticeCard(state,card,'My deck');
+  assert.notEqual(temporary.id,colliding.id);assert.equal(temporary.dailyTemporary,true);
+  const scope=practiceScope({source:'recommendation',ids:[temporary.id]},state.homeDeck),general=practiceScope({},state.homeDeck);
+  const session={mode:'dictation',questions:makeRound([temporary],'dictation',1,()=>.37),pos:0,trials:[],result:null};
+  const items=new Map(),read=k=>items.get(k),write=(k,v)=>items.set(k,v);
+  persistPracticeSession(read,write,scope,session);
+  assert.equal(readPracticeRecord(read,general,state.cards,state.homeDeck,true).session.questions[0].card.id,temporary.id);
+  // A newly imported real card reusing the exact paused temporary ID cannot
+  // inherit the temporary exercise or be treated as an untracked suggestion.
+  const replacement={...colliding,id:temporary.id,word};
+  assert.equal(readPracticeRecord(read,general,[replacement,...state.cards],state.homeDeck,true).session,null);
+  assert.equal(replacement.dailyTemporary,undefined);
 });

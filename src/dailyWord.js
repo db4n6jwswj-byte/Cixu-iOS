@@ -40,6 +40,12 @@ function dailyCard(name) {
 // learner row. Reuse a real card if one already exists.
 function dailyPracticeCard(state,card,deck){
   const {existingWord}=require('./exampleWords');
-  return existingWord(state.cards,card.word,card.word,deck)??{...card,id:'daily-practice:'+card.word};
+  const existing=existingWord(state.cards,card.word,card.word,deck);
+  if(existing)return existing;
+  // Imported user IDs are opaque. Never assume that a textual prefix owns
+  // an ID; create a collision-free temporary reference and mark it explicitly.
+  const ids=new Set(state.cards.map(item=>item.id)),base='daily-practice:'+card.word;
+  let id=base,suffix=0;while(ids.has(id))id=base+'~'+(++suffix);
+  return {...card,id,dailyTemporary:true};
 }
 module.exports={wordOfDay,dailyCard,dailyPracticeCard};

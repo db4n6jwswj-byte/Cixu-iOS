@@ -257,7 +257,7 @@ export function Studio({state,memo,onClose,onSpeak,onDetail,onOpen,now=Date.now(
   const [size,setSize]=useState(memo.size||5);
   const [store,setStore]=useState(()=>memo.store||readMistakes(readPreference));
   const missed=store.items;
-  const practiceCards=memo.recommendationCard?state.cards.concat(memo.recommendationCard):state.cards;
+  const practiceCards=memo.recommendationCard&&!state.cards.some(c=>c.id===memo.recommendationCard.id)?state.cards.concat(memo.recommendationCard):state.cards;
   const sessionDeck=memo.source==='recommendation'?'':state.homeDeck;
   const scope=practiceScope(memo,state.homeDeck);
   const [savedPractice,setSavedPractice]=useState(()=>readPracticeRecord(readPreference,scope,practiceCards,sessionDeck,!memo.source));
@@ -318,7 +318,7 @@ export function Studio({state,memo,onClose,onSpeak,onDetail,onOpen,now=Date.now(
   const color=studioInk(mode,t);
   function record(card,ok){
     // A temporary recommendation is not a saved card; don't persist an orphan ID.
-    if(card.id?.startsWith('daily-practice:'))return;
+    if(card.dailyTemporary===true&&!state.cards.some(c=>c.id===card.id))return;
     persist(revisedMisses(missed,card,ok));
   }
   function persist(items){
@@ -372,7 +372,7 @@ export function Studio({state,memo,onClose,onSpeak,onDetail,onOpen,now=Date.now(
     if(pendingAfterDismiss.current)return;
     memo.resumeOpen=!!session;
     if(session)savePractice(session);
-    exitPage(()=>onDetail(card.id?.startsWith('daily-practice:')?{...card,id:undefined}:card));
+    exitPage(()=>onDetail(card.dailyTemporary===true&&!state.cards.some(c=>c.id===card.id)?{...card,id:undefined}:card));
   };
   const resumeReady=!!session&&!pageOpen;
   return <View style={s.flex}>

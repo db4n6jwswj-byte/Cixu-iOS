@@ -172,7 +172,7 @@ function resumePractice(session,cards,deck) {
   let pos=0,result=null,typed='';
   session.questions.forEach((q,i)=>{
     const card=live.get(q.card.id);
-    if(!card||deck&&card.deck!==deck||card.word!==q.answer)return;
+    if(!card||deck&&card.deck!==deck||card.word!==q.answer||q.card.dailyTemporary===true&&card.dailyTemporary!==true)return;
     questions.push({...q,card});
     if(i<session.pos)pos++;
     if(session.trials[i])trials.push({...session.trials[i],card});

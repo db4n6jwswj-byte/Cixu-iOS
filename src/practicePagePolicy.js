@@ -22,7 +22,7 @@ function validSession(session){
 }
 function snapshot(session){
   // Save choices and exact answer state but not a second complete wordbook.
-  const reference=card=>({id:card.id,word:card.word});
+  const reference=card=>({id:card.id,word:card.word,...(card.dailyTemporary===true?{dailyTemporary:true}:{})});
   return {...session,questions:session.questions.map(q=>({...q,card:reference(q.card)})),
     trials:session.trials.map(t=>({...t,card:reference(t.card)}))};
 }
@@ -42,8 +42,11 @@ function recoverOther(saved,cards){
     const {dailyCard}=require('./dailyWord');
     for(const item of saved.session.questions){
       const reference=item.card;
-      if(reference.id!=='daily-practice:'+reference.word||!ids.includes(reference.id)||available.some(c=>c.id===reference.id))continue;
-      try{const card=dailyCard(reference.word);available.push({...card,id:reference.id});}catch{}
+      const base='daily-practice:'+reference.word;
+      const legacy=reference.dailyTemporary!==true&&reference.id===base;
+      const named=reference.dailyTemporary===true&&(reference.id===base||reference.id.startsWith(base+'~')&&/^\d+$/.test(reference.id.slice(base.length+1)));
+      if(!(legacy||named)||!ids.includes(reference.id)||available.some(c=>c.id===reference.id))continue;
+      try{const card=dailyCard(reference.word);available.push({...card,id:reference.id,dailyTemporary:true});}catch{}
     }
   }
   const session=resumePractice(saved.session,available,source==='recommendation'?'':deck);
