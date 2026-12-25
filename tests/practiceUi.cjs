@@ -1,11 +1,12 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict'),React=require('react'),ts=require('typescript'),fs=require('fs'),path=require('path');
 let ix=0,slots=[];
-const hook={...React,useState(init){let i=ix++;if(!(i in slots))slots[i]=typeof init==='function'?init():init;return [slots[i],v=>{slots[i]=typeof v==='function'?v(slots[i]):v}]},useRef(init){let i=ix++;if(!(i in slots))slots[i]={current:init};return slots[i]},useEffect(){},useMemo:f=>f()};
+const hook={...React,useState(init){let i=ix++;const owner=slots;if(!(i in owner))owner[i]=typeof init==='function'?init():init;return [owner[i],v=>{owner[i]=typeof v==='function'?v(owner[i]):v}]},useRef(init){let i=ix++;if(!(i in slots))slots[i]={current:init};return slots[i]},useEffect(){},useMemo(f,deps){const i=ix++,old=slots[i];if(!old||!deps||!old.deps||deps.some((v,j)=>!Object.is(v,old.deps[j])))slots[i]={deps,value:f()};return slots[i].value;}};
 const noop=()=>{};
 const prefs=new Map();let failLedger=false;
 const preference={readPreference:k=>prefs.get(k),writePreference(k,v){if(k==='studioErrors'&&failLedger)throw Error('temporary failed storage');prefs.set(k,v);}};
-const mocks={'react':hook,'react-native':{Keyboard:{dismiss(){}},KeyboardAvoidingView:'keyboard',Platform:{OS:'ios',select:o=>o.ios},Pressable:'press',StyleSheet:{create:x=>x},TextInput:'input',View:'view',useWindowDimensions:()=>({width:390,height:844,fontScale:1})},'react-native-svg':{},'./PanelScroll':{PanelScroll:'scroll'},'./PracticeMark':{},'./PixelKey':{},'./ui':{useTheme:()=>({bottom:28}),Action:'action',Label:'label',WithAccent:'accent'},'./preferences':preference,'./feedback':{feedback:noop},'./pronunciation':{stopVoice:noop},'./PhrasePractice':{},'./StudyReading':{},'./StudioStage':{StudioStage:'stage',StudioLight:'light',StudioObject:'object',studioInk:()=> '#aaa'},'./PracticePage':{PracticePage:'page'}};
+const actualDesk=require('../src/practiceDesk');let sourcesCalls=0;
+const mocks={'./practiceDesk':{...actualDesk,sources(...args){sourcesCalls++;return actualDesk.sources(...args);}},'react':hook,'react-native':{Keyboard:{dismiss(){}},KeyboardAvoidingView:'keyboard',Platform:{OS:'ios',select:o=>o.ios},Pressable:'press',StyleSheet:{create:x=>x},TextInput:'input',View:'view',useWindowDimensions:()=>({width:390,height:844,fontScale:1})},'react-native-svg':{},'./PanelScroll':{PanelScroll:'scroll'},'./PracticeMark':{},'./PixelKey':{},'./ui':{useTheme:()=>({bottom:28}),Action:'action',Label:'label',WithAccent:'accent'},'./preferences':preference,'./feedback':{feedback:noop},'./pronunciation':{stopVoice:noop},'./PhrasePractice':{},'./StudyReading':{},'./StudioStage':{StudioStage:'stage',StudioLight:'light',StudioObject:'object',studioInk:()=> '#aaa'},'./PracticePage':{PracticePage:'page'}};
 const source=fs.readFileSync('src/Studio.js','utf8')+'\nexport {Run, AnswerField};';
 const code=ts.transpileModule(source,{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
 const out={};new Function('require','exports',code)(n=>mocks[n]||require(n.startsWith('./')?path.resolve('src',n):n),out);
@@ -46,4 +47,43 @@ test('input and submit in the same render uses native submitted text, not stale 
 });
 test('practice-only wrong answer ledger is recovered after its secondary storage write fails',()=>{
   const ledger=ledgerRecovery();assert.equal(ledger.position,1);assert.ok(ledger.afterLedger&&JSON.parse(ledger.afterLedger).some(x=>x.endsWith('\t'+ledger.word)));
+});
+
+
+test('a malformed unrepairable secondary ledger does not trap the completed full-screen page',()=>{
+ prefs.clear();prefs.set('studioErrors','{invalid stale raw');failLedger=false;
+ const state=require('../src/model').initialState(),word=state.cards[0];
+ let studioSlots=[],runSlots=[],closed=0;
+ const props={state,memo:{source:'library',mode:'dictation',pool:'selection',ids:[word.id]},onClose:()=>closed++,onSpeak:async()=>{},onDetail:noop,onOpen:noop};
+ const studio=()=>{ix=0;slots=studioSlots;return out.Studio(props);};
+ const run=()=>{const node=all(studio(),out.Run)[0];ix=0;slots=runSlots;return out.Run(node.props);};
+ all(studio(),'stage')[0].props.start();let page=run();findLabel(page,'看答案').props.press();
+ page=run(); // Wait-free test uses the saved gate timestamp from the actual Run.
+ const date=Date.now;try{Date.now=()=>date()+1000;all(page,'action').find(el=>el.props.title==='完成本轮').props.onPress();}finally{Date.now=date;}
+ page=run();all(page,'action').find(el=>el.props.title==='返回词库').props.onPress();
+ assert.equal(all(studio(),'page')[0].props.visible,false);
+ assert.equal(closed,0);assert.equal(prefs.get('studioErrors'),'{invalid stale raw');assert.ok(prefs.get('studio-session-v1'));
+});
+
+test('ordinary answers on a full-screen exercise do not rebuild the hidden setup sources',()=>{
+ prefs.clear();failLedger=false;sourcesCalls=0;
+ const state=require('../src/model').initialState(),word=state.cards[0];
+ let studioSlots=[],runSlots=[];
+ const props={state,memo:{source:'library',mode:'dictation',pool:'selection',ids:[word.id]},onClose:noop,onSpeak:async()=>{},onDetail:noop,onOpen:noop};
+ const studio=()=>{ix=0;slots=studioSlots;return out.Studio(props);};
+ all(studio(),'stage')[0].props.start();const node=all(studio(),out.Run)[0];const initial=sourcesCalls;
+ ix=0;slots=runSlots;let page=out.Run(node.props);findLabel(page,'看答案').props.press();
+ studio();assert.equal(sourcesCalls,initial);
+});
+
+
+test('a closing practice page cannot be reopened before its native dismissal callback',()=>{
+ prefs.clear();failLedger=false;
+ const state=require('../src/model').initialState(),word=state.cards[0];let studioSlots=[];
+ const props={state,memo:{source:'library',mode:'dictation',pool:'selection',ids:[word.id]},onClose:noop,onSpeak:async()=>{},onDetail:noop,onOpen:noop};
+ const studio=()=>{ix=0;slots=studioSlots;return out.Studio(props);};
+ all(studio(),'stage')[0].props.start();let tree=studio();const page=all(tree,'page')[0];assert.equal(page.props.visible,true);
+ page.props.onBack();tree=studio();assert.equal(all(tree,'page')[0].props.visible,false);
+ all(tree,'action').find(el=>el.props.title==='继续本轮').props.onPress();assert.equal(all(studio(),'page')[0].props.visible,false);
+ all(studio(),'page')[0].props.onDismiss();tree=studio();all(tree,'action').find(el=>el.props.title==='继续本轮').props.onPress();assert.equal(all(studio(),'page')[0].props.visible,true);
 });

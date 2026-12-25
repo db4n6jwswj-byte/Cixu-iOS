@@ -98,5 +98,14 @@ function syncPracticeMistakes(read,write,group,cards){
   try{write('studioErrors',JSON.stringify(items));return {items,blocked:false,pending:false};}
   catch{return {items,blocked:false,pending:true};}
 }
+function archiveInvalidMistakes(read,write,now=Date.now()){
+  const raw=read('studioErrors');
+  if(raw==null||!readMistakes(()=>raw).blocked)return false;
+  const backupKey='studio-errors-invalid-v1-'+now;
+  if(read(backupKey)!=null)throw Error('已有恢复备份，请稍后重试');
+  write(backupKey,raw);
+  write('studioErrors','[]');
+  return true;
+}
 const practicePresentation=Object.freeze({presentationStyle:'fullScreen',transparent:false,allowSwipeDismissal:false});
-module.exports={practiceScope,validSession,readPracticeRecord,readPracticeSession,persistPracticeSession,archiveInvalidPractice,syncPracticeMistakes,practicePresentation};
+module.exports={practiceScope,validSession,readPracticeRecord,readPracticeSession,persistPracticeSession,archiveInvalidPractice,syncPracticeMistakes,archiveInvalidMistakes,practicePresentation};

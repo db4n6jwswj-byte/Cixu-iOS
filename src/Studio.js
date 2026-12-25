@@ -17,7 +17,7 @@ import {Definition} from './StudyReading';
 import {StudioStage,StudioLight,StudioObject,studioInk} from './StudioStage';
 import {modes,restorePool} from './studioWheel';
 import {PracticePage} from './PracticePage';
-import {practiceScope,readPracticeRecord,persistPracticeSession,archiveInvalidPractice,syncPracticeMistakes} from './practicePagePolicy';
+import {practiceScope,readPracticeRecord,persistPracticeSession,archiveInvalidPractice,syncPracticeMistakes,archiveInvalidMistakes} from './practicePagePolicy';
 
 const twisters=[
   ['Six shy sailors share a silver ship.','六名腼腆的水手共乘一艘银色的船。','s / sh'],
@@ -266,13 +266,13 @@ export function Studio({state,memo,onClose,onSpeak,onDetail,onOpen,now=Date.now(
   const [session,setSession]=useState(()=>savedPractice.session||resumePractice(memo.session,practiceCards,sessionDeck));
   const activeScope=savedPractice.scope??scope,activeOrigin=savedPractice.origin??memo.source;
   const [pageOpen,setPageOpen]=useState(()=>!!memo.resumeOpen&&!!session);
-  const pendingAfterDismiss=useRef(null);
+  const pendingAfterDismiss=useRef(null),closingPage=useRef(false);
   const [error,setError]=useState(memo.session&&!session?'这组单词已更改，请重新出题。':'');
   useEffect(()=>{memo.resumeOpen=false;},[memo]);
   useEffect(()=>{memo.session=session;},[memo,session]);
   function syncMistakes(group=session){
     const next=syncPracticeMistakes(readPreference,writePreference,group,state.cards);
-    setStore(memo.store={...next,items:next.blocked?missed:next.items});
+    setStore(memo.store={...next,items:next.blocked||next.items.length===missed.length&&next.items.every((id,i)=>id===missed[i])?missed:next.items});
     if(next.pending){setError('错词尚未保存，本轮答案已保留；下次继续时可重试。');return false;}
     if(store.pending)setError('');
     return true;
@@ -298,12 +298,26 @@ export function Studio({state,memo,onClose,onSpeak,onDetail,onOpen,now=Date.now(
     if(Platform.OS==='web'){if(globalThis.confirm?.(message))recover();}
     else Alert.alert('修复练习位置',message,[{text:'取消',style:'cancel'},{text:'备份并重置',onPress:recover}]);
   }
+  function repairMistakes(){
+    const status=readMistakes(readPreference);
+    if(!status.blocked){syncMistakes(session);return;}
+    const recover=()=>{
+      try{
+        archiveInvalidMistakes(readPreference,writePreference);
+        if(syncMistakes(session))setError('异常错词记录已另存，已恢复本轮错词。');
+      }catch{setError('错词记录仍无法读取或备份，未清除。请稍后重试。');}
+    };
+    const message='原始异常错词数据会先另存，然后重建可读的错词记录。正式学习记录不变。';
+    if(Platform.OS==='web'){if(globalThis.confirm?.(message))recover();}
+    else Alert.alert('修复错词记录',message,[{text:'取消',style:'cancel'},{text:'备份并修复',onPress:recover}]);
+  }
   function exitPage(after=undefined){
-    stopVoice();setPageOpen(false);pendingAfterDismiss.current=after??null;
+    if(closingPage.current)return;
+    closingPage.current=true;stopVoice();setPageOpen(false);twistTo(-1);pendingAfterDismiss.current=after??null;
   }
   function dismissed(){
     const action=pendingAfterDismiss.current;
-    pendingAfterDismiss.current=null;action?.();
+    closingPage.current=false;pendingAfterDismiss.current=null;action?.();
   }
   const warning=savedPractice.blocked?'保存的上次练习位置暂时无法读取。新练习开始前将重新读取，不会覆盖未知记录。':savedPractice.otherScope?'另一个范围有暂停的练习；开始新练习会替换它。':store.blocked?'暂时无法读取错词。本次练习不会覆盖原记录。':store.pending?'错词暂未保存，退出练习室前可重试。':'';
   const [twist,twistTo]=useState(-1);
@@ -312,15 +326,22 @@ export function Studio({state,memo,onClose,onSpeak,onDetail,onOpen,now=Date.now(
   // Keep the preview steady through timer ticks and animation frames.
   const [opened,setOpened]=useState(Date.now);
   const day=localDay(Math.max(opened,now));
-  const {groups,kinds,priority}=useMemo(()=>{
+  // A hidden setup screen must not rebuild a 100k-entry practice album on
+  // every answer. Refresh the actual source list on returning to setup;
+  // priority and lesson kinds depend only on genuine formal events.
+  const visibleMissed=useRef(missed);
+  if(!pageOpen&&twist<0)visibleMissed.current=missed;
+  const setupMissed=visibleMissed.current;
+  const groups=useMemo(()=>{
     const time=Date.now();
-    const groups=sources(state,missed,time);
+    const groups=sources(state,setupMissed,time);
     if(shelf){
       const ids=new Set(memo.ids);
       groups.selection=(memo.source==='recommendation'?practiceCards:groups.all).filter(c=>ids.has(c.id));
     }
-    return {groups,kinds:studyKinds(state,time),priority:priorityIds(state,missed,time)};
-  },[state.cards,state.events,state.homeDeck,missed,shelf,memo.ids,day]);
+    return groups;
+  },[state.cards,state.events,state.homeDeck,setupMissed,shelf,memo.ids,day]);
+  const {kinds,priority}=useMemo(()=>{const time=Date.now();return {kinds:studyKinds(state,time),priority:priorityIds(state,[],time)};},[state.cards,state.events,state.homeDeck,day]);
   const pool=restorePool(groups,requested);
   // Render the breakdown of the actual questions, including material skips.
   // Starting uses this very same draw. No second random sample at tap time.
@@ -349,6 +370,7 @@ export function Studio({state,memo,onClose,onSpeak,onDetail,onOpen,now=Date.now(
     setError('');setMode(memo.mode=m);
   }
   function start(retry){
+    if(closingPage.current)return;
     if(localDay(Date.now())!==day&&!retry){setOpened(Date.now());setError('日期已变更，请确认新的练习范围。');return;}
     if(session&&!retry){
       if(pageOpen){if(savePractice(null)){setSession(null);exitPage();}return;}
@@ -372,7 +394,7 @@ export function Studio({state,memo,onClose,onSpeak,onDetail,onOpen,now=Date.now(
     stopVoice();feedback('select');setError('');
     if(pageOpen){
       if(session&&session.pos>=session.questions.length){
-        if(!savePractice(null))return;
+        if(!savePractice(null)){exitPage();return;}
         setSession(null);exitPage(memo.source==='library'||memo.source==='recommendation'?onClose:undefined);return;
       }
       if(session)savePractice(session);
@@ -381,6 +403,7 @@ export function Studio({state,memo,onClose,onSpeak,onDetail,onOpen,now=Date.now(
     onClose();
   }
   function bonus(){
+    if(closingPage.current)return;
     feedback('complete');twistTo(0);
   }
   function tapTitle(){
@@ -389,7 +412,7 @@ export function Studio({state,memo,onClose,onSpeak,onDetail,onOpen,now=Date.now(
     if(knocks.current.length>=5){knocks.current=[];bonus();}
   }
   const returnToDetail=card=>{
-    if(pendingAfterDismiss.current)return;
+    if(closingPage.current||pendingAfterDismiss.current)return;
     memo.resumeOpen=!!session;
     if(session)savePractice(session);
     exitPage(()=>onDetail(card.dailyTemporary===true&&!state.cards.some(c=>c.id===card.id)?{...card,id:undefined}:card));
@@ -403,21 +426,22 @@ export function Studio({state,memo,onClose,onSpeak,onDetail,onOpen,now=Date.now(
         <StudioObject mode={session.mode} size={120}/>
         <StudioTitle>继续上次练习</StudioTitle>
         <Label style={s.help}>已进行 {session.pos} / {session.questions.length} 词，原来的题目、答案和得分都保留。</Label>
-        <Action title="继续本轮" primary onPress={()=>{syncMistakes(session);feedback('start');setPageOpen(true);}}/>
+        <Action title="继续本轮" primary onPress={()=>{if(closingPage.current)return;syncMistakes(session);feedback('start');setPageOpen(true);}}/>
         <Action title="结束本轮，选择新练习" onPress={()=>{if(savePractice(null))setSession(null);}}/>
+        {(store.pending||store.blocked)&&<Action title="重试／修复错词记录" onPress={repairMistakes}/>}
         {!!error&&<Label accessibilityRole="alert">{error}</Label>}
       </PanelScroll>
     </View>:<StudioStage {...{mode,groups,pool,size,choose,back,tapTitle,warning,error,hint}}
       count={preview.length} filterName={memo.filterName} deck={state.homeDeck}
       start={()=>start()} setPool={id=>{feedback('detent');setError('');setPool(memo.pool=id);}}
       setSize={n=>{if(size!==n)feedback('detent');setSize(memo.size=n);}}
-      retry={savedPractice.blocked?retryPractice:store.pending?()=>session?syncMistakes(session):persist(missed):null}/>}
-    <PracticePage visible={pageOpen||twist>=0} onBack={()=>{if(twist>=0){stopVoice();twistTo(-1);}else back();}} onDismiss={dismissed}>
+      retry={savedPractice.blocked?retryPractice:store.pending||store.blocked?repairMistakes:null}/>}
+    <PracticePage visible={pageOpen||twist>=0} onBack={()=>{if(twist>=0){stopVoice();if(!pageOpen)exitPage();else twistTo(-1);}else back();}} onDismiss={dismissed}>
       <View style={s.flex}>
         <StudioLight index={modes.findIndex(m=>m.id===(session?.mode||mode))}/>
       {twist>=0?<View style={s.flex}>
       <PanelScroll contentContainerStyle={[s.pad,{paddingTop:30}]}>
-        <Link label="返回" press={()=>{stopVoice();twistTo(-1);if(!session)exitPage();}} color={color}/>
+        <Link label="返回" press={()=>{stopVoice();if(!pageOpen)exitPage();else twistTo(-1);}} color={color}/>
         <Print index={5} color={t.accent} size={90}/>
         <Label style={{color:t.ink,fontSize:16,letterSpacing:3}}>绕口令电台　{twisters[twist][2]}</Label>
         <Reveal key={twist}><Label style={[s.line,{color:t.ink,fontSize:31,lineHeight:41}]}>{twisters[twist][0]}</Label>

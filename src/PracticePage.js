@@ -1,4 +1,4 @@
-import React,{useEffect,useRef} from 'react';
+import React,{useEffect,useLayoutEffect,useRef} from 'react';
 import {Modal,Platform,StyleSheet,View} from 'react-native';
 import {CardReading} from './detailTouch';
 import {useTheme} from './ui';
@@ -8,19 +8,29 @@ import {practicePresentation} from './practicePagePolicy';
 // The ordinary setup/details panel remains mounted below it. ScrollViews inside
 // this page scroll long questions normally; they cannot dismiss the page.
 export function PracticePage({visible,onBack,onDismiss,children}){
-  const t=useTheme(),pending=useRef(false),latest=useRef(onDismiss);
-  latest.current=onDismiss;
+  const t=useTheme(),presentation=useRef({visible:false,epoch:0,pending:false}),latest=useRef(onDismiss);
+  const current=presentation.current;
+  const epoch=visible&&!current.visible?current.epoch+1:current.epoch;
+  // Commit the presentation generation only after React commits the view,
+  // not during a speculative/discarded render.
+  useLayoutEffect(()=>{
+    latest.current=onDismiss;
+    const active=presentation.current;
+    if(visible&&!active.visible){active.epoch=epoch;active.pending=true;}
+    active.visible=visible;
+  },[visible,epoch,onDismiss]);
   function dismissed(){
-    if(!pending.current)return;
-    pending.current=false;latest.current?.();
+    const active=presentation.current;
+    if(active.visible||!active.pending||active.epoch!==epoch)return;
+    active.pending=false;latest.current?.();
   }
   useEffect(()=>{
-    if(visible){pending.current=true;return;}
-    if(!pending.current)return;
-    // RN web/Android may not report an iOS presentation dismissal.
-    const timer=setTimeout(dismissed,t.lessMotion||Platform.OS==='web'?0:700);
+    if(visible||!presentation.current.pending)return;
+    // Native iOS dismissal normally signals completion. A bounded fallback
+    // covers missed callbacks while the setup keeps reopening locked.
+    const timer=setTimeout(dismissed,Platform.OS==='ios'?(t.lessMotion?180:1000):0);
     return ()=>clearTimeout(timer);
-  },[visible,t.lessMotion]);
+  },[visible,epoch,t.lessMotion]);
   return <Modal visible={visible} {...practicePresentation}
     animationType={t.lessMotion?'none':'slide'} onRequestClose={onBack} onDismiss={dismissed}>
     <CardReading.Provider value={null}>

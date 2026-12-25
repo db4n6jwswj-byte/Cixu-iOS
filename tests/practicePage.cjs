@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {practiceScope,validSession,readPracticeRecord,readPracticeSession,persistPracticeSession,archiveInvalidPractice,practicePresentation}=require('../src/practicePagePolicy');
+const {practiceScope,validSession,readPracticeRecord,readPracticeSession,persistPracticeSession,archiveInvalidPractice,archiveInvalidMistakes,practicePresentation}=require('../src/practicePagePolicy');
 const Module=require('node:module');
 const load=Module._load;
 let makeRound;
@@ -114,4 +114,13 @@ test('opaque imported daily-practice-like IDs do not collide or become temporary
   const replacement={...colliding,id:temporary.id,word};
   assert.equal(readPracticeRecord(read,general,[replacement,...state.cards],state.homeDeck,true).session,null);
   assert.equal(replacement.dailyTemporary,undefined);
+});
+
+
+test('corrupt optional mistake records are archived before an explicit repair',()=>{
+  const items=new Map([['studioErrors','{bad ledger']]),read=k=>items.get(k);
+  assert.throws(()=>archiveInvalidMistakes(read,()=>{throw Error('failed backup');},42));assert.equal(read('studioErrors'),'{bad ledger');
+  assert.equal(archiveInvalidMistakes(read,(k,v)=>items.set(k,v),42),true);
+  assert.equal(read('studio-errors-invalid-v1-42'),'{bad ledger');assert.equal(read('studioErrors'),'[]');
+  assert.equal(archiveInvalidMistakes(read,()=>assert.fail('should not replace valid ledger'),43),false);
 });
