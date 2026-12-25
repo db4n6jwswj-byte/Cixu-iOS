@@ -67,7 +67,7 @@ function createModelDownloadService({manager,fs,transition=fn=>fn(),idleTimeout=
             report({received:completed+Math.min(p.totalBytesWritten,f.size),total:m.total,path:f.path});
           };
           job.context={json,signature,path:f.path};
-          const task=job.task=fs.createDownloadResumable(f.url,dest,{},progress,partial);
+          const task=job.task=fs.createDownloadResumable(f.url,dest,{sessionType:fs.FileSystemSessionType?.FOREGROUND??1},progress,partial);
           resetTimer();
           try{
             result=partial?await task.resumeAsync():await task.downloadAsync();
