@@ -1,4 +1,4 @@
-import React,{useState} from 'react';
+import React,{useContext,useEffect,useRef,useState} from 'react';
 import {Animated,Platform,Pressable,StyleSheet,View,useWindowDimensions} from 'react-native';
 import Svg,{Path} from 'react-native-svg';
 import {feedback,fittedHeading,Glyph,Label,pressedText,useTheme} from './ui';
@@ -9,6 +9,33 @@ import {FestivalStamp} from './FestivalStamp';
 import {FestivalAction,Letter} from './FestivalPicker';
 import {TodayLink} from './PracticeLinks';
 import {PracticeAdjacent} from './HomePractice';
+import {FestivalMotionContext} from './seasonal';
+
+// Theme-specific, bounded native feedback. Only decorative wrappers move;
+// neither their touch targets nor layout measurements change.
+export function homeCueProfile(profile){
+  return ({orbit:{axis:'scale',peak:1.06},scroll:{axis:'rotate',peak:'-2deg'},
+    current:{axis:'translateX',peak:3},post:{axis:'translateY',peak:-3},
+    desk:{axis:'translateY',peak:2},table:{axis:'scale',peak:.94},
+    ticker:{axis:'translateX',peak:-2}})[profile]||{axis:'scale',peak:1.03};
+}
+function useHomeCue(active,profile){
+  const [value]=useState(()=>new Animated.Value(0));
+  const running=useRef(null);
+  function clear(){running.current?.stop();running.current=null;value.setValue(0);}
+  useEffect(()=>{if(!active)clear();return clear;},[active,profile,value]);
+  const pulse=()=>{
+    if(!active)return;
+    clear();
+    const config={useNativeDriver:Platform.OS!=='web',isInteraction:false};
+    running.current=Animated.sequence([Animated.timing(value,{...config,toValue:1,duration:90}),
+      Animated.timing(value,{...config,toValue:0,duration:190})]);
+    running.current.start();
+  };
+  const spec=homeCueProfile(profile),rest=spec.axis==='scale'?1:spec.axis==='rotate'?'0deg':0;
+  return {pulse,style:{transform:[{[spec.axis]:value.interpolate({inputRange:[0,1],outputRange:[rest,spec.peak]})}]}};
+}
+
 
 // Strengthen small foreground lettering instead of whitening the entire
 // scene. The primary action still uses the normal theme accent.
@@ -50,6 +77,13 @@ export function FestivalHome({state,onThemeLearn,onPractice,practicePosition,fir
   const {width,fontScale}=screen;
   const [open,show]=useState(false);
   const profile=profiles[id];
+  const visible=useContext(FestivalMotionContext);
+  const motion=visible&&!t.lessMotion&&!t.reader&&!t.reduceGlass;
+  const stampCue=useHomeCue(motion,profile);
+  const statsCue=useHomeCue(motion,profile);
+  const voiceCue=useHomeCue(motion,profile);
+  const previousLearn=useRef(learn);
+  useEffect(()=>{if(previousLearn.current!==learn){previousLearn.current=learn;statsCue.pulse();}},[learn]);
   const moon=profile==='orbit',spring=profile==='scroll',river=profile==='current',winter=profile==='post';
   const desk=profile==='desk',table=profile==='table',ticker=profile==='ticker';
   const compact=room<475||width<360||fontScale>1.22;
@@ -73,34 +107,36 @@ export function FestivalHome({state,onThemeLearn,onPractice,practicePosition,fir
   const fit=Platform.OS==='web'&&first?Math.min(fittedHeading(first.word,measure,size,family),
     (measure-6)/(first.word.length*(river?.57:moon?.5:.54))):size;
   const split=!!other&&(!moon||compact||open);
-  const toggle=()=>{feedback('familiar');show(v=>!v);};
+  const toggle=()=>{feedback('familiar');stampCue.pulse();show(v=>!v);};
   const caption=t.season===id?shortDate+' · '+t.festival.title:t.festival.title+'特刊';
   const name=<Label maxFontSizeMultiplier={1.15} numberOfLines={1} style={{fontSize:compact?15:17,
     color:t.accent,fontWeight:'700',letterSpacing:moon?3:1}}>{subtitle}</Label>;
   const stamp=<Pressable accessibilityLabel="拆开节日小笺" accessibilityRole="button" onPress={toggle}
     onLongPress={toggle} style={({pressed})=>[s.stamp,rail&&{alignSelf:'stretch',gap:5},pressed&&pressedText]}>
-    <FestivalStamp id={id} dark={t.dark} size={rail?41:compact?31:37}/>
+    <Animated.View pointerEvents="none" style={stampCue.style}>
+      <FestivalStamp id={id} dark={t.dark} size={rail?41:compact?31:37}/>
+    </Animated.View>
     {rail&&<Label style={{color:t.accent,fontSize:16,lineHeight:21,textAlign:'center',fontWeight:'600'}}
       maxFontSizeMultiplier={1.08}>{[...subtitle].join('\n')}</Label>}
   </Pressable>;
   const statsProps={accessibilityRole:'button',accessibilityLabel:'查看今天的统计',
     accessibilityValue:{text:'新词 '+learn+' / '+goal+'，待复习 '+due},accessibilityHint:'长按拆开节日小笺',
-    onPress:()=>onRoute(2),onLongPress:toggle,delayLongPress:510};
+    onPress:()=>{statsCue.pulse();onRoute(2);},onLongPress:toggle,delayLongPress:510};
   const statsText={fontSize:tiny?12:14,color:t.ink,fontWeight:'500',fontVariant:['tabular-nums']};
   const total=<Label numberOfLines={1} maxFontSizeMultiplier={1.15} style={statsText}>新词 {learn}/{goal}</Label>;
   const rest=<Label numberOfLines={1} maxFontSizeMultiplier={1.15} style={statsText}>待复习 {due}</Label>;
-  const trail=<Trail {...{id,t,learn,goal}}/>;
+  const trail=<Animated.View pointerEvents="none" style={statsCue.style}><Trail {...{id,t,learn,goal}}/></Animated.View>;
   const stats=<Pressable {...statsProps} style={({pressed})=>[s.stats,pressed&&pressedText]}>
     {total}<View style={{flex:1}}>{trail}</View>{rest}
   </Pressable>;
   const daily=hasDay&&<TodayLink {...{t,onDaily}}/>;
   const listen=first&&<Pressable accessibilityLabel={'朗读单词 '+first.word} accessibilityRole="button"
-    onPress={()=>{feedback('listen');onSpeak(first.word);}} accessibilityHint="长按慢速朗读"
-    onLongPress={()=>{feedback('listen');onSpeak(first.word,{rate:.75});}}
+    onPress={()=>{feedback('listen');voiceCue.pulse();onSpeak(first.word);}} accessibilityHint="长按慢速朗读"
+    onLongPress={()=>{feedback('listen');voiceCue.pulse();onSpeak(first.word,{rate:.75});}}
     style={({pressed})=>[s.listen,pressed&&pressedText]}>
     <Label numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.16} style={{fontSize:compact?15:17,
       color:t.muted,fontFamily:first.phonetic?t.system:t.body,flexShrink:1}}>{first.phonetic||'朗读'}</Label>
-    <Glyph name="speaker.wave.2.fill" size={17} color={t.accent}/>
+    <Animated.View pointerEvents="none" style={voiceCue.style}><Glyph name="speaker.wave.2.fill" size={17} color={t.accent}/></Animated.View>
   </Pressable>;
   const word=<Label numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.32} maxFontSizeMultiplier={1.1}
     style={{fontSize:fit,fontFamily:first?family:t.body,fontWeight:moon?'500':river||ticker?'800':'600',
@@ -179,11 +215,10 @@ export function FestivalHome({state,onThemeLearn,onPractice,practicePosition,fir
   </View>;
   return <View style={[s.content,{paddingBottom:inset}]}>
     <View style={{height:Math.max(0,scene.y+scene.unitY*(winter?141:144)-header),flexShrink:1}}/>
-    <View style={[s.flexible,{justifyContent:'center',paddingVertical:compact?2:7}]}>
-      {open?<Letter {...{id,t,state,onSpeak}} onLearn={onThemeLearn} close={toggle}/>:<Animated.View style={{
+    <View style={[s.flexible,{justifyContent:'center',paddingVertical:compact?2:7,gap:compact?8:18}]}>
+      {open?<Animated.View style={stampCue.style}><Letter {...{id,t,state,onSpeak}} onLearn={onThemeLearn} close={toggle}/></Animated.View>:<Animated.View style={{
         paddingHorizontal:gutter,transform:[{translateX:Animated.multiply(shift,13)}],
         opacity:shift.interpolate({inputRange:[-1,0,1],outputRange:[.4,1,.4]})}}>{body}</Animated.View>}
-    </View>
     <View style={{gap:compact?7:12}}>
       <PracticeAdjacent onPractice={onPractice} placement={practicePosition} theme={t}>
         <FestivalAction title={primaryTitle} onPress={launch} split tiny={tiny||compact}/>
@@ -197,6 +232,8 @@ export function FestivalHome({state,onThemeLearn,onPractice,practicePosition,fir
     {practice&&<Pressable style={({pressed})=>[s.end,pressed&&pressedText]} accessibilityRole="button" onPress={()=>onEndPractice(practice)}>
       <Label style={{color:t.accent,fontSize:15}}>结束重练</Label>
     </Pressable>}
+    </View>
+    {!compact&&<View pointerEvents="none" style={{height:room>650?38:20}}/>}
   </View>;
 }
 
