@@ -54,4 +54,13 @@ function getLetter(id,at=0,hidden=false,translated=true){
   return {title:titles[id],index,total,word:hidden?'____':word,pos,meaning:translated?meaning:'',
     before,highlight,after,sentence:before+highlight+after,translation:translated?zh:''};
 }
-module.exports={getLetter};
+// A browse card is always built from the complete original letter, never
+// from translated/hidden presentation state. It shares the formal study path
+// with today's recommendation, without inventing a dictionary pronunciation.
+function letterStudyCard(id,at=0){
+  if(!Object.hasOwn(pages,id)||!Number.isSafeInteger(at))return null;
+  const page=getLetter(id,at,false,true);
+  return {word:page.word,meaning:page.pos+' '+page.meaning,phonetic:'',example:page.sentence,
+    examples:[{en:page.sentence,zh:page.translation,usage:'',source:{title:'词序 · '+page.title}}]};
+}
+module.exports={getLetter,letterStudyCard};

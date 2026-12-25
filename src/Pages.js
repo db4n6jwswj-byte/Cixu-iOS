@@ -59,7 +59,7 @@ function PreviewLine({text,word,t,mini,lines,style=undefined}) {
   return <Label accessibilityLabel={text} maxFontSizeMultiplier={1.35} numberOfLines={lines} style={[styles.preview,{color:t.muted,fontFamily:t.latin},mini&&{fontSize:15,lineHeight:20},style]}>{pieces}</Label>;
 }
 
-export function Home({state,plan,onStart,onEndPractice,onSearch,onDeck,onBook,onAdd,onSpeak,onRoute,now,onAbout,onDaily,onRecommendation}) {
+export function Home({state,plan,onStart,onEndPractice,onSearch,onDeck,onBook,onAdd,onSpeak,onRoute,now,onAbout,onDaily,onRecommendation,onThemeLearn}) {
   const t=useTheme();
   const {height,width,fontScale}=useWindowDimensions();
   const date=new Date(now);
@@ -137,7 +137,7 @@ export function Home({state,plan,onStart,onEndPractice,onSearch,onDeck,onBook,on
       </View>
     </View>
     {t.festival?<FestivalHome key={t.festival.id}
-      {...{first,empty,goal,onRoute,onDaily,onSpeak,hasDay,shortDate,primaryTitle,launch,shift,practice,onEndPractice,room,header}}
+      {...{state,onThemeLearn,first,empty,goal,onRoute,onDaily,onSpeak,hasDay,shortDate,primaryTitle,launch,shift,practice,onEndPractice,room,header}}
       learn={data.count.learn} due={plan.review.left}
       other={other?{title:actionTitle(other),launch:()=>onStart(other.mode)}:null}
       example={sentence?<PreviewLine text={sentence.en} word={first.word} t={t} mini={mini} lines={lines}

@@ -619,7 +619,7 @@ function AppContent() {
   // TabView, all of its lists and their embedded views. Keep callbacks live
   // without capturing an old sheet, a suspended round or an old revision.
   const actions=useRef(null);
-  useLayoutEffect(()=>{actions.current={openSearch,begin,open,commit,detail,transfer,onPriority,dailyCards,libraryDrill,openRecommendation,saveGroups};});
+  useLayoutEffect(()=>{actions.current={openSearch,begin,open,commit,detail,transfer,onPriority,dailyCards,libraryDrill,openRecommendation,chooseRecommendation,saveGroups};});
   // The clock and tab selection should not invalidate every recycled cell.
   const pageActions=useMemo(()=>({
     onEndPractice:group=>actions.current.saveGroups(old=>old.filter(r=>r!==group||!r.items[r.position]?.practice)),
@@ -629,6 +629,7 @@ function AppContent() {
     onPriority:(card,value)=>actions.current.onPriority(card,value),
     onDaily:day=>actions.current.dailyCards(day),
     onRecommendation:card=>actions.current.openRecommendation(card),
+    onThemeLearn:card=>actions.current.chooseRecommendation(card,true),
     onDrill:(mode,cards,filterName)=>actions.current.libraryDrill(mode,cards,filterName),
     onGoal:()=>actions.current.open({type:'goal'}),
     onLearning:type=>actions.current.open({type}),

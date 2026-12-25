@@ -38,7 +38,7 @@ function Trail({id,t,learn,goal}){
   </Svg>;
 }
 
-export function FestivalHome({first,empty,example,goal,learn,due,onRoute,onDaily,hasDay,onSpeak,
+export function FestivalHome({state,onThemeLearn,first,empty,example,goal,learn,due,onRoute,onDaily,hasDay,onSpeak,
   shortDate,primaryTitle,launch,other,practice,onEndPractice,shift,room,header}){
   const theme=useTheme();
   const {id,subtitle}=theme.festival;
@@ -179,7 +179,7 @@ export function FestivalHome({first,empty,example,goal,learn,due,onRoute,onDaily
   return <View style={[s.content,{paddingBottom:inset}]}>
     <View style={{height:Math.max(0,scene.y+scene.unitY*(winter?141:144)-header),flexShrink:1}}/>
     <View style={[s.flexible,{justifyContent:'center',paddingVertical:compact?2:7}]}>
-      {open?<Letter {...{id,t,onSpeak}} close={toggle}/>:<Animated.View style={{
+      {open?<Letter {...{id,t,state,onSpeak}} onLearn={onThemeLearn} close={toggle}/>:<Animated.View style={{
         paddingHorizontal:gutter,transform:[{translateX:Animated.multiply(shift,13)}],
         opacity:shift.interpolate({inputRange:[-1,0,1],outputRange:[.4,1,.4]})}}>{body}</Animated.View>}
     </View>

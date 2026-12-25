@@ -11,7 +11,9 @@ import {PixelSurface} from './PixelSurface';
 import {PixelKey} from './PixelKey';
 import {Glass,Glyph,IconButton,Label,useTheme,feedback,pressedText} from './ui';
 
-import {getLetter} from './festivalLetters';
+import {getLetter,letterStudyCard} from './festivalLetters';
+import {exampleDeck,existingWord} from './exampleWords';
+import {status} from './model';
 import {useLetterPager} from './useLetterPager';
 import {stopVoice} from './pronunciation';
 import {FestivalMotionContext} from './seasonal';
@@ -41,26 +43,36 @@ function Trail({id,ink,index,total,width}){
   </Svg>;
 }
 
-export function Letter({id,t,onSpeak,close}){
+export function Letter({id,t,state,onLearn,onSpeak,close}){
   const {height,width,fontScale}=useWindowDimensions();
   const tight=height<660||width<350||fontScale>1.36;
   const active=React.useContext(FestivalMotionContext);
-  const [hidden,hide]=useState(false);
+  const [adding,setAdding]=useState(false);
+  const joining=useRef(false);
   const [zh,showZh]=useState(true);
   const [playing,play]=useState(false);
   const owner=useRef(null);
   const {at,width:span,stride,shift,turn,handlers,measure,tap}=useLetterPager(
     {active,reader:t.reader,lessMotion:t.lessMotion},()=>{stop();play(false);feedback('detent');});
-  const page=getLetter(id,at,hidden,zh);
+  const page=getLetter(id,at,false,zh);
+  const card=letterStudyCard(id,at);
+  const deck=exampleDeck(state?.homeDeck);
+  const kept=card&&state&&existingWord(state.cards,card.word,card.word,deck);
+  const learned=!!kept&&status(kept)!=='new';
+  const added=kept?.priorityAt!=null;
+  const otherDeck=!!state?.homeDeck&&!!kept&&kept.deck!==deck;
+  const canAdd=active&&!!card&&!!state&&!!onLearn&&!adding&&!learned&&!added;
+  const addLabel=adding?'加入中':learned||added?(otherDeck?'已在其他词库':learned?'已有学习记录':'已加入学习'):'加入学习';
+  const addHint=learned?'保留'+kept.deck+'中的原学习记录':added?'已按正常名额优先安排到'+kept.deck:
+    '按每日新词名额优先安排到'+(kept?.deck||deck);
   const moon=id==='moon',river=id==='dragon';
   const center=moon?'center':'left';
   const scale=tight?1.1:1.25;
   const size=tight?16:width<390?18:19;
   const line=tight?20:25;
   const ink=t.accent;
-  const showWord=hidden?'揭晓答案':'遮词回想';
   const lang=zh?'隐藏翻译':'显示翻译';
-  const speakLabel=playing?'停止朗读':hidden?'听提示':'读原句';
+  const speakLabel=playing?'停止朗读':'读原句';
   function stop(){
     if(owner.current){owner.current=null;stopVoice();}
   }
@@ -78,10 +90,11 @@ export function Letter({id,t,onSpeak,close}){
     try{await onSpeak(getLetter(id,at).sentence,{rate:slow?.75:1});}
     finally{if(owner.current===request){owner.current=null;play(false);}}
   }
-  function recall(){
-    stop();play(false);
-    feedback(hidden?'know':'select');
-    hide(value=>!value);
+  async function add(){
+    if(!canAdd||joining.current)return;
+    joining.current=true;setAdding(true);
+    try{await onLearn(card);}
+    finally{joining.current=false;setAdding(false);}
   }
   return <View {...handlers} style={[{marginBottom:tight?1:7},Platform.OS==='web'&&{touchAction:'pan-y'}]}>
     <View style={s.row}>
@@ -108,12 +121,12 @@ export function Letter({id,t,onSpeak,close}){
     <View style={{overflow:'hidden'}} onLayout={e=>measure(e.nativeEvent.layout.width)}>
       <Animated.View style={{transform:[{translateX:shift}]}}>
         {(span&&!t.lessMotion?[-1,0,1]:[0]).map(offset=>{
-          const item=offset?getLetter(id,at+offset,hidden,zh):page;
+          const item=offset?getLetter(id,at+offset,false,zh):page;
           return <View key={offset} pointerEvents={offset?'none':'auto'} accessibilityElementsHidden={!!offset}
             importantForAccessibility={offset?'no-hide-descendants':'auto'} aria-hidden={!!offset}
             style={offset?{position:'absolute',top:0,left:offset*stride,width:span}:undefined}>
-            <Pressable onPress={tap(recall)} accessibilityRole="button" accessibilityLabel={item.word+' '+item.pos+' '+item.meaning+'。'+item.sentence+' '+item.translation}
-              accessibilityHint={showWord+'，左右滑动切换主题词'} accessibilityLiveRegion="polite" style={({pressed})=>[pressed&&pressedText,{paddingVertical:tight?1:6}]}>
+            <View accessible accessibilityLabel={item.word+' '+item.pos+' '+item.meaning+'。'+item.sentence+' '+item.translation}
+              accessibilityHint="左右滑动切换主题词" accessibilityLiveRegion="polite" style={{paddingVertical:tight?1:6}}>
               <View style={[s.letterRow,{justifyContent:moon?'center':'space-between',minHeight:tight?28:39}]}>
                 {moon&&<Trail id={id} ink={ink} index={item.index} total={item.total} width={tight?64:90}/>}
                 <Label numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={scale} style={{fontFamily:t.serif,
@@ -129,14 +142,17 @@ export function Letter({id,t,onSpeak,close}){
               <Label maxFontSizeMultiplier={scale} style={{fontSize:tight?13:15,lineHeight:tight?18:22,minHeight:tight?18:22,textAlign:center,color:t.muted,marginTop:tight?2:6}}>
                 {item.translation}
               </Label>
-            </Pressable>
+            </View>
           </View>;
         })}
       </Animated.View>
     </View>
     <View style={[s.row,{justifyContent:'space-between',minHeight:44}]}>
-      <Pressable accessibilityRole="button" accessibilityLabel={showWord} onPress={tap(recall)} style={({pressed})=>[s.tool,pressed&&pressedText]}>
-        <Label maxFontSizeMultiplier={scale} style={{fontSize:15,fontWeight:'600',color:ink}}>{showWord}</Label>
+      <Pressable accessibilityRole="button" accessibilityLabel={addLabel} accessibilityHint={addHint}
+        accessibilityState={{disabled:!canAdd}} disabled={!canAdd} onPress={tap(add)}
+        style={({pressed})=>[s.tool,pressed&&pressedText]}>
+        <Label numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={scale}
+          style={{fontSize:15,fontWeight:'600',color:canAdd?ink:t.muted}}>{addLabel}</Label>
       </Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel={lang} onPress={tap(()=>{feedback('select');showZh(v=>!v);})} style={({pressed})=>[s.tool,pressed&&pressedText]}>
         <Label maxFontSizeMultiplier={scale} style={{fontSize:15,color:t.muted}}>{lang}</Label>

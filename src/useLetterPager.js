@@ -90,7 +90,7 @@ export function useLetterPager({active,reader,lessMotion},onTurn){
     };
     const onTouchCancel=()=>finish(true);
     // On iOS a child's Pressable may receive the release before our raw
-    // touch-end. A coalesced swipe must never also reveal the answer.
+    // touch-end. A coalesced swipe must never also trigger a letter action.
     const tap=fn=>e=>{if(!drag&&!touch?.flick(e?.nativeEvent))fn();};
     return {handlers:{...pan,onTouchEnd,onTouchCancel},tap};
   },[shift]);
