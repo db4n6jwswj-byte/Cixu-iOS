@@ -36,8 +36,8 @@ test('practice page saves exact pending answer, score and choices; reopen does n
     assert.equal(validSession(session),true);
     persistPracticeSession(read,write,scope,session);
     assert.equal(readPracticeSession(read,scope,cards,state.homeDeck).typed,'draft');
-    session.result={ok:false,value:'miss'};
-    session.trials.push({ok:false,card:questions[0].card});
+    session.result={ok:mode==='repeat',value:''};
+    session.trials.push({ok:session.result.ok,card:questions[0].card});
     persistPracticeSession(read,write,scope,session);
     // Preferences don't contain a second full copy of vocab definitions or schedules.
     const raw=JSON.parse(read('studio-session-v1'));
@@ -136,6 +136,18 @@ test('odd imported IDs cannot alias another word’s optional mistake; ambiguous
   assert.ok(saved.includes(ambiguous));assert.equal(sources(state,saved).missed[0].id,a.id);
   saved=revisedMisses(saved,b,true,state.cards);assert.equal(sources(state,saved).missed[0].id,a.id);
   saved=revisedMisses(saved,a,true,state.cards);assert.deepEqual(saved,[ambiguous]);
-  const unique={...state,cards:[a]};assert.deepEqual(sources(unique,[ambiguous]).missed.map(c=>c.id),[a.id]);
-  assert.deepEqual(revisedMisses([ambiguous],a,true,unique.cards),[]);
+  const unique={...state,cards:[a]};assert.deepEqual(sources(unique,[ambiguous]).missed,[]);
+  assert.deepEqual(revisedMisses([ambiguous],a,true,unique.cards),[ambiguous]);
+});
+
+
+test('malformed practice choice lists and contradictory answer/trial data are rejected without editing raw bookmark',()=>{
+ const cards=initialState().cards.slice(0,12),questions=makeRound(cards,'context',5,()=>.37);
+ const base={mode:'context',questions,pos:0,trials:[],result:null,run:1};assert.equal(validSession(base),true);
+ const q0=questions[0];
+ for(const choices of [Array.from({length:6},(_,i)=>'wrong'+i),['wrong','missing'],[q0.answer,q0.answer]]){
+  assert.equal(validSession({...base,questions:[{...q0,choices},...questions.slice(1)]}),false);
+ }
+ assert.equal(validSession({...base,result:{ok:true,value:'wrong'},trials:[{ok:false,card:q0.card}]}),false);
+ assert.equal(validSession({...base,result:{ok:false,value:''},trials:[{ok:false,card:{...q0.card,word:'different'}}]}),false);
 });

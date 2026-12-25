@@ -9,18 +9,10 @@ const legacyIdentity=c=>c.id+'\t'+normalize(c.word);
 // The old delimiter key is unambiguous for ordinary IDs. Imported opaque IDs
 // or words containing a tab need structured encoding; never rename user IDs.
 const identity=c=>c.id.includes('\t')||normalize(c.word).includes('\t')?'v2:'+JSON.stringify([c.id,normalize(c.word)]):legacyIdentity(c);
-const legacyCounts=new WeakMap();
-function uniqueLegacy(card,cards){
-  if(!cards)return false;
-  let counts=legacyCounts.get(cards);if(!counts){counts=new Map();legacyCounts.set(cards,counts);}
-  const key=legacyIdentity(card);
-  if(!counts.has(key)){let count=0;for(const candidate of cards)if(legacyIdentity(candidate)===key&&++count>1)break;counts.set(key,count);}
-  return counts.get(key)===1;
-}
-function isMissed(errors,card,cards){
-  const key=identity(card),legacy=legacyIdentity(card);
-  return errors.has(key)||key!==legacy&&errors.has(legacy)&&uniqueLegacy(card,cards);
-}
+// A delimiter key containing multiple tabs cannot be proven unambiguous
+// historically even when only one matching card remains after deletions.
+// Retain such old raw markers but never infer an owner; fresh answers use v2.
+function isMissed(errors,card,_cards){return errors.has(identity(card));}
 const key=s=>normalize(s).replace(/\s+/g,' ');
 const answerKey=s=>spellingKey(s).replace(/\s+/g,' ');
 const pos=c=>c.meaning?.match(/^([a-z]+)\./i)?.[1]||'';
@@ -166,9 +158,8 @@ function answerMatches(word,input) {
   return !!entered&&answerKey(word)===entered;
 }
 function revisedMisses(previous,card,ok,cards=undefined) {
-  const id=identity(card),legacy=legacyIdentity(card);
-  const migrate=id!==legacy&&previous.includes(legacy)&&uniqueLegacy(card,cards);
-  const saved=previous.filter(k=>k!==id&&!(migrate&&k===legacy));
+  const id=identity(card);
+  const saved=previous.filter(k=>k!==id);
   if (!ok)saved.push(id);
   return saved;
 }

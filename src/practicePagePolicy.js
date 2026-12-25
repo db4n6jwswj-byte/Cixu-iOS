@@ -1,5 +1,5 @@
 'use strict';
-const {resumePractice,readMistakes,revisedMisses}=require('./practiceDesk');
+const {resumePractice,readMistakes,revisedMisses,answerMatches}=require('./practiceDesk');
 const key='studio-session-v1';
 // Scope prevents a paused recommendation from reopening another word/deck.
 function practiceScope(memo,deck){
@@ -11,14 +11,26 @@ function validSession(session){
     !Number.isInteger(session.pos)||session.pos<0||session.pos>session.questions.length||
     !Array.isArray(session.trials)||session.trials.length!==session.pos+Number(!!session.result)||
     (session.result!=null&&(typeof session.result.ok!=='boolean'||typeof session.result.value!=='string'))||
-    (session.typed!=null&&typeof session.typed!=='string'))return false;
+    (session.typed!=null&&typeof session.typed!=='string')||
+    (session.run!=null&&(!Number.isSafeInteger(session.run)||session.run<1)))return false;
   if(session.result&&session.pos===session.questions.length)return false;
   const ids=new Set();
-  return session.questions.every(q=>q&&typeof q.card?.id==='string'&&
-    !ids.has(q.card.id)&&ids.add(q.card.id)&&typeof q.answer==='string'&&
-    typeof q.line==='string'&&typeof q.prompt==='string'&&typeof q.translation==='string'&&
-    (q.choices==null||Array.isArray(q.choices)&&q.choices.every(a=>typeof a==='string'))) &&
-    session.trials.every((trial,i)=>trial?.card?.id===session.questions[i]?.card?.id&&typeof trial.ok==='boolean');
+  for(const q of session.questions){
+    if(!q||typeof q.card?.id!=='string'||!q.card.id||ids.has(q.card.id)||typeof q.answer!=='string'||q.card.word!==q.answer||
+       (q.mode!=null&&q.mode!==session.mode)||typeof q.line!=='string'||typeof q.prompt!=='string'||typeof q.translation!=='string')return false;
+    ids.add(q.card.id);
+    if(q.choices!=null){
+      if(!['context','pairs'].includes(session.mode)||!Array.isArray(q.choices)||q.choices.length<2||q.choices.length>4||
+        q.choices.some(c=>typeof c!=='string'||!c.trim())||q.choices.filter(c=>answerMatches(q.answer,c)).length!==1||
+        q.choices.some((choice,i)=>q.choices.slice(0,i).some(prior=>answerMatches(prior,choice))))return false;
+    }
+  }
+  if(!session.trials.every((trial,i)=>trial?.card?.id===session.questions[i]?.card?.id&&trial.card.word===session.questions[i].card.word&&typeof trial.ok==='boolean'))return false;
+  if(session.result){
+    const trial=session.trials[session.pos];
+    if(trial.ok!==session.result.ok||session.result.ok!==(session.mode==='repeat'||answerMatches(session.questions[session.pos].answer,session.result.value)))return false;
+  }
+  return true;
 }
 function snapshot(session){
   // Save choices and exact answer state but not a second complete wordbook.
