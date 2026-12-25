@@ -2,7 +2,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),ts=require('typescript'),React=require('react');
 const {festivals}=require('../src/festivalPolicy'),{scenes,scenePalette}=require('../src/sceneCatalog');
 const {palette}=require('../src/appearance'),{panelPalette,pixelColors,contrast}=require('../src/glassPalette');
-const {themeMotion,movingAllowed}=require('../src/themeMotion'),{pixelMark}=require('../src/pixelMarks');
+const {themeMotion,movingAllowed,festivalRecipes,sceneRecipes}=require('../src/themeMotion'),{pixelMark}=require('../src/pixelMarks');
 test('all existing 26 festivals and six scenes keep original palette and readable solid interior depth, with restrained motion profiles',()=>{
  const seen=new Set();
  for(const dark of [false,true])for(const theme of [{},...festivals.map(festival=>({festival,...festival[dark?'dark':'light']})),...scenes.map(scene=>({scene,...scenePalette(scene,dark)}))]){
@@ -18,7 +18,11 @@ test('all existing 26 festivals and six scenes keep original palette and readabl
    assert.notEqual(bands.face,bands.edge);
   }
  }
- assert(seen.size>=12,'distinct profile recipes');
+ assert(seen.size===33,'distinct recipe for all 32 themes and default');
+ const {actors,foregroundFor}=require('../src/festivalActors');
+ assert.deepEqual(Object.keys(festivalRecipes).sort(),festivals.map(f=>f.id).sort());
+ assert.deepEqual(Object.keys(sceneRecipes).sort(),scenes.map(s=>s.id).sort());
+ for(const f of festivals){const r=festivalRecipes[f.id];assert(actors[r.actor],f.id);assert(foregroundFor(f.id,{x:0,y:0,unit:1,unitY:1},[0,.5,1]).some(a=>a.kind===r.actor),f.id);assert(r.cue>=.75&&r.cue<=1);}
  assert.deepEqual(pixelMark('square.grid.2x2'),pixelMark('app'));
  assert(pixelMark('app')[0].length>80);
 });

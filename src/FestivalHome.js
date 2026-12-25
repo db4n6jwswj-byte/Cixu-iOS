@@ -10,29 +10,33 @@ import {FestivalAction,Letter} from './FestivalPicker';
 import {TodayLink} from './PracticeLinks';
 import {PracticeAdjacent} from './HomePractice';
 import {FestivalMotionContext} from './seasonal';
+import {themeMotion} from './themeMotion';
 
 // Theme-specific, bounded native feedback. Only decorative wrappers move;
 // neither their touch targets nor layout measurements change.
-export function homeCueProfile(profile){
-  return ({orbit:{axis:'scale',peak:1.06},scroll:{axis:'rotate',peak:'-2deg'},
+export function homeCueProfile(profile,recipe=undefined){
+  const spec=({orbit:{axis:'scale',peak:1.06},scroll:{axis:'rotate',peak:'-2deg'},
     current:{axis:'translateX',peak:3},post:{axis:'translateY',peak:-3},
     desk:{axis:'translateY',peak:2},table:{axis:'scale',peak:.94},
     ticker:{axis:'translateX',peak:-2}})[profile]||{axis:'scale',peak:1.03};
+  if(!recipe)return spec;
+  const strength=recipe.cue??.9;
+  return {axis:spec.axis,peak:spec.axis==='scale'?1+(Number(spec.peak)-1)*strength:spec.axis==='rotate'?(parseFloat(String(spec.peak))*strength).toFixed(1)+'deg':Number(spec.peak)*strength};
 }
-function useHomeCue(active,profile){
+function useHomeCue(active,profile,recipe){
   const [value]=useState(()=>new Animated.Value(0));
   const running=useRef(null);
   function clear(){running.current?.stop();running.current=null;value.setValue(0);}
-  useEffect(()=>{if(!active)clear();return clear;},[active,profile,value]);
+  useEffect(()=>{if(!active)clear();return clear;},[active,profile,recipe,value]);
   const pulse=()=>{
     if(!active)return;
     clear();
     const config={useNativeDriver:Platform.OS!=='web',isInteraction:false};
-    running.current=Animated.sequence([Animated.timing(value,{...config,toValue:1,duration:90}),
-      Animated.timing(value,{...config,toValue:0,duration:190})]);
+    running.current=Animated.sequence([Animated.timing(value,{...config,toValue:1,duration:recipe.press+12}),
+      Animated.timing(value,{...config,toValue:0,duration:recipe.release})]);
     running.current.start();
   };
-  const spec=homeCueProfile(profile),rest=spec.axis==='scale'?1:spec.axis==='rotate'?'0deg':0;
+  const spec=homeCueProfile(profile,recipe),rest=spec.axis==='scale'?1:spec.axis==='rotate'?'0deg':0;
   return {pulse,style:{transform:[{[spec.axis]:value.interpolate({inputRange:[0,1],outputRange:[rest,spec.peak]})}]}};
 }
 
@@ -79,9 +83,10 @@ export function FestivalHome({state,onThemeLearn,onPractice,practicePosition,fir
   const profile=profiles[id];
   const visible=useContext(FestivalMotionContext);
   const motion=visible&&!t.lessMotion&&!t.reader&&!t.reduceGlass;
-  const stampCue=useHomeCue(motion,profile);
-  const statsCue=useHomeCue(motion,profile);
-  const voiceCue=useHomeCue(motion,profile);
+  const recipe=themeMotion(t);
+  const stampCue=useHomeCue(motion,profile,recipe);
+  const statsCue=useHomeCue(motion,profile,recipe);
+  const voiceCue=useHomeCue(motion,profile,recipe);
   const previousLearn=useRef(learn);
   useEffect(()=>{if(previousLearn.current!==learn){previousLearn.current=learn;statsCue.pulse();}},[learn]);
   const moon=profile==='orbit',spring=profile==='scroll',river=profile==='current',winter=profile==='post';

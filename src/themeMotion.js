@@ -19,12 +19,34 @@ const recipes=Object.freeze({
   cape:Object.freeze({press:78,release:200,progress:230,finish:328,shift:8,facet:'flow'}),
   folio:Object.freeze({press:68,release:184,progress:212,finish:310,shift:7,facet:'leading'}),
 });
+// Each existing festival actor informs its own small interaction rhythm.
+// Reuse the seven layout families but do not make all holidays feel identical.
+// [existing actor, press ms, return ms, progress ms, completion ms, cue weight]
+const festivalRhythm=Object.freeze({
+  spring:['blossom',73,192,222,318,.95],dragon:['fly',62,161,184,296,.98],
+  moon:['carp',81,208,238,334,.86],christmas:['fox',77,202,216,316,.91],
+  newyear:['skiff',59,161,170,285,.90],laba:['wisp',78,201,218,318,.82],
+  kitchen:['lantern',72,186,211,312,.90],eve:['wisp',70,183,209,305,.84],
+  lantern:['lantern',74,193,224,322,.96],valentine:['blossom',69,181,198,302,.79],
+  women:['satellite',61,164,174,288,.87],arbor:['butterfly',67,176,204,306,.94],
+  qingming:['skiff',64,168,191,300,.78],easter:['butterfly',71,182,211,309,.97],
+  labor:['skiff',60,159,181,292,.92],youth:['plane',75,191,209,310,.96],
+  mother:['butterfly',68,179,200,301,.82],children:['balloon',79,199,234,330,1],
+  father:['skiff',65,170,193,298,.83],qixi:['comet',82,209,242,338,.92],
+  teachers:['leaf',66,174,196,294,.89],national:['lantern',71,187,215,314,.93],
+  double9:['leaf',76,196,229,324,.80],halloween:['bat',57,154,166,280,1],
+  thanks:['leaf',72,188,214,311,.85],solstice:['wisp',80,210,225,330,.77],
+});
+const festivalRecipes=Object.freeze(Object.fromEntries(Object.entries(festivalRhythm).map(([id,[actor,press,release,progress,finish,cue]])=>[
+  id,Object.freeze({...recipes[profiles[id]],actor,press,release,progress,finish,cue})
+])));
+const sceneActors=Object.freeze({verdantia:'city-cascade-tram',radio:'airwaves',stars:'star-tracks',press:'type-proof',cape:'lighthouse',folio:'botanical-plate'});
+const sceneRecipes=Object.freeze(Object.fromEntries(Object.entries(sceneActors).map(([id,actor])=>[id,Object.freeze({...recipes[id],actor,cue:.9})])));
 function themeMotion(t){
   const id=t?.festival?.id;
-  const key=id?profiles[id]:t?.scene?.id;
-  return recipes[key]||recipes.default;
+  return (id?festivalRecipes[id]:sceneRecipes[t?.scene?.id])||recipes.default;
 }
 // A contact may animate only while its surface remains reachable. Reduced
 // motion keeps stationary feedback rather than replaying a stored transition.
 const movingAllowed=(t,active=true)=>!!active&&!t?.lessMotion&&!t?.reader;
-module.exports={themeMotion,movingAllowed,recipes};
+module.exports={themeMotion,movingAllowed,recipes,festivalRecipes,sceneRecipes};

@@ -16,11 +16,11 @@ const mocks={react:React,'react-native':{Animated,Platform:{OS:'ios'},Pressable,
   './PixelKey':{PixelKey:({children})=>React.createElement('div',null,children)},'./FestivalStamp':{FestivalStamp:()=>null},
   './FestivalPicker':{FestivalAction:({title})=>React.createElement('button',{'aria-label':title},title),Letter:()=>null},
   './PracticeLinks':{TodayLink:()=>null},'./HomePractice':{PracticeAdjacent:({children})=>React.createElement('section',null,children,React.createElement('button',{'aria-label':'打开练习室'},'练习'))},
-  './seasonal':{FestivalMotionContext:motion},'./festivalFrame':{sceneFrame},'./festivalEditions':{profiles}};
+  './seasonal':{FestivalMotionContext:motion},'./festivalFrame':{sceneFrame},'./festivalEditions':{profiles},'./themeMotion':require('../src/themeMotion')};
 const code=ts.transpileModule(fs.readFileSync(require.resolve('../src/FestivalHome.js'),'utf8'),{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
 const out={};new Function('require','exports',code)(n=>mocks[n]||require(n),out);
 test('seven festival profiles use bounded distinct native feedback, no forced loop',()=>{
- const specs=Object.values(profiles).map(out.homeCueProfile);
+ const specs=Object.values(profiles).map(profile=>out.homeCueProfile(profile));
  assert.equal(new Set(specs.map(x=>JSON.stringify(x))).size,7);
  for(const {axis,peak} of specs){
   if(axis==='scale')assert(peak>.90&&peak<1.1);
