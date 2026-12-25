@@ -1,5 +1,5 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
-import {Animated,Easing,Keyboard,KeyboardAvoidingView,Platform,Pressable,StyleSheet,TextInput,View,useWindowDimensions} from 'react-native';
+import {Alert,Animated,Easing,Keyboard,KeyboardAvoidingView,Platform,Pressable,StyleSheet,TextInput,View,useWindowDimensions} from 'react-native';
 import {PanelScroll} from './PanelScroll';
 import Svg,{Path} from 'react-native-svg';
 import {Print} from './PracticeMark';
@@ -17,7 +17,7 @@ import {Definition} from './StudyReading';
 import {StudioStage,StudioLight,StudioObject,studioInk} from './StudioStage';
 import {modes,restorePool} from './studioWheel';
 import {PracticePage} from './PracticePage';
-import {practiceScope,readPracticeRecord,persistPracticeSession} from './practicePagePolicy';
+import {practiceScope,readPracticeRecord,persistPracticeSession,archiveInvalidPractice} from './practicePagePolicy';
 
 const twisters=[
   ['Six shy sailors share a silver ship.','六名腼腆的水手共乘一艘银色的船。','s / sh'],
@@ -143,14 +143,18 @@ function Run({session,onBack,onFinish,onSpeak,onDetail,record,color,showTwister,
     // A completed round may already be playing its confirmation sound.
     return ()=>{clearTimeout(timer);job.current++;if(narrating.current){narrating.current=false;stopVoice();}};
   },[pos]);
+  function commit(draft){
+    // Persist candidate first. A failed write must not advance the score,
+    // mistakes ledger or cursor beyond what will be restored on next launch.
+    if(onSessionChange&&onSessionChange(draft)===false)return false;
+    Object.assign(session,draft);return true;
+  }
   function answer(value){
     if(session.result||session.pos!==pos||!q)return;
     Keyboard.dismiss();stop();
     if(single){onBack();feedback('complete');return;}
     const ok=repeat||answerMatches(q.answer,value);
-    session.result={ok,value};
-    session.trials.push({card:q.card,ok});
-    onSessionChange?.(session);
+    if(!commit({...session,result:{ok,value},typed,trials:[...session.trials,{card:q.card,ok}]}))return;
     if(!repeat)record(q.card,ok);
     setResult(session.result);gate.current=Date.now()+360;
     feedback(ok?'know':'miss');
@@ -158,8 +162,8 @@ function Run({session,onBack,onFinish,onSpeak,onDetail,record,color,showTwister,
   function next(){
     if(!session.result||session.pos!==pos||Date.now()<gate.current)return;
     stop();
-    session.result=null;session.pos++;session.typed='';
-    onSessionChange?.(session);setTyped('');setPos(session.pos);setResult(null);
+    if(!commit({...session,result:null,pos:session.pos+1,typed:''}))return;
+    setTyped('');setPos(session.pos);setResult(null);
     feedback(session.pos===questions.length?'complete':'next');
   }
   const misses=session.trials.filter(v=>!v.ok);
@@ -193,7 +197,7 @@ function Run({session,onBack,onFinish,onSpeak,onDetail,record,color,showTwister,
           </>}
           {!repeat&&(mode==='pairs'||result)&&!!q.translation&&<Label style={[s.help,{color:t.muted,marginBottom:12}]}>{q.translation}</Label>}
           {!repeat&&!result&&!q.choices&&<AnswerField color={color} value={typed}
-            onChangeText={v=>{session.typed=v;onSessionChange?.(session);setTyped(v);}} onSubmitEditing={()=>typed.trim()&&answer(typed)}/>}
+            onChangeText={v=>{commit({...session,typed:v});setTyped(v);}} onSubmitEditing={()=>typed.trim()&&answer(typed)}/>}
           {!result&&q.choices&&<Reveal><Choices items={q.choices} {...{answer,color}}/></Reveal>}
           {result?<Reveal>
             <View accessibilityLiveRegion="polite" style={{marginTop:20}}>
@@ -256,16 +260,31 @@ export function Studio({state,memo,onClose,onSpeak,onDetail,onOpen,now=Date.now(
   const practiceCards=memo.recommendationCard?state.cards.concat(memo.recommendationCard):state.cards;
   const sessionDeck=memo.source==='recommendation'?'':state.homeDeck;
   const scope=practiceScope(memo,state.homeDeck);
-  const [savedPractice,setSavedPractice]=useState(()=>readPracticeRecord(readPreference,scope,practiceCards,sessionDeck));
-  const [session,setSession]=useState(()=>resumePractice(memo.session,practiceCards,sessionDeck)||savedPractice.session);
+  const [savedPractice,setSavedPractice]=useState(()=>readPracticeRecord(readPreference,scope,practiceCards,sessionDeck,!memo.source));
+  const [session,setSession]=useState(()=>savedPractice.session||resumePractice(memo.session,practiceCards,sessionDeck));
+  const activeScope=savedPractice.scope??scope,activeOrigin=savedPractice.origin??memo.source;
   const [pageOpen,setPageOpen]=useState(()=>!!memo.resumeOpen&&!!session);
   const pendingAfterDismiss=useRef(null);
   const [error,setError]=useState(memo.session&&!session?'这组单词已更改，请重新出题。':'');
   useEffect(()=>{memo.resumeOpen=false;},[memo]);
   useEffect(()=>{memo.session=session;},[memo,session]);
   function savePractice(value){
-    try{persistPracticeSession(readPreference,writePreference,scope,value);memo.session=value;setSavedPractice({session:value,blocked:false,otherScope:false});return true;}
+    try{persistPracticeSession(readPreference,writePreference,activeScope,value);memo.session=value;setSavedPractice({session:value,scope:value?activeScope:scope,origin:value?activeOrigin:memo.source,blocked:false,otherScope:false});return true;}
     catch{setError('练习位置未保存，原记录未覆盖；请重试。');return false;}
+  }
+  function retryPractice(){
+    const saved=readPracticeRecord(readPreference,scope,practiceCards,sessionDeck,!memo.source);
+    setSavedPractice(saved);
+    if(!saved.blocked){if(saved.session)setSession(saved.session);setError('');return;}
+    const recover=()=>{
+      try{
+        if(!archiveInvalidPractice(readPreference,writePreference)){retryPractice();return;}
+        setSavedPractice({session:null,blocked:false,otherScope:false});setSession(null);setError('原始异常记录已另存，可重新练习。');
+      }catch{setError('原始记录仍无法读取或备份，未清除。请稍后重试。');}
+    };
+    const message='若记录已损坏，将先另存原始数据，再重置练习位置。正式学习记录不变。';
+    if(Platform.OS==='web'){if(globalThis.confirm?.(message))recover();}
+    else Alert.alert('修复练习位置',message,[{text:'取消',style:'cancel'},{text:'备份并重置',onPress:recover}]);
   }
   function exitPage(after=undefined){
     stopVoice();setPageOpen(false);pendingAfterDismiss.current=after??null;
@@ -299,7 +318,7 @@ export function Studio({state,memo,onClose,onSpeak,onDetail,onOpen,now=Date.now(
   const color=studioInk(mode,t);
   function record(card,ok){
     // A temporary recommendation is not a saved card; don't persist an orphan ID.
-    if(card.id===memo.recommendationCard?.id)return;
+    if(card.id?.startsWith('daily-practice:'))return;
     persist(revisedMisses(missed,card,ok));
   }
   function persist(items){
@@ -353,7 +372,7 @@ export function Studio({state,memo,onClose,onSpeak,onDetail,onOpen,now=Date.now(
     if(pendingAfterDismiss.current)return;
     memo.resumeOpen=!!session;
     if(session)savePractice(session);
-    exitPage(()=>onDetail(card.id===memo.recommendationCard?.id?{...card,id:undefined}:card));
+    exitPage(()=>onDetail(card.id?.startsWith('daily-practice:')?{...card,id:undefined}:card));
   };
   const resumeReady=!!session&&!pageOpen;
   return <View style={s.flex}>
@@ -372,7 +391,7 @@ export function Studio({state,memo,onClose,onSpeak,onDetail,onOpen,now=Date.now(
       count={preview.length} filterName={memo.filterName} deck={state.homeDeck}
       start={()=>start()} setPool={id=>{feedback('detent');setError('');setPool(memo.pool=id);}}
       setSize={n=>{if(size!==n)feedback('detent');setSize(memo.size=n);}}
-      retry={store.pending?()=>persist(missed):null}/>}
+      retry={savedPractice.blocked?retryPractice:store.pending?()=>persist(missed):null}/>}
     <PracticePage visible={pageOpen||twist>=0} onBack={()=>{if(twist>=0){stopVoice();twistTo(-1);}else back();}} onDismiss={dismissed}>
       <View style={s.flex}>
         <StudioLight index={modes.findIndex(m=>m.id===(session?.mode||mode))}/>
@@ -389,7 +408,7 @@ export function Studio({state,memo,onClose,onSpeak,onDetail,onOpen,now=Date.now(
       </PanelScroll>
     </View>:session?<WithAccent accent={studioInk(session.mode,t)}>
         <Run key={session.run} {...{session,onSpeak,record}} color={studioInk(session.mode,t)}
-          onDetail={returnToDetail} origin={memo.source} warning={warning||error} onBack={back} onFinish={start}
+          onDetail={returnToDetail} origin={activeOrigin} warning={warning||error} onBack={back} onFinish={start}
           showTwister={bonus} onSessionChange={savePractice}/>
       </WithAccent>:null}
       </View>

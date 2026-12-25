@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {practiceScope,validSession,readPracticeRecord,readPracticeSession,persistPracticeSession,practicePresentation}=require('../src/practicePagePolicy');
+const {practiceScope,validSession,readPracticeRecord,readPracticeSession,persistPracticeSession,archiveInvalidPractice,practicePresentation}=require('../src/practicePagePolicy');
 const Module=require('node:module');
 const load=Module._load;
 let makeRound;
@@ -71,4 +71,28 @@ test('failed practice preference read never overwrites unknown paused exercise',
   assert.equal(writes,0);
   persistPracticeSession(()=>null,()=>writes++,scope,session);
   assert.equal(writes,1);
+});
+
+
+test('explicit repair archives corrupt raw bytes before clearing them',()=>{
+  const key='studio-session-v1',items=new Map([[key,'{old malformed bytes']]),read=k=>items.get(k);
+  assert.throws(()=>archiveInvalidPractice(read,()=>{throw Error('storage full');},42));
+  assert.equal(read(key),'{old malformed bytes');
+  assert.equal(archiveInvalidPractice(read,(k,v)=>items.set(k,v),42),true);
+  assert.equal(read('studio-session-invalid-v1-42'),'{old malformed bytes');assert.equal(read(key),null);
+});
+
+
+test('general practice entry restores previous daily recommendation without inserting it into formal vocabulary',()=>{
+  const m=require('../src/model').initialState(),{dailyCard}=require('../src/dailyWord');
+  const word=require('../assets/daily-words.json')[0][0],temporary={...dailyCard(word),id:'daily-practice:'+word};
+  const scope=practiceScope({source:'recommendation',ids:[temporary.id]},m.homeDeck),general=practiceScope({},m.homeDeck);
+  const questions=makeRound([temporary],'dictation',1,()=>.37);
+  const session={mode:'dictation',questions,pos:0,trials:[],result:null,typed:'half',run:1};
+  const items=new Map(),read=k=>items.get(k),write=(k,v)=>items.set(k,v);
+  persistPracticeSession(read,write,scope,session);
+  assert.equal(readPracticeRecord(read,general,m.cards,m.homeDeck).otherScope,true);
+  const restored=readPracticeRecord(read,general,m.cards,m.homeDeck,true);
+  assert.equal(restored.session.typed,'half');assert.equal(restored.origin,'recommendation');assert.equal(restored.scope,scope);
+  assert.equal(restored.session.questions[0].card.id,temporary.id);assert.ok(!m.cards.some(c=>c.id===temporary.id));
 });

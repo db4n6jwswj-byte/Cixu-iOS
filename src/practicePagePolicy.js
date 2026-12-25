@@ -33,11 +33,27 @@ function readRecord(read){
   if(!saved||typeof saved.scope!=='string'||!validSession(saved.session))throw Error('练习位置暂时无法读取');
   return saved;
 }
-function readPracticeRecord(read,scope,cards,deck){
+function recoverOther(saved,cards){
+  let source,deck,ids;
+  try{[source,deck,...ids]=JSON.parse(saved.scope);}catch{return null;}
+  if(!['studio','library','recommendation'].includes(source)||typeof deck!=='string'||ids.some(id=>typeof id!=='string'))return null;
+  const available=cards.slice();
+  if(source==='recommendation'){
+    const {dailyCard}=require('./dailyWord');
+    for(const item of saved.session.questions){
+      const reference=item.card;
+      if(reference.id!=='daily-practice:'+reference.word||!ids.includes(reference.id)||available.some(c=>c.id===reference.id))continue;
+      try{const card=dailyCard(reference.word);available.push({...card,id:reference.id});}catch{}
+    }
+  }
+  const session=resumePractice(saved.session,available,source==='recommendation'?'':deck);
+  return session?{session,scope:saved.scope,origin:source,blocked:false,otherScope:false}:null;
+}
+function readPracticeRecord(read,scope,cards,deck,allowAny=false){
   try{
     const saved=readRecord(read);
     if(!saved)return {session:null,blocked:false,otherScope:false};
-    if(saved.scope!==scope)return {session:null,blocked:false,otherScope:true};
+    if(saved.scope!==scope)return allowAny&&recoverOther(saved,cards)||{session:null,blocked:false,otherScope:true};
     return {session:resumePractice(saved.session,cards,deck),blocked:false,otherScope:false};
   }catch{return {session:null,blocked:true,otherScope:false};}
 }
@@ -51,5 +67,17 @@ function persistPracticeSession(read,write,scope,session){
     write(key,JSON.stringify({scope,session:snapshot(session)}));
   }else if(previous?.scope===scope)write(key,null);
 }
+// Explicit user action only: preserve corrupt raw bytes before clearing the
+// unusable preference. A readable valid session is never quarantined.
+function archiveInvalidPractice(read,write,now=Date.now()){
+  const raw=read(key);
+  if(raw==null)return false;
+  try{readRecord(()=>raw);return false;}catch{}
+  const backupKey='studio-session-invalid-v1-'+now;
+  if(read(backupKey)!=null)throw Error('已有恢复备份，请稍后重试');
+  write(backupKey,raw); // A failed backup must not permit clearing the source.
+  write(key,null);
+  return true;
+}
 const practicePresentation=Object.freeze({presentationStyle:'fullScreen',transparent:false,allowSwipeDismissal:false});
-module.exports={practiceScope,validSession,readPracticeRecord,readPracticeSession,persistPracticeSession,practicePresentation};
+module.exports={practiceScope,validSession,readPracticeRecord,readPracticeSession,persistPracticeSession,archiveInvalidPractice,practicePresentation};

@@ -36,7 +36,7 @@ function layerAt(value,i,jump){
 }
 // Keep a single, unfocused print fixed while the four reflected lights
 // follow the carousel. Never sample text or moving controls from the page.
-export const StudioLight=memo(function StudioLight({index=0,position=null,jump=null}){
+export const StudioLight=memo(/** @param {{index?:number,position?:any,jump?:any}} props */ function StudioLight({index=0,position=null,jump=null}){
   const t=useTheme();
   const {dark,panel,reduceGlass}=t;
   const source=t.festival?festivalPlate(t.festival.id,dark):t.scene?.walk?verdantiaPlate(dark):
