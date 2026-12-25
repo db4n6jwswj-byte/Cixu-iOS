@@ -26,22 +26,30 @@ function snapshot(session){
   return {...session,questions:session.questions.map(q=>({...q,card:reference(q.card)})),
     trials:session.trials.map(t=>({...t,card:reference(t.card)}))};
 }
-function readPracticeSession(read,scope,cards,deck){
-  try{
-    const saved=JSON.parse(read(key)||'null');
-    if(saved?.scope!==scope||!validSession(saved.session))return null;
-    return resumePractice(saved.session,cards,deck);
-  }catch{return null;}
+function readRecord(read){
+  const data=read(key);
+  if(data==null)return null;
+  const saved=JSON.parse(data);
+  if(!saved||typeof saved.scope!=='string'||!validSession(saved.session))throw Error('练习位置暂时无法读取');
+  return saved;
 }
+function readPracticeRecord(read,scope,cards,deck){
+  try{
+    const saved=readRecord(read);
+    if(!saved)return {session:null,blocked:false,otherScope:false};
+    if(saved.scope!==scope)return {session:null,blocked:false,otherScope:true};
+    return {session:resumePractice(saved.session,cards,deck),blocked:false,otherScope:false};
+  }catch{return {session:null,blocked:true,otherScope:false};}
+}
+function readPracticeSession(read,scope,cards,deck){return readPracticeRecord(read,scope,cards,deck).session;}
 function persistPracticeSession(read,write,scope,session){
+  // Read first even when writing a new group. An unavailable/corrupt
+  // preference is not an empty one; do not erase unknown paused progress.
+  const previous=readRecord(read);
   if(session){
     if(!validSession(session))throw Error('练习位置无效');
     write(key,JSON.stringify({scope,session:snapshot(session)}));
-  }else{
-    // Do not erase a different exercise from another scope.
-    const previous=JSON.parse(read(key)||'null');
-    if(previous?.scope===scope)write(key,null);
-  }
+  }else if(previous?.scope===scope)write(key,null);
 }
 const practicePresentation=Object.freeze({presentationStyle:'fullScreen',transparent:false,allowSwipeDismissal:false});
-module.exports={practiceScope,validSession,readPracticeSession,persistPracticeSession,practicePresentation};
+module.exports={practiceScope,validSession,readPracticeRecord,readPracticeSession,persistPracticeSession,practicePresentation};

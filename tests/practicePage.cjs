@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {practiceScope,validSession,readPracticeSession,persistPracticeSession,practicePresentation}=require('../src/practicePagePolicy');
+const {practiceScope,validSession,readPracticeRecord,readPracticeSession,persistPracticeSession,practicePresentation}=require('../src/practicePagePolicy');
 const Module=require('node:module');
 const load=Module._load;
 let makeRound;
@@ -57,4 +57,18 @@ test('practice page saves exact pending answer, score and choices; reopen does n
     assert.equal(readPracticeSession(read,scope,cards,state.homeDeck),null);
     assert.equal(state.events.length,0);
   }
+});
+
+
+test('failed practice preference read never overwrites unknown paused exercise',()=>{
+  let writes=0;
+  const fail=()=>{throw Error('temporarily unavailable');};
+  const cards=initialState().cards.slice(0,8),scope='scope';
+  const session={mode:'context',questions:makeRound(cards,'context',5,()=>.37),pos:0,trials:[],result:null};
+  assert.deepEqual(readPracticeRecord(fail,scope,cards,''),{session:null,blocked:true,otherScope:false});
+  assert.throws(()=>persistPracticeSession(fail,()=>writes++,scope,session));
+  assert.throws(()=>persistPracticeSession(()=>'{bad json}',()=>writes++,scope,session));
+  assert.equal(writes,0);
+  persistPracticeSession(()=>null,()=>writes++,scope,session);
+  assert.equal(writes,1);
 });

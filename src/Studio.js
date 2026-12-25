@@ -17,7 +17,7 @@ import {Definition} from './StudyReading';
 import {StudioStage,StudioLight,StudioObject,studioInk} from './StudioStage';
 import {modes,restorePool} from './studioWheel';
 import {PracticePage} from './PracticePage';
-import {practiceScope,readPracticeSession,persistPracticeSession} from './practicePagePolicy';
+import {practiceScope,readPracticeRecord,persistPracticeSession} from './practicePagePolicy';
 
 const twisters=[
   ['Six shy sailors share a silver ship.','六名腼腆的水手共乘一艘银色的船。','s / sh'],
@@ -150,8 +150,9 @@ function Run({session,onBack,onFinish,onSpeak,onDetail,record,color,showTwister,
     const ok=repeat||answerMatches(q.answer,value);
     session.result={ok,value};
     session.trials.push({card:q.card,ok});
+    onSessionChange?.(session);
     if(!repeat)record(q.card,ok);
-    onSessionChange?.(session);setResult(session.result);gate.current=Date.now()+360;
+    setResult(session.result);gate.current=Date.now()+360;
     feedback(ok?'know':'miss');
   }
   function next(){
@@ -255,17 +256,16 @@ export function Studio({state,memo,onClose,onSpeak,onDetail,onOpen,now=Date.now(
   const practiceCards=memo.recommendationCard?state.cards.concat(memo.recommendationCard):state.cards;
   const sessionDeck=memo.source==='recommendation'?'':state.homeDeck;
   const scope=practiceScope(memo,state.homeDeck);
-  const [session,setSession]=useState(()=>resumePractice(memo.session,practiceCards,sessionDeck)||
-    readPracticeSession(readPreference,scope,practiceCards,sessionDeck));
+  const [savedPractice,setSavedPractice]=useState(()=>readPracticeRecord(readPreference,scope,practiceCards,sessionDeck));
+  const [session,setSession]=useState(()=>resumePractice(memo.session,practiceCards,sessionDeck)||savedPractice.session);
   const [pageOpen,setPageOpen]=useState(()=>!!memo.resumeOpen&&!!session);
   const pendingAfterDismiss=useRef(null);
   const [error,setError]=useState(memo.session&&!session?'这组单词已更改，请重新出题。':'');
   useEffect(()=>{memo.resumeOpen=false;},[memo]);
   useEffect(()=>{memo.session=session;},[memo,session]);
   function savePractice(value){
-    memo.session=value;
-    try{persistPracticeSession(readPreference,writePreference,scope,value);}
-    catch{setError('练习位置未保存，正式学习记录不受影响。');}
+    try{persistPracticeSession(readPreference,writePreference,scope,value);memo.session=value;setSavedPractice({session:value,blocked:false,otherScope:false});return true;}
+    catch{setError('练习位置未保存，原记录未覆盖；请重试。');return false;}
   }
   function exitPage(after=undefined){
     stopVoice();setPageOpen(false);pendingAfterDismiss.current=after??null;
@@ -274,7 +274,7 @@ export function Studio({state,memo,onClose,onSpeak,onDetail,onOpen,now=Date.now(
     const action=pendingAfterDismiss.current;
     pendingAfterDismiss.current=null;action?.();
   }
-  const warning=store.blocked?'暂时无法读取错词。本次练习不会覆盖原记录。':store.pending?'错词暂未保存，退出练习室前可重试。':'';
+  const warning=savedPractice.blocked?'保存的上次练习位置暂时无法读取。新练习开始前将重新读取，不会覆盖未知记录。':savedPractice.otherScope?'另一个范围有暂停的练习；开始新练习会替换它。':store.blocked?'暂时无法读取错词。本次练习不会覆盖原记录。':store.pending?'错词暂未保存，退出练习室前可重试。':'';
   const [twist,twistTo]=useState(-1);
   const knocks=useRef([]);
   const shelf=memo.source==='library'||memo.source==='recommendation';
@@ -320,7 +320,7 @@ export function Studio({state,memo,onClose,onSpeak,onDetail,onOpen,now=Date.now(
   function start(retry){
     if(localDay(Date.now())!==day&&!retry){setOpened(Date.now());setError('日期已变更，请确认新的练习范围。');return;}
     if(session&&!retry){
-      if(pageOpen){savePractice(null);setSession(null);exitPage();return;}
+      if(pageOpen){if(savePractice(null)){setSession(null);exitPage();}return;}
       feedback('start');setPageOpen(true);return;
     }
     const exerciseMode=retry&&session?session.mode:mode;
@@ -328,12 +328,14 @@ export function Studio({state,memo,onClose,onSpeak,onDetail,onOpen,now=Date.now(
     if(!questions.length){setError('这组词缺少合适的材料，换一个范围试试。');return;}
     feedback('start');setError('');
     const draft={mode:exerciseMode,questions,pos:0,trials:[],result:null,run:(memo.session?.run||0)+1};
-    savePractice(draft);setSession(draft);setPageOpen(true);
+    // Do not open a replacement group if the prior preference is unreadable.
+    if(!savePractice(draft))return;
+    setSession(draft);setPageOpen(true);
   }
   function back(){
     stopVoice();feedback('select');setError('');
     if(pageOpen){
-      if(session&&session.pos>=session.questions.length){savePractice(null);setSession(null);}
+      if(session&&session.pos>=session.questions.length){if(savePractice(null))setSession(null);}
       else if(session)savePractice(session);
       exitPage();return;
     }
@@ -363,7 +365,7 @@ export function Studio({state,memo,onClose,onSpeak,onDetail,onOpen,now=Date.now(
         <StudioTitle>继续上次练习</StudioTitle>
         <Label style={s.help}>已进行 {session.pos} / {session.questions.length} 词，原来的题目、答案和得分都保留。</Label>
         <Action title="继续本轮" primary onPress={()=>{feedback('start');setPageOpen(true);}}/>
-        <Action title="结束本轮，选择新练习" onPress={()=>{savePractice(null);setSession(null);}}/>
+        <Action title="结束本轮，选择新练习" onPress={()=>{if(savePractice(null))setSession(null);}}/>
         {!!error&&<Label accessibilityRole="alert">{error}</Label>}
       </PanelScroll>
     </View>:<StudioStage {...{mode,groups,pool,size,choose,back,tapTitle,warning,error,hint}}
