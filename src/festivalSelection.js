@@ -69,12 +69,16 @@ function consume(state,events,day){
 }
 function advance(state,now){
   if(!state.auto)return state;
-  const events=activeOccurrences(now);
-  if(!events.length)return state;
-  const event=events[0],today=civilDay(dateValue(now));
-  // Returning to yesterday's local date must not replay an older holiday.
-  if((state.handled[event.id]||'')>=event.day||state.observedDay&&today<state.observedDay)return state;
-  return {...consume(state,[event],today),selection:event.id};
+  const date=dateValue(now);
+  if(!Number.isFinite(date.getTime()))return state;
+  const today=civilDay(date);
+  // Track every observed foreground day, even a non-holiday. Otherwise a
+  // time-zone rollback from an ordinary day could replay a past, missed holiday.
+  if(state.observedDay&&today<state.observedDay)return state;
+  const observed=consume(state,[],today);
+  const event=activeOccurrences(date)[0];
+  if(!event||(observed.handled[event.id]||'')>=event.day)return observed;
+  return {...consume(observed,[event],today),selection:event.id};
 }
 function markToday(state,now){
   const date=dateValue(now);

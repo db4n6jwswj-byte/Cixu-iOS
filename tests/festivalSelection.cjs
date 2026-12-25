@@ -36,11 +36,12 @@ test('manual choice, including ordinary and still themes, holds throughout the s
   for(const theme of ['verdantia','moon','off','folio']){
     const selected=c.select(theme,day(2026,12,24,16));
     assert.equal(selected.state.selection,theme);assert.equal(selected.state.auto,true);
-    const tries=f.attempts();
+    const tries=f.attempts(),oldDay=selected.state.observedDay;
     assert.equal(c.check(day(2026,12,24,17)).state.selection,theme);
+    assert.equal(f.attempts(),tries,'no per-minute writes');
     assert.equal(c.check(day(2026,12,25,1)).state.selection,theme);
     assert.equal(c.check(day(2026,12,30)).state.selection,theme);
-    assert.equal(f.attempts(),tries,'no per-minute or empty-day writes');
+    assert.equal(f.attempts(),tries+(oldDay<'2026-12-25'?1:0)+(oldDay<'2026-12-30'?1:0),'at most one write per newly observed day');
     assert.equal(f.controller().current().state.selection,theme);
   }
   assert.equal(c.check(day(2026,12,31)).state.selection,'newyear');
@@ -72,9 +73,9 @@ test('overlap follows established priority, remembers all active occurrences aft
   const seeded=fromLegacy('auto',start);assert.equal(seeded.selection,'moon');
   const automatic=advance(seeded,end);assert.equal(automatic.selection,'national');
   const explicit=select(seeded,'folio',start);assert.equal(explicit.handled.moon,'2031-10-01');assert.equal(explicit.handled.national,'2031-10-01');
-  assert.equal(advance(explicit,end),explicit);
+  assert.equal(advance(explicit,end).selection,explicit.selection);
   const after=select(automatic,'off',end);assert.equal(advance(after,start),after,'time zone rollback must not reclaim existing choice');
-  assert.equal(advance(after,day(2031,10,3)),after);
+  assert.equal(advance(after,day(2031,10,3)).selection,after.selection);
   assert.equal(advance(after,day(2031,10,23)).selection,after.selection,'non-holiday retains choice');
 });
 
@@ -175,4 +176,18 @@ test('actual theme hook catches foreground and local date rollover without polli
   assert.equal(view.festivalMode,'folio');assert.equal(view.autoFestival,true);
   assert.equal(decode(f.map.get(preference)).selection,'folio');
   cleanup();assert.equal(interval,null);assert.equal(lifecycle,null);
+});
+
+test('automatic mode records ordinary foreground days and never switches to a missed holiday after a time-zone rollback',()=>{
+  const f=fixture('auto'),ordinary=day(2027,1,2),previousHoliday=day(2027,1,1);
+  const c=createFestivalController(f.read,f.write,()=>ordinary);
+  assert.equal(c.check(ordinary).state.selection,'off');
+  assert.equal(c.current().state.observedDay,'2027-01-02');
+  const writes=f.attempts();
+  assert.equal(c.check(previousHoliday).state.selection,'off');
+  assert.equal(f.attempts(),writes);
+  const reopened=createFestivalController(f.read,f.write,()=>previousHoliday);
+  assert.equal(reopened.check().state.selection,'off');
+  assert.equal(f.attempts(),writes);
+  assert.equal(reopened.check(day(2027,2,6)).state.selection,'spring');
 });
