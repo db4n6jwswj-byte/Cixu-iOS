@@ -191,3 +191,30 @@ test('automatic mode records ordinary foreground days and never switches to a mi
   assert.equal(f.attempts(),writes);
   assert.equal(reopened.check(day(2027,2,6)).state.selection,'spring');
 });
+
+test('recovering an unreadable preference replays manual intent on its original local occurrence, then observes the next holiday',()=>{
+  const f=fixture('auto');f.failRead(true);
+  const c=f.controller();
+  assert.equal(c.current().status,'readError');
+  assert.equal(c.select('folio',at).state.selection,'folio');
+  assert.equal(c.check(day(2026,12,31)).state.selection,'newyear');
+  f.failRead(false);
+  const recovered=c.check(day(2026,12,31));
+  assert.equal(recovered.state.selection,'newyear');
+  assert.deepEqual(recovered.state.handled,{newyear:'2026-12-31',christmas:'2026-12-24'});
+  assert.equal(recovered.status,'saved');
+  assert.equal(f.controller().check(day(2027,1,1)).state.selection,'newyear');
+});
+
+test('an already-open older controller never replaces a newly written future theme schema',()=>{
+  const f=fixture('off'),c=f.controller();
+  c.check();
+  const future='{"version":2,"different":"future"}';
+  f.map.set(preference,future);
+  const count=f.attempts();
+  assert.equal(c.select('cape').status,'newer');
+  assert.equal(f.map.get(preference),future);
+  c.check(day(2026,12,31));
+  assert.equal(f.attempts(),count);
+  assert.equal(f.map.get(preference),future);
+});

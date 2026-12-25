@@ -53,10 +53,11 @@ function decode(raw){
 function newer(raw){
   try{const value=JSON.parse(raw);return Number.isInteger(value?.version)&&value.version>version;}catch{return false;}
 }
-function fromLegacy(raw,now){
+function fromLegacyAt(raw,seen){
   if(selections.has(raw))return initialState(raw,false);
-  return advance(initialState(),now);
+  return advanceSeen(initialState(),seen);
 }
+const fromLegacy=(raw,now)=>fromLegacyAt(raw,observation(now));
 function consume(state,events,day){
   let handled=state.handled,observedDay=state.observedDay;
   for(const item of events){
@@ -67,65 +68,71 @@ function consume(state,events,day){
   if(day&&(!observedDay||day>observedDay))observedDay=day;
   return handled===state.handled&&observedDay===state.observedDay?state:{...state,handled,observedDay};
 }
-function advance(state,now){
-  if(!state.auto)return state;
-  const date=dateValue(now);
-  if(!Number.isFinite(date.getTime()))return state;
-  const today=civilDay(date);
+function advanceSeen(state,seen){
+  if(!state.auto||!seen.day)return state;
+  const today=seen.day;
   // Track every observed foreground day, even a non-holiday. Otherwise a
   // time-zone rollback from an ordinary day could replay a past, missed holiday.
   if(state.observedDay&&today<state.observedDay)return state;
   const observed=consume(state,[],today);
-  const event=activeOccurrences(date)[0];
+  const event=seen.events[0];
   if(!event||(observed.handled[event.id]||'')>=event.day)return observed;
   return {...consume(observed,[event],today),selection:event.id};
 }
-function markToday(state,now){
+const advance=(state,now)=>advanceSeen(state,observation(now));
+function observation(now){
   const date=dateValue(now);
-  return Number.isFinite(date.getTime())?consume(state,activeOccurrences(date),civilDay(date)):state;
+  return Number.isFinite(date.getTime())?{events:activeOccurrences(date),day:civilDay(date)}:{events:[],day:null};
 }
-function select(state,id,now){
+function markToday(state,seen){
+  return consume(state,seen.events,seen.day);
+}
+function selectAt(state,id,seen){
   if(!selections.has(id))return state;
   // The user's choice wins over any festival already in progress, including
   // a secondary one on an overlap. A future occurrence can still take over.
-  const next=state.auto?markToday(state,now):state;
+  const next=state.auto?markToday(state,seen):state;
   return next.selection===id?next:{...next,selection:id};
 }
-function toggle(state,auto,now){
+function toggleAt(state,auto,seen){
   if(typeof auto!=='boolean'||state.auto===auto)return state;
   const next={...state,auto};
   // Turning automation on is not a manual selection of today's festival.
   // Keep the currently selected theme until a new occurrence begins.
-  return auto?markToday(next,now):next;
+  return auto?markToday(next,seen):next;
 }
+
+const select=(state,id,now)=>selectAt(state,id,observation(now));
+const toggle=(state,auto,now)=>toggleAt(state,auto,observation(now));
 
 // Read and write exactly one complete preference. The old key stays intact
 // for older installations. Reads can fail independently of writes: never
 // overwrite an unknown setting with the fallback just because open failed.
-function load(read,now){
+function load(read,seen){
   const raw=read(preference);
   const valid=decode(raw);
   if(valid)return {state:valid,status:'saved',dirty:false};
   if(newer(raw))return {state:initialState(),status:'newer',dirty:false};
   const legacy=read('festival');
-  return {state:fromLegacy(legacy,now),status:'saved',dirty:true};
+  return {state:fromLegacyAt(legacy,seen),status:'saved',dirty:true};
 }
 function createFestivalController(read,write,now=Date.now){
   let state=initialState(),status='readError',dirty=false,season='',view,intent=[];
+  const initialSeen=observation(now());
   function publish(){
     if(!view||view.state!==state||view.status!==status||view.season!==season)view={state,status,season};
     return view;
   }
   function reopen(at){
     try{
-      const restored=load(read,at);
+      const restored=load(read,initialSeen);
       status=restored.status;
       if(status==='newer')return;
       state=restored.state;dirty=restored.dirty;
       // Replay only explicit session choices made while the preference was
       // unreadable. Do not turn a fallback automatic choice into a command.
       for(const action of intent){
-        const next=action.type==='select'?select(state,action.value,at):toggle(state,action.value,at);
+        const next=action.type==='select'?selectAt(state,action.value,action.seen):toggleAt(state,action.value,action.seen);
         if(next!==state){state=next;dirty=true;}
       }
       intent=[];
@@ -135,6 +142,9 @@ function createFestivalController(read,write,now=Date.now){
     if(status==='readError'||status==='newer'||!dirty)return;
     try{
       const encoded=JSON.stringify(state);
+      // A different browser tab or newer app version may have written a
+      // format we do not understand. Never overwrite that data.
+      if(newer(read(preference))){status='newer';return;}
       write(preference,encoded);
       if(read(preference)!==encoded)throw Error('Theme preference write did not persist');
       dirty=false;status='saved';
@@ -155,7 +165,7 @@ function createFestivalController(read,write,now=Date.now){
     // lifecycle events. The order of the most recent independent commands is
     // preserved for manual choices on an active holiday.
     if(status==='readError'||status==='newer'){
-      intent=intent.filter(item=>item.type!==type).concat({type,value});
+      intent=intent.filter(item=>item.type!==type).concat({type,value,seen:observation(at)});
     }
     if(next!==state){state=next;dirty=true;}
     season=activeOccurrences(at)[0]?.id||'';
