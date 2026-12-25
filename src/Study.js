@@ -8,6 +8,7 @@ import { feedback } from './feedback';
 import { studySwipe, studyDelta, studyPreview } from './studySwipe';
 import * as StudyChrome from './StudyChrome';
 import { getLatest, status, retrievability } from './model';
+import {effectiveDue} from './dailyPolicy';
 import { StudyReading } from './StudyReading';
 import { CardReading, detailScroll } from './detailTouch';
 const { GradeChoice, Header, TextButton, DetailHeader } = StudyChrome;
@@ -271,7 +272,7 @@ function cardStatus(card) {
   if (kind === 'graduated') return '已掌握';
   if (card.priorityAt) return card.schedule?'优先复习':'优先学习';
   if (kind === 'new') return '新词';
-  const due = card.schedule.due;
+  const due = effectiveDue(card.schedule);
   if (due <= Date.now()) return '待复习';
   const day = new Date(due);
   return '下次复习　' + (day.getMonth() + 1) + ' 月 ' + day.getDate() + ' 日';

@@ -18,6 +18,7 @@ function implementation(){
 const m=implementation();
 const stamp=new Date(2026,0,1,12).getTime();
 const day=864e5;
+const {localDayKey}=require('../src/dailyPolicy');
 function fixture(){
   const card={id:'template',word:'synthetic',meaning:'synthetic',phonetic:'',example:'',deck:'bench',created:stamp,schedule:null};
   const settings={goal:100,groupSize:10,retention:.9,ratingMode:'simple'};
@@ -28,7 +29,7 @@ function fixture(){
     const id='active-'+String(c).padStart(4,'0');
     const deck=c%2?'bench':'other';
     const offset=c%30*day;
-    function moved(s){return s?{...s,due:s.due+offset,lastReview:s.lastReview+offset,fsrsDue:s.fsrsDue+offset}:null;}
+    function moved(s){return s?{...s,due:s.due+offset,lastReview:s.lastReview+offset,fsrsDue:s.fsrsDue+offset,...(s.dueDay?{dueDay:localDayKey(s.due+offset)}:{})}:null;}
     cards.push({...seed.cards[0],id,deck,word:id,schedule:moved(seed.cards[0].schedule)});
     for(let i=0;i<seed.events.length;i++){
       const e=seed.events[i];

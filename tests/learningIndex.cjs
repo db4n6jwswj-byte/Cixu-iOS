@@ -6,6 +6,7 @@ const book=require('../src/readingBook');
 const {isNotebookWord}=require('../src/exampleWords');
 const {fixture}=require('../scripts/benchmark-learning.cjs');
 const index=require('../src/learningIndex');
+const {effectiveDue}=require('../src/dailyPolicy');
 // Independent reference: the linear selectors at 9812b25, not the new index.
 const dayKey=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
 function oldDaily(s,now,days=7){
@@ -41,7 +42,7 @@ const rank=new Map((book.studyOrder||[]).map((word,i)=>[word.toLowerCase(),i]));
 const order=(a,b)=>(b.priorityAt??0)-(a.priorityAt??0);
 function oldQueue(s,mode,deck,now){
   const candidates=s.cards.filter(c=>(!deck||c.deck===deck)&&!c.familiar&&c.graduatedAt==null);
-  if(mode==='review')return candidates.filter(c=>m.readyForReview(c,now)).sort((a,b)=>order(a,b)||a.schedule.due-b.schedule.due);
+  if(mode==='review')return candidates.filter(c=>m.readyForReview(c,now)).sort((a,b)=>order(a,b)||effectiveDue(a.schedule)-effectiveDue(b.schedule));
   let fresh=candidates.filter(c=>!c.schedule);
   if(deck===book.deck||fresh.every(c=>c.deck===book.deck)){
     fresh=fresh.map(card=>({card,order:rank.get(card.word.toLowerCase())??Number.MAX_SAFE_INTEGER})).sort((a,b)=>a.order-b.order).map(x=>x.card);

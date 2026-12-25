@@ -2,7 +2,8 @@
 
 // Keep immutable selectors/indexes and genuine FSRS policy in pure domain modules.
 const {status,readyForReview,compareEvents,daily,queue,getLatest,history,priorRatings,noteAppend,cardById,replaceCardEvents}=require('./learningIndex');
-const {advance,engineState,scheduler,migrationRatings,preview,retrievability}=require('./learningSchedule');
+const {advance,engineState,scheduler,migrationRatings,preview,retrievability,replayGraduation}=require('./learningSchedule');
+const {dayStart}=require('./dailyPolicy');
 require('../shared/importer');
 const book = require('./readingBook');
 const {upgradeReading} = require('./readingUpgrade');
@@ -54,6 +55,19 @@ function withSchedule(card,schedule) {
   return next;
 }
 
+function reactivateLegacyGraduations(state){
+  let changed=false;
+  const cards=state.cards.map(card=>{
+    if(card.schedule?.kind!=='steps'||card.schedule.due!==null)return card;
+    const schedule=replayGraduation(card.schedule,priorRatings(state,card.id));
+    if(!schedule)return card;
+    changed=true;
+    // Preserve explicit familiar/flags. Only the old terminal schedule is
+    // replaced; the original ratings and every event ID stay unchanged.
+    return withSchedule(card,schedule);
+  });
+  return changed?{...state,cards}:state;
+}
 function importedSchedule(before,time,due) {
   return {kind:'steps',level:0,due,reps:(before?.reps || 0)+1,lastReview:time};
 }
@@ -202,11 +216,12 @@ function validId(value) {
 function checkSchedule(schedule) {
   if (schedule === null) return null;
   if (schedule?.kind==='fsrs') {
-    const {due,fsrsDue,kind}=schedule;
+    const {due,fsrsDue,kind,dueDay,earlyReview}=schedule;
+    if(dueDay!=null&&!Number.isFinite(dayStart(dueDay))||earlyReview!=null&&typeof earlyReview!=='boolean')throw Error('备份中的复习日期无效。');
     const engine=engineState(schedule);
     if (!timestamp(due)||due<schedule.lastReview||!scheduler.isValidState(engine)) throw new Error('备份中的 FSRS 进度无效。');
     const {stability,stabilityFast,difficulty,learningStep,scheduledDays,reps,lapses,state,lastReview}=engine;
-    return {stability,stabilityFast,difficulty,learningStep,scheduledDays,reps,lapses,state,due,lastReview,kind,fsrsDue};
+    return {stability,stabilityFast,difficulty,learningStep,scheduledDays,reps,lapses,state,due,lastReview,kind,fsrsDue,...(dueDay!=null?{dueDay}:{}),...(earlyReview===true?{earlyReview:true}:{})};
   }
   if (schedule?.kind !== 'steps' || !Number.isInteger(schedule.level) ||
       schedule.level < 0 || schedule.level > intervals.length ||
@@ -357,6 +372,7 @@ function change(state, action, now) {
     for(const other of state.cards) if(other.priorityAt>=time) time=other.priorityAt+1;
     return {...state,cards:state.cards.concat({...newCard,priorityAt:priorityTime(time)})};
   }
+  if(action.type==='migrateLegacyGraduations')return reactivateLegacyGraduations(state);
   if (action.type==='upgradeReading') return upgradeReading(state,action.protectedIds,now);
   if (action.type === 'addFromExample'||action.type === 'addFromSearch') {
     const row=fields(action.card,action.deck);
@@ -388,7 +404,7 @@ function change(state, action, now) {
   if (action.type === 'import') return importWords(state,action,now);
   if (action.type === 'restore') {
     const data = validateBackup(action.backup);
-    return upgradeReading({cards:data.cards,events:data.events,settings:data.settings,homeDeck:data.homeDeck ?? state.homeDeck},[],now);
+    return upgradeReading(reactivateLegacyGraduations({cards:data.cards,events:data.events,settings:data.settings,homeDeck:data.homeDeck ?? state.homeDeck}),[],now);
   }
   const id = action.id ?? action.card?.id;
   const card = cardById(state,id);
@@ -439,7 +455,7 @@ function change(state, action, now) {
       return updateCard(state,withSchedule(resume(card),null),state.events.filter(e => e.cardId !== id));
     case 'due': {
       if (status(card) !== 'learning') throw new Error('仅学习中的词可以提前复习。');
-      return updateCard(state,{...card,schedule:{...card.schedule,due:Math.max(now,card.schedule.lastReview)}});
+      return updateCard(state,{...card,schedule:{...card.schedule,due:Math.max(now,card.schedule.lastReview),...(card.schedule.kind==='fsrs'?{earlyReview:true}:{})}});
     }
     case 'delete':
       return {...state,cards:state.cards.filter(c => c.id !== id),events:state.events.filter(e => e.cardId !== id)};

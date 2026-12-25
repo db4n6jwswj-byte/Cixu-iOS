@@ -62,6 +62,15 @@ function write(db, previous, next, session=undefined) {
         const marker=backup.get('fsrs-2.17');
         marker.onsuccess=()=>{
           if(marker.result===undefined) backup.add({snapshot:saved.result??null},'fsrs-2.17');
+          const graduated=(saved.result?.cards||[]).filter(card=>card.schedule?.kind==='steps'&&card.schedule.due===null);
+          if(graduated.length){
+            const updated=new Map(next.cards.map(card=>[card.id,card]));
+            const rows=graduated.filter(card=>updated.get(card.id)?.schedule?.kind==='fsrs');
+            for(const row of rows){
+              const key='legacy-graduation-2.17.1:'+row.id;
+              const prior=backup.get(key);prior.onsuccess=()=>{if(prior.result===undefined)backup.add(row,key);};
+            }
+          }
           store.put(next,1);
           if(session) writeBookmark(tx,next.revision,session,g=>{generation=g;},e=>{error=e;});
         };

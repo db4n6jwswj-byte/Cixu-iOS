@@ -25,6 +25,7 @@ async function open() {
       PRIMARY KEY (section,row_id)
     );
     CREATE TABLE IF NOT EXISTS migrations (name TEXT PRIMARY KEY NOT NULL);
+    CREATE TABLE IF NOT EXISTS migration_backup_grad_2171 (id TEXT PRIMARY KEY NOT NULL, body TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS learner_session (
       id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL,
       generation INTEGER NOT NULL, body TEXT
@@ -142,6 +143,17 @@ async function write(db, previous, next, session=undefined) {
       `);
     }
     if (!saved) await tx.runAsync("INSERT OR IGNORE INTO migrations VALUES ('fsrs-2.17')",[]);
+    // Preserve the exact pre-reactivation stored row, even if a previous
+    // version already created its own unrelated upgrade snapshot.
+    const graduated=(previous?.cards||[]).filter(card=>card.schedule?.kind==='steps'&&card.schedule.due===null);
+    if(graduated.length){
+      const updated=new Map(next.cards.map(card=>[card.id,card]));
+      const ids=graduated.filter(card=>updated.get(card.id)?.schedule?.kind==='fsrs').map(card=>card.id);
+      for(let i=0;i<ids.length;i+=250){
+        const batch=ids.slice(i,i+250);
+        await tx.runAsync('INSERT OR IGNORE INTO migration_backup_grad_2171 SELECT id,body FROM cards WHERE id IN ('+batch.map(()=>'?').join(',')+')',batch);
+      }
+    }
     await writeRows(tx,'cards',previous?.cards || [],next.cards);
     await writeRows(tx,'events',previous?.events || [],next.events);
     await tx.runAsync('INSERT OR REPLACE INTO learner (id,revision,settings,deck) VALUES (1,?,?,?)',
@@ -163,4 +175,6 @@ async function readUpgradeBackup(db) {
   });
   return snapshot;
 }
-module.exports = {open,read,readWorkspace,write,writeSessions,readUpgradeBackup};
+// Native connections are not closed by a browser version-change event.
+const isClosed=(_db)=>false;
+module.exports = {isClosed,open,read,readWorkspace,write,writeSessions,readUpgradeBackup};

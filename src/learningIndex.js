@@ -5,6 +5,7 @@
 // restoring a different learner or a same-revision backup cannot reuse data.
 const book=require('./readingBook');
 const {isNotebookWord}=require('./exampleWords');
+const {effectiveDue}=require('./dailyPolicy');
 const rank=new Map((book.studyOrder||[]).map((word,i)=>[word.toLowerCase(),i]));
 const eventCaches=new WeakMap(), cardCaches=new WeakMap(), historyCaches=new WeakMap();
 
@@ -23,7 +24,8 @@ function status(card) {
   return card.schedule?'learning':'new';
 }
 function readyForReview(card,now) {
-  return card.schedule?.due!=null&&(card.priorityAt!=null||card.schedule.due<=now);
+  const due=effectiveDue(card.schedule);
+  return due!=null&&(card.priorityAt!=null||due<=now);
 }
 function priorityOrder(a,b) {return (b.priorityAt??0)-(a.priorityAt??0);}
 function compareEvents(a,b) {
@@ -119,8 +121,6 @@ function getCardIndex(cards){
   let index=cardCaches.get(cards);
   if(index)return index;
   const byId=new Map(),fresh=[],scheduled=[],marks=[];
-  let priorityDue=0;
-  const dueTimes=[];
   for (const card of cards){
     if(!byId.has(card.id))byId.set(card.id,card);
     const kind=status(card);
@@ -131,13 +131,9 @@ function getCardIndex(cards){
     if(kind==='new')fresh.push(card);
     if(kind==='learning'){
       scheduled.push(card);
-      if(card.schedule.due!=null){
-        if(card.priorityAt!=null)priorityDue++;
-        else dueTimes.push(card.schedule.due);
-      }
     }
   }
-  index={byId,fresh,scheduled,marks,priorityDue,dueTimes:dueTimes.sort((a,b)=>a-b),
+  index={byId,fresh,scheduled,marks,priorityDue:0,dueTimes:[],dueAt:new Map(),dueZone:null,
     freshScopes:new Map(),reviewScopes:new Map(),zone:null,buckets:null};
   cardCaches.set(cards,index);
   return index;
@@ -150,7 +146,21 @@ function familiarBuckets(index,zone){
   }
   return index.buckets;
 }
-function dueCount(index,now){
+function ensureDueIndex(index,zone){
+  if(index.dueZone===zone)return;
+  const dueAt=new Map(),dueTimes=[];
+  let priorityDue=0;
+  for(const card of index.scheduled){
+    const due=effectiveDue(card.schedule);
+    if(due==null)continue;
+    dueAt.set(card.id,due);
+    if(card.priorityAt!=null)priorityDue++;else dueTimes.push(due);
+  }
+  index.dueZone=zone;index.dueAt=dueAt;index.priorityDue=priorityDue;
+  index.dueTimes=dueTimes.sort((a,b)=>a-b);index.reviewScopes.clear();
+}
+function dueCount(index,now,zone){
+  ensureDueIndex(index,zone);
   let lo=0,hi=index.dueTimes.length;
   while(lo<hi){
     const mid=(lo+hi)>>>1;
@@ -199,7 +209,7 @@ function daily(state,now=Date.now(),days=7){
   }
   const fresh=cards.fresh.length;
   const learn=Math.min(fresh,Math.max(0,state.settings.goal-count.learn));
-  return {count,fresh,learn,due:dueCount(cards,now),week,streak};
+  return {count,fresh,learn,due:dueCount(cards,now,zone),week,streak};
 }
 function scopeFresh(index,deck){
   let fresh=index.freshScopes.get(deck);
@@ -218,18 +228,19 @@ function scopeFresh(index,deck){
   }
   return fresh;
 }
-function scopeReviews(index,deck){
+function scopeReviews(index,deck,zone){
+  ensureDueIndex(index,zone);
   let list=index.reviewScopes.get(deck);
   if(!list){
     list=index.scheduled.filter(c=>!deck||c.deck===deck)
-      .sort((a,b)=>priorityOrder(a,b)||a.schedule.due-b.schedule.due);
+      .sort((a,b)=>priorityOrder(a,b)||(index.dueAt.get(a.id)??Infinity)-(index.dueAt.get(b.id)??Infinity));
     if(index.reviewScopes.size<128)index.reviewScopes.set(deck,list);
   }
   return list;
 }
 function queue(state,mode='learn',deck='',now=Date.now()){
   const index=getCardIndex(state.cards);
-  if(mode==='review')return scopeReviews(index,deck).filter(card=>readyForReview(card,now));
+  if(mode==='review')return scopeReviews(index,deck,zoneKey()).filter(card=>index.dueAt.has(card.id)&&(card.priorityAt!=null||index.dueAt.get(card.id)<=now));
   const available=daily(state,now).learn;
   return available?scopeFresh(index,deck).slice(0,available):[];
 }

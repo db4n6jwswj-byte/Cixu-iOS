@@ -51,22 +51,26 @@ function loadWorkspace(legacyBody=undefined,now=Date.now()) {
     const records=await database.readWorkspace(store.db);
     const first=!records.state,old=records.bookmark;
     if(first&&old) throw new Error('本机学习位置仍存在，词库信息暂时无法读取。已停止初始化。');
-    const state=first?initialState(now):hydrate(records.state);
-    const matching=old?.revision===state.revision;
+    const persisted=first?initialState(now):hydrate(records.state);
+    const matching=old?.revision===persisted.revision;
     const legacy=!old&&!first;
     // undefined means the legacy preference could not be read; null means
     // it was read successfully and absent. Do not consume an unknown cursor.
     if(legacy&&legacyBody===undefined)throw Object.assign(Error('旧学习位置暂时无法读取，请重试。原记录未更改。'),{code:'LEGACY_CURSOR_UNKNOWN'});
-    const parsed=parseBookmark(state,matching?old.body:legacy?legacyBody:null,now);
-    const body=saveSessions(parsed.sessions);
+    const parsed=parseBookmark(persisted,matching?old.body:legacy?legacyBody:null,now);
+    const state=first?persisted:reduce(persisted,{type:'migrateLegacyGraduations'},now);
+    const sessions=state===persisted?parsed.sessions:parsed.sessions.map(group=>({...group,revision:state.revision}));
+    const body=saveSessions(sessions);
     let generation=old?.generation??0;
     if(first) {
       generation=await database.write(store.db,null,state,{expectedGeneration:generation,body});
+    } else if(state!==persisted){
+      generation=await database.write(store.db,persisted,state,{expectedGeneration:generation,body});
     } else if(!old||!matching||body!==old.body) {
       generation=await database.writeSessions(store.db,state.revision,{expectedGeneration:generation,body});
     }
     store.state=state;
-    return {state,sessions:parsed.sessions,generation,legacyMigrated:legacy,
+    return {state,sessions,generation,legacyMigrated:legacy,
       invalid:parsed.invalid||!!old&&!matching};
   }).catch(error=>{store.state=null;throw error;});
 }

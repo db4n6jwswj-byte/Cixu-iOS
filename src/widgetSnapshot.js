@@ -1,6 +1,7 @@
 'use strict';
 
 const {daily,status}=require('./model');
+const {effectiveDue}=require('./dailyPolicy');
 const {isTarget,normalize,studyExamples}=require('./dictionary');
 
 // Limit custom imports to the text that could actually fit in a widget. Keep
@@ -57,8 +58,9 @@ function widgetSnapshot(state,round=null,now=Date.now()) {
     if (kind==='new' && selected) fresh++;
     if (card.familiarLearnedAt>now || card.familiarReviewedAt>now) future=true;
     if (kind!=='learning') continue;
+    const stamp=effectiveDue(card.schedule);
     for (let i=times.length-1;i>=0;i--) {
-      if (!card.priorityAt && card.schedule.due>times[i]) break;
+      if (stamp==null||!card.priorityAt&&stamp>times[i]) break;
       allDue[i]++;
       if (selected) due[i]++;
     }
