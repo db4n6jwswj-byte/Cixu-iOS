@@ -13,3 +13,5 @@ SQLite `user_version` 接受 0–3，检查后在事务内添加会话表并标�
 仅在三维兼容矩阵完全保持不变、具备真实生产签名及正确 OTA 项目配置的情况下，才能单独发布业务逻辑更新。更改 Swift 原生 API、持久化结构或模型接口格式时必须更改对应边界与 runtime，重新编译 IPA。项目 `expo.extra.cixuCompatibility` 必须随同更新清单；新版主动检查手动查询清单，若声明缺失、runtime 不同或任一边界不匹配，在 fetch 前失败。冷启动依靠 Expo 的原生 runtime 校验及发布者构建时配置的更新签名，不能将 JS 检查替代签名。回滚到同一 runtime 的嵌入版不等于降级数据库或原生二进制。
 
 社区版继续 `updates.enabled:false`，未加入生产 URL、EAS projectId 或密钥。当前无权验证生产服务器/签名，未实际发布 OTA，也未进行 Xcode / iOS 真机测试。所有 npm 测试为本地 JS / SQLite / 构建配置验证。
+
+Web 自动回归使用固定版本 `fake-indexeddb@6.2.9`（Apache-2.0，零运行时依赖，仅 devDependency）实际执行本项目 IndexedDB 适配器的内存模拟，覆盖旧连接阻塞/升级、并发同版本写入只成功一项、失败回滚、未知旧游标、真实历史恢复、16种无效备份拒绝与重导入幂等。它不模拟 Safari 页面渲染，也不是实际浏览器或 iOS 验证。
