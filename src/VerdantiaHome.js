@@ -8,6 +8,7 @@ import {FestivalMotionContext} from './seasonal';
 import {TodayLink} from './PracticeLinks';
 import {PracticeAdjacent} from './HomePractice';
 import {VerdantiaArt,skyColor} from './VerdantiaArt';
+import {SceneResponse,useSceneActive,useSceneListening} from './SceneMotion';
 
 const face=Platform.OS==='ios'?'Baskerville':'Georgia, serif';
 const row=/** @type {const} */ ({flexDirection:'row',alignItems:'center'});
@@ -76,7 +77,9 @@ function RouteLine({t,learn,goal,due,onRoute}){
 }
 export function VerdantiaHome(p){
   const t=useTheme();
+  const motion=useSceneActive(t);
   const {first,empty,launch,primaryTitle,other,example,bleed,practice,onEndPractice,onDaily,hasDay,onSpeak,shift,room,onPractice,practicePosition}=p;
+  const audio=useSceneListening(motion,first?.id);
   const {width,fontScale}=useWindowDimensions();
   const small=room<545||fontScale>1.16||width<365;
   const compact=room<435||fontScale>1.45;
@@ -86,9 +89,8 @@ export function VerdantiaHome(p){
   const fitted=Platform.OS==='web'?fittedHeading(word,Math.min(width-bleed*2,520)-6,target,face):target;
   const mild=t.dark?'#8EDBC1':'#114433';
   return <View style={s.page}>
-    <Street {...{t,bleed,compact,onAbout:p.onAbout}}/>
     <View style={{paddingTop:compact?0:6,paddingBottom:compact?0:6}}>
-      <RouteLine {...{t,learn:p.learn,goal:p.goal,due:p.due,onRoute:p.onRoute}}/>
+      <SceneResponse id="verdantia" event={p.learn} enabled={motion}><RouteLine {...{t,learn:p.learn,goal:p.goal,due:p.due,onRoute:p.onRoute}}/></SceneResponse>
       <Animated.View style={{marginTop:compact?0:small?4:9,transform:[{translateX:Animated.multiply(shift,10)}],
         opacity:shift.interpolate({inputRange:[-1,0,1],outputRange:[.4,1,.4]})}}>
         <View style={{minHeight:target*1.13,justifyContent:'center'}}>
@@ -97,10 +99,10 @@ export function VerdantiaHome(p){
         </View>
         {(first||hasDay)&&<View style={s.line}>
           {first?<Pressable accessibilityRole="button" accessibilityLabel={'朗读单词 '+word} accessibilityHint="长按慢速朗读"
-            onPress={()=>{feedback('listen');onSpeak(word);}} onLongPress={()=>{feedback('listen');onSpeak(word,{rate:.75});}}
+            onPress={()=>{feedback('listen');void audio.listen(onSpeak,word);}} onLongPress={()=>{feedback('listen');void audio.listen(onSpeak,word,{rate:.75});}}
             style={({pressed})=>[s.link,pressed&&pressedText]}>
             <Label numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.2} style={{flexShrink:1,fontSize:17,color:t.muted,fontFamily:first.phonetic?t.system:t.body}}>{first.phonetic||'朗读'}</Label>
-            <Glyph name="speaker.wave.2.fill" color={t.accent} size={18}/>
+            <SceneResponse id="verdantia" enabled={motion} event={audio.event+':'+audio.pending}><Glyph name="speaker.wave.2.fill" color={t.accent} size={18}/></SceneResponse>
           </Pressable>:<View/>}
           {hasDay&&<TodayLink {...{t,onDaily}}/>}
         </View>}
@@ -125,6 +127,7 @@ export function VerdantiaHome(p){
         {!tightActions&&<Glyph name="chevron.right" color={t.accent} size={14}/>}
       </Pressable>}
     </View>
+    <Street {...{t,bleed,compact,onAbout:p.onAbout}}/>
     {practice&&<Pressable accessibilityRole="button" onPress={()=>onEndPractice(practice)} style={({pressed})=>[s.stop,pressed&&pressedText]}>
       <Label style={{color:t.accent,fontSize:15}}>结束重练</Label>
     </Pressable>}

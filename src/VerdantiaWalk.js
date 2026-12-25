@@ -1,3 +1,4 @@
+import {SceneResponse,useSceneActive,useSceneListening} from './SceneMotion';
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {AccessibilityInfo,Animated,Easing,Platform,Pressable,StyleSheet,View,useWindowDimensions} from 'react-native';
 import {PanelScroll} from './PanelScroll';
@@ -52,9 +53,11 @@ export function VerdantiaWalk({state,onSpeak,onClose,onDetail,memo,active=true})
   const insets=useSafeAreaInsets();
   const {height,fontScale}=useWindowDimensions();
   const small=height<725||fontScale>1.2;
-  const animate=active&&!t.lessMotion&&!t.reader&&!t.reduceGlass;
+  const motion=useSceneActive(t,active);
+  const animate=motion&&!t.reduceGlass;
   const [position,setPosition]=useState(()=>({index:noteIndex(savedWord(memo)),story:false}));
   const {index,story}=position;
+  const audio=useSceneListening(motion,index+':'+story);
   const shown=useRef(position);
   const [pending,setPending]=useState(false);
   const request=useRef(0),scroll=useRef(null),fade=useRef(new Animated.Value(1)).current;
@@ -105,7 +108,7 @@ export function VerdantiaWalk({state,onSpeak,onClose,onDetail,memo,active=true})
       translation:note.zh,dictionary:true,deck:'绿茵地漫游'});
   }
   function speech(text){
-    const play=rate=>{feedback('listen');onSpeak(text,{rate});};
+    const play=rate=>{feedback('listen');void audio.listen(onSpeak,text,{rate});};
     return {onPress:()=>play(1),onLongPress:()=>play(.75),accessibilityHint:'长按慢速朗读'};
   }
   const count=two(index+1)+' / '+notes.length;
@@ -113,7 +116,7 @@ export function VerdantiaWalk({state,onSpeak,onClose,onDetail,memo,active=true})
   const tools=<>
     <Pressable accessibilityRole="button" accessibilityLabel="朗读例句" {...speech(note.en)}
       style={({pressed})=>[s.textKey,pressed&&pressedText]}>
-      <Glyph name="waveform" color={t.accent} size={18}/>
+      <SceneResponse id="verdantia" enabled={motion} event={audio.event+':'+audio.pending}><Glyph name="waveform" color={t.accent} size={18}/></SceneResponse>
       <Label maxFontSizeMultiplier={small?1.25:1.6} style={{color:t.accent,fontSize:15}}>{small?'读句':'朗读例句'}</Label>
     </Pressable>
     <Pressable accessibilityRole="button" accessibilityLabel="完整词条" disabled={pending}
@@ -147,7 +150,7 @@ export function VerdantiaWalk({state,onSpeak,onClose,onDetail,memo,active=true})
                 accessibilityLanguage="en-GB" style={{fontFamily:family,fontSize:small?39:47,color:t.ink,flexShrink:1}}>{note.word}</Label>
               <Pressable accessibilityRole="button" accessibilityLabel={'朗读单词 '+note.word} {...speech(note.word)}
                 style={({pressed})=>[s.listen,pressed&&pressedText]}>
-                <Glyph name="speaker.wave.2.fill" size={22} color={t.accent}/>
+                <SceneResponse id="verdantia" enabled={motion} event={audio.event+':'+audio.pending}><Glyph name="speaker.wave.2.fill" size={22} color={t.accent}/></SceneResponse>
               </Pressable>
             </View>
             <View style={{flexDirection:'row',alignItems:'center',flexWrap:'wrap',columnGap:15,rowGap:3,marginTop:3}}>

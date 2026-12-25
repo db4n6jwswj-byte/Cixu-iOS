@@ -7,6 +7,7 @@ import {PracticeAdjacent} from './HomePractice';
 import {Airwaves,InkInitial,Planet,Record} from './HomePrints';
 import {StarArt} from './StarRoom';
 import {Wash} from './GlassField';
+import {SceneResponse,useSceneActive,useSceneListening} from './SceneMotion';
 
 const mono=Platform.OS==='ios'?'Menlo':'monospace';
 const book=Platform.OS==='ios'?'Georgia':'Georgia, serif';
@@ -24,12 +25,13 @@ function Word({p,face,size,center=false,weight='700',color=p.t.ink}){
 }
 function Listen({p,center=false}){
   const {t,first,onSpeak}=p;
+  const audio=useSceneListening(p.motion,first?.id);
   if(!first)return null;
   return <Pressable accessibilityRole="button" accessibilityLabel={'朗读单词 '+first.word} accessibilityHint="长按慢速朗读"
     style={({pressed})=>[s.row,{gap:9,minHeight:44,alignSelf:center?'center':'flex-start',flexShrink:1},pressed&&pressedText]}
-    onPress={()=>{feedback('listen');onSpeak(first.word);}} onLongPress={()=>{feedback('listen');onSpeak(first.word,{rate:.75});}}>
+    onPress={()=>{feedback('listen');void audio.listen(onSpeak,first.word);}} onLongPress={()=>{feedback('listen');void audio.listen(onSpeak,first.word,{rate:.75});}}>
     <Label numberOfLines={1} maxFontSizeMultiplier={1.3} adjustsFontSizeToFit style={{fontSize:17,color:t.muted,flexShrink:1,fontFamily:first.phonetic?t.system:t.body}}>{first.phonetic||'朗读'}</Label>
-    <Glyph name="speaker.wave.2.fill" size={18} color={t.accent}/>
+    <SceneResponse id={t.scene.id} enabled={p.motion} event={audio.event+':'+audio.pending}><Glyph name="speaker.wave.2.fill" size={18} color={t.accent}/></SceneResponse>
   </Pressable>;
 }
 function Launch({p,shape,style=undefined}){
@@ -99,6 +101,7 @@ function RadioHome({p}){
       <View style={s.between}><Listen p={p}/><Daily p={p}/></View>
       {example}
     </Animated.View>
+    <Launch p={p} shape="radio" style={{marginVertical:small?4:12}}/>
     <Pressable {...play} style={({pressed})=>[s.row,{alignSelf:'center',width:dial,minHeight:p.compact?68:small?85:135,flexShrink:1,paddingLeft:Math.max(p.inset,(dial-p.content)/2)},pressed&&pressedText]}>
       <View style={{flex:1,alignItems:'flex-start',gap:small?4:8}}>
         <Label maxFontSizeMultiplier={1.25} style={[s.code,{color:t.accent}]}>{'FM  /  01'}</Label>
@@ -109,10 +112,9 @@ function RadioHome({p}){
         </View>
       </View>
       <View pointerEvents="none" style={{width:small?'55%':'61%',height:p.compact?Math.max(68,Math.min(94,p.room-299)):small?105:Math.min(176,p.room-442)}}>
-        <Record dark={dark} progress={p.progress}/>
+        <SceneResponse id="radio" enabled={p.motion} event={p.learn} style={{flex:1}}><Record dark={dark} progress={p.progress}/></SceneResponse>
       </View>
     </Pressable>
-    <Launch p={p} shape="radio" style={{marginTop:small?4:18}}/>
   </View>;
 }
 function Orbital({p}){
@@ -153,7 +155,7 @@ function StarHome({p}){
     <Launch shape="stars" p={p} style={{marginVertical:small?4:13}}/>
     <Pressable {...play} style={({pressed})=>[{width:sky,alignSelf:'center',height:Math.min(sky*.47,small?112:198),flexShrink:1,minHeight:62},pressed&&pressedText]}>
       <View pointerEvents="none" style={[StyleSheet.absoluteFill,{overflow:'hidden'}]}>
-        <StarArt dark={t.dark} scenery progress={progress}/>
+        <SceneResponse id="stars" enabled={p.motion} event={learn} style={{flex:1}}><StarArt dark={t.dark} scenery progress={progress}/></SceneResponse>
         <Wash colors={[t.paper,t.paper+'00',t.paper+'00',t.paper]} locations={[0,.42,.83,1]}/>
       </View>
       <View style={[s.row,{alignSelf:'flex-start',marginLeft:Math.max(p.inset,(sky-p.content)/2),gap:8,minHeight:44}]}>
@@ -166,6 +168,12 @@ function StarHome({p}){
 function PressHome({p}){
   const {t,small,learn,goal,due,example,shortDate,transition,play}=p;
   return <View style={[s.page,{paddingTop:p.compact?4:small?12:23}]}>
+    <Animated.View style={[s.stretch,transition,{paddingVertical:p.compact?3:small?8:16}]}>
+      <Word p={p} face={book} size={small?45:65}/>
+      <Listen p={p}/>
+      {example&&<View style={{borderLeftWidth:3,borderColor:t.accent,paddingLeft:14,marginTop:small?4:15}}>{example}</View>}
+    </Animated.View>
+    <Launch p={p} shape="press" style={{marginVertical:small?5:10}}/>
     <Pressable {...play} style={({pressed})=>[s.between,{alignItems:'center'},pressed&&pressedText]}>
       <View style={{gap:small?5:10,flex:1,alignItems:'flex-start'}}>
         <Label maxFontSizeMultiplier={1.25} style={[s.code,{color:t.muted,letterSpacing:1}]} numberOfLines={1} adjustsFontSizeToFit>{'CIXU  PRESS  /  '+shortDate}</Label>
@@ -174,13 +182,8 @@ function PressHome({p}){
           <Label maxFontSizeMultiplier={1.25} style={{fontSize:small?15:17,color:t.accent,fontWeight:'700'}}>排一版字</Label><Glyph name="arrow.right" size={17} color={t.accent}/>
         </View>
       </View>
-      <InkInitial word={p.first?.word} dark={t.dark} size={p.compact?80:small?106:Math.min(166,p.content*.47)}/>
+      <SceneResponse id="press" enabled={p.motion} event={p.first?.id}><InkInitial word={p.first?.word} dark={t.dark} size={p.compact?80:small?106:Math.min(166,p.content*.47)}/></SceneResponse>
     </Pressable>
-    <Animated.View style={[s.stretch,transition,{paddingVertical:p.compact?3:small?8:16}]}>
-      <Word p={p} face={book} size={small?45:65}/>
-      <Listen p={p}/>
-      {example&&<View style={{borderLeftWidth:3,borderColor:t.accent,paddingLeft:14,marginTop:small?4:15}}>{example}</View>}
-    </Animated.View>
     <View style={[s.between,{paddingVertical:small?2:9}]}>
       <Pressable {...p.stats} style={({pressed})=>[s.row,{gap:12,minHeight:48},pressed&&pressedText]}>
         {[[learn+'/'+goal,'新词'],[due,'待复习']].map(([n,name],i)=><View key={name}
@@ -191,7 +194,6 @@ function PressHome({p}){
       </Pressable>
       <Daily p={p}/>
     </View>
-    <Launch p={p} shape="press" style={{marginTop:small?5:10}}/>
   </View>;
 }
 const layouts={radio:RadioHome,stars:StarHome,press:PressHome};
@@ -201,7 +203,8 @@ export function InteractiveHome(props){
   const inset=width<365?18:24;
   const small=room<602||width<365||fontScale>1.16;
   const Layout=layouts[t.scene.id];
-  const p={...props,t,inset,width,small,compact:room<425||fontScale>1.4,content:Math.min(520,width-2*inset),progress:Math.min(1,learn/goal),
+  const motion=useSceneActive(t);
+  const p={...props,t,inset,width,small,motion,compact:room<425||fontScale>1.4,content:Math.min(520,width-2*inset),progress:Math.min(1,learn/goal),
     stats:{accessibilityRole:'button',accessibilityLabel:'查看今天的统计',accessibilityValue:{text:'新词 '+learn+' / '+goal+'，待复习 '+due},onPress:()=>onRoute(2)},
     play:{accessibilityRole:'button',accessibilityLabel:t.scene.action,onPress:()=>onAbout(t.scene.id)},
     transition:{transform:[{translateX:Animated.multiply(shift,13)}],opacity:shift.interpolate({inputRange:[-1,0,1],outputRange:[.4,1,.4]})}};

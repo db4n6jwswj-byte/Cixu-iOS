@@ -1,3 +1,4 @@
+import {SceneResponse,useSceneActive} from './SceneMotion';
 import React,{memo as memoView,useEffect,useId,useMemo,useRef,useState} from 'react';
 import {Animated,Easing,PanResponder,Platform,Pressable,StyleSheet,View,useWindowDimensions} from 'react-native';
 import {PanelScroll} from './PanelScroll';
@@ -281,6 +282,7 @@ function Session({stars,tag,onSpeak,onClose,onDetail,memo,sourceLabel,onSource,s
   const [tracing,onTrace]=useState(false);
   const overflow=viewHeight>0&&bodyHeight>viewHeight+1&&!tracing;
   const t=useTheme(),p=palettes[+!!t.dark];
+  const motion=useSceneActive(t,active);
   const {width,height}=useWindowDimensions();
   const scroll=useRef(null);
   const [game,put]=useState(()=>memo?.sky?.tag===tag?memo.sky.game:{...initialSky(),seed:0});
@@ -344,8 +346,8 @@ function Session({stars,tag,onSpeak,onClose,onDetail,memo,sourceLabel,onSource,s
           <Glyph name="arrow.right" size={16} color={p.signal}/>
         </Pressable>}
         {!game.done?<View style={{flexGrow:1,justifyContent:'center'}}>
-          <Dial dark={t.dark} progress={award}/>
-          <Field key={game.page} {...{map,game,p,update,onDetail,onTrace}} motion={active&&!t.lessMotion}/>
+          <SceneResponse id="stars" enabled={motion} event={game.lit.length}><Dial dark={t.dark} progress={award}/></SceneResponse>
+          <Field key={game.page} {...{map,game,p,update,onDetail,onTrace}} motion={motion}/>
         </View>:entries.map(({word,gloss,n,card})=>
           <View key={n} style={[s.inline,{paddingVertical:6}]}>
             <Pressable accessibilityRole="button" accessibilityLabel={'听 '+word} onPress={()=>onSpeak(word)} style={s.hit}>
@@ -367,7 +369,7 @@ function Session({stars,tag,onSpeak,onClose,onDetail,memo,sourceLabel,onSource,s
       </>}
     </PanelScroll>
     {horizon>0&&<View pointerEvents="none" style={{height:horizon,overflow:'hidden'}}>
-      <StarArt dark={t.dark} progress={award} scenery/>
+      <SceneResponse id="stars" enabled={motion} event={game.lit.length} style={{flex:1}}><StarArt dark={t.dark} progress={award} scenery/></SceneResponse>
       <Fade colors={[p.paper,p.paper+'00']} style={{position:'absolute',top:0,left:0,right:0,height:horizon*.23}}/>
     </View>}
   </View>;

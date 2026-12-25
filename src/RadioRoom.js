@@ -1,3 +1,4 @@
+import {SceneResponse,useSceneActive} from './SceneMotion';
 import React,{memo as memoize,useEffect,useId,useMemo,useRef,useState} from 'react';
 import {Animated,AppState,Easing,Platform,Pressable,ScrollView,StyleSheet,View,useWindowDimensions} from 'react-native';
 import {PanelScroll} from './PanelScroll';
@@ -169,6 +170,7 @@ export function RadioRoom({cards,onSpeak,onClose,onDetail,memo,sourceLabel,onSou
 }
 function Player({cards,onSpeak,onClose,onDetail,memo,sourceLabel,onSource,switcher,active}){
   const t=useTheme(),c=t.dark?night:light;
+  const motion=useSceneActive(t,active);
   const {height,width}=useWindowDimensions();
   const small=height<740;
   const items=useMemo(()=>cards.map(card=>({card,line:guideExamples(card,studyExamples(card),false)[0]})),[cards]);
@@ -269,7 +271,7 @@ function Player({cards,onSpeak,onClose,onDetail,memo,sourceLabel,onSource,switch
           </View>}
           {items.map((item,i)=><Pressable accessibilityRole="button" key={i} accessibilityLabel={'跳到第 '+(i+1)+' 轨'}
             accessibilityState={{selected:i===index}} style={({pressed})=>[s.station,pressed&&pressedText]} onPress={()=>seek(i)}>
-            <Ticks selected={i===index} c={c}/>
+            <SceneResponse id="radio" enabled={motion&&i===index} event={index+':'+lineLive+':'+pass}><Ticks selected={i===index} c={c}/></SceneResponse>
             <Label style={{color:i===index?c.accent:c.ink,fontSize:18,fontFamily:mono,fontWeight:i===index?'800':'400'}}>
               {String(i+1).padStart(2,'0')}
             </Label>
@@ -282,9 +284,9 @@ function Player({cards,onSpeak,onClose,onDetail,memo,sourceLabel,onSource,switch
           <View style={[s.row,{gap:small?16:23,marginTop:small?12:22}]}>
             <Pressable onPress={()=>{feedback('listen');play(index,{...opts,continuous:false});}} accessibilityRole="button"
               accessibilityLabel="重听这一轨" style={({pressed})=>[{width:'60%'},pressed&&pressedText]}>
-              <Drive c={c} playing={playing&&!t.lessMotion&&!t.reader} progress={n===1?0:index/(n-1)}/>
+              <Drive c={c} playing={playing&&motion} progress={n===1?0:index/(n-1)}/>
             </Pressable>
-            <Grille c={c}/>
+            <SceneResponse id="radio" enabled={motion} event={index+':'+lineLive+':'+status} style={{flex:1}}><Grille c={c}/></SceneResponse>
           </View>
           <View style={[s.row,{gap:small?16:23,marginTop:small?4:10}]}>
             <View style={[s.row,{width:'60%'}]}>
