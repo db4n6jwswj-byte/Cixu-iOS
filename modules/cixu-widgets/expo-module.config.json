@@ -1,4 +1,14 @@
 {
-  "platforms": ["apple"],
-  "apple": { "modules": ["CixuWidgetsModule", "CixuAppIconsModule"] }
+  "platforms": [
+    "apple"
+  ],
+  "apple": {
+    "modules": [
+      "CixuWidgetsModule",
+      "CixuAppIconsModule",
+      "CixuVoiceModule",
+      "CixuMeaningModule",
+      "CixuModelManagerModule"
+    ]
+  }
 }

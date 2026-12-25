@@ -1,0 +1,68 @@
+import React,{useEffect,useRef,useState} from 'react';
+import {AppState,KeyboardAvoidingView,Platform,ScrollView,TextInput,View} from 'react-native';
+import {Action,IconButton,Label,SectionTitle,useTheme} from './ui';
+import {modelCapabilities,releaseModels} from './modelCapabilities';
+import {createModelDownloads} from './modelDownloads';
+
+export function ModelSettings({onClose}){
+  const t=useTheme(), downloads=useRef(createModelDownloads()).current;
+  const mounted=useRef(true), running=useRef(false);
+  const [caps,setCaps]=useState(null), [versions,setVersions]=useState({voice:[],meaning:[]});
+  const [json,setJson]=useState(''),[signature,setSignature]=useState('');
+  const [busy,setBusy]=useState(false),[progress,setProgress]=useState(0),[message,setMessage]=useState('');
+  const refresh=async()=>{
+    const next=await modelCapabilities();
+    const [voice,meaning]=await Promise.all([downloads.versions('voice'),downloads.versions('meaning')]);
+    if(mounted.current){setCaps(next);setVersions({voice,meaning});}
+  };
+  useEffect(()=>{
+    mounted.current=true;void refresh();
+    const watcher=AppState.addEventListener('change',state=>{if(state!=='active')void downloads.pause();});
+    return ()=>{mounted.current=false;watcher.remove();void downloads.pause();};
+  },[]);
+  const act=async fn=>{
+    if(running.current)return;
+    running.current=true;setBusy(true);setMessage('');
+    try{await fn();}catch(e){if(mounted.current)setMessage(e.message||'模型操作失败，原版本未改变。');}
+    finally{running.current=false;if(mounted.current){setBusy(false);void refresh();}}
+  };
+  const install=()=>act(async()=>{
+    setProgress(0);
+    const ok=await downloads.install(json,signature.trim(),p=>{
+      if(mounted.current)setProgress(Math.floor(Math.min(100,p.received*100/p.total)));
+    });
+    if(mounted.current)setMessage(ok?'已验证并切换到新模型。':'下载已暂停；重新安装可继续。');
+  });
+  const select=(kind,version)=>act(async()=>{
+    const ok=await downloads.select(kind,version);
+    if(mounted.current)setMessage(ok?'模型已切换。':'当前安装包不支持该操作。');
+  });
+  return <KeyboardAvoidingView behavior={Platform.OS==='ios'?'padding':'height'} style={{flex:1}}>
+    <View style={{flexDirection:'row',alignItems:'center',padding:12}}>
+      <IconButton name="chevron.left" label="返回" onPress={onClose}/>
+      <Label accessibilityRole="header" style={{fontSize:18,fontWeight:'600',flex:1,textAlign:'center'}}>本地模型</Label>
+      <View style={{width:44}}/>
+    </View>
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{paddingHorizontal:24,paddingBottom:Math.max(40,t.bottom+20),gap:12}}>
+      <SectionTitle>原生能力</SectionTitle>
+      <Label>本地语音：{caps==null?'检查中':caps.voice?'已提供模型接口':'系统朗读回退'}</Label>
+      <Label>语义搜索：{caps==null?'检查中':caps.meaning?'已提供模型接口':'现有离线词典回退'}</Label>
+      <Action title="释放模型内存" onPress={()=>act(async()=>{await releaseModels();setMessage('已释放，下一次使用时重新加载。');})} disabled={busy}/>
+      {caps?.externalModels?<><SectionTitle>签名模型更新</SectionTitle>
+      <Label style={{color:t.muted}}>仅接受安装包中固定发布者签署的兼容模型清单。旧模型会保留，验证失败不会切换。</Label>
+      <TextInput accessibilityLabel="已签名模型清单原始 JSON" value={json} onChangeText={setJson} multiline editable={!busy} autoCapitalize="none" autoCorrect={false}
+        placeholder="粘贴清单原文（不要重新格式化）" style={{minHeight:92,padding:12,borderRadius:14,color:t.ink,backgroundColor:t.soft}}/>
+      <TextInput accessibilityLabel="Ed25519 签名 Base64" value={signature} onChangeText={setSignature} multiline editable={!busy} autoCapitalize="none" autoCorrect={false}
+        placeholder="粘贴签名 Base64" style={{minHeight:60,padding:12,borderRadius:14,color:t.ink,backgroundColor:t.soft}}/>
+      <Action title="验证并下载" primary onPress={install} disabled={busy||!json||!signature}/>
+      {busy?<><Label accessibilityLiveRegion="polite">下载进度：{progress}%</Label><Action title="暂停下载" onPress={()=>downloads.pause()}/></>:null}
+      {['voice','meaning'].map(kind=><View key={kind} style={{gap:8}}>
+        <SectionTitle>{kind==='voice'?'语音模型版本':'语义模型版本'}</SectionTitle>
+        <Action title="切换到内置模型" onPress={()=>select(kind,'')} disabled={busy}/>
+        {versions[kind].map(version=><Action key={version} title={'使用 '+version} onPress={()=>select(kind,version)} disabled={busy}/>)}
+      </View>)}
+      </>:<Label style={{color:t.muted}}>外部模型更新未启用：需要重新编译带有可信发布者公钥的 IPA。内置模型及原有功能不受影响。</Label>}
+      {message?<Label accessibilityLiveRegion="polite">{message}</Label>:null}
+    </ScrollView>
+  </KeyboardAvoidingView>;
+}

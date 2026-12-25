@@ -40,6 +40,7 @@ function device(){
     '../assets/Alba.json':{one:[0,3],two:[3,3]},'../assets/Alba.db':'words',
     './sentenceAudio':{sentenceAudio:s=>s==='One example.'?{id:'lines',asset:'lines',size:4,start:0,length:4}:null},
     './completionWave':{completionWave},'./voiceSequence':require('../src/voiceSequence'),
+    './modelCapabilities':{warmModels:async()=>false,synthesize:async()=>null},
   });
   return {ios,active,players,spoken,modes,slots,reads:()=>reads,stops:()=>stops};
 }

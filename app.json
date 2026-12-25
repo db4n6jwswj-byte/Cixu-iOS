@@ -2,7 +2,7 @@
   "expo": {
     "name": "词序",
     "slug": "cixu-community",
-    "version": "2.16.0",
+    "version": "2.17.0",
     "scheme": "cixu-community",
     "runtimeVersion": {
       "policy": "appVersion"
@@ -21,7 +21,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "org.example.cixu",
-      "buildNumber": "4",
+      "buildNumber": "5",
       "entitlements": {
         "com.apple.security.application-groups": [
           "group.org.example.cixu"

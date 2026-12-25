@@ -55,7 +55,9 @@ test('seven local calendar days agree with Home, Statistics and the selected dec
   state=reduce(state,{type:'rate',id:b.id,grade:1},at(0,16));
   state=reduce(state,{type:'settings',settings:{goal:1}});
   const updated=checkForecast(state).days;
-  assert.deepEqual(updated.map(d=>d.due),[0,1,1,2,2,2,2]);
+  const [dueA,dueB]=[a,b].map(card=>state.cards.find(c=>c.id===card.id).schedule.due);
+  assert.deepEqual(updated.map(d=>d.due),updated.map((_,i)=>[dueA,dueB].filter(due=>due<=(i?at(i):now)).length));
+  assert.equal(updated[1].due,1);
   assert.equal(updated[0].learn,0);
   state=reduce(state,{type:'homeDeck',deck:''});
   assert.equal(checkForecast(state).days[0].due,1);
@@ -75,7 +77,8 @@ test('a new learner, corrections, undo and reset never produce invented progress
   state=reduce(state,{type:'regrade',id,grade:3},now);
   const corrected=widgetSnapshot(state,null,now);
   assert.equal(corrected.days[0].due,0);
-  assert.equal(corrected.days[1].due,1);
+  const due=state.cards.find(c=>c.id===id).schedule.due;
+  assert.deepEqual(corrected.days.map(d=>d.due),corrected.days.map((_,i)=>Number(due<=(i?at(i):now))));
   assert.equal(corrected.words.length,1);
   for (const type of ['undo','reset']) {
     const restored=reduce(state,{type,id},now);
@@ -110,14 +113,14 @@ test('recent words omit hidden questions, alternate spellings and pending retrie
 test('switching to new words still conceals a paused review in the widget',()=>{
   let state=initialState(at(-2));
   const id=state.cards[0].id;
-  state=reduce(state,{type:'rate',id,grade:3},at(-1,8));
+  state=reduce(state,{type:'rate',id,grade:1},at(-1,8));
   const review=startRound(state,'review',state.homeDeck,now);
   const learn=startRound(state,'learn',state.homeDeck,now);
   assert.equal(widgetSnapshot(state,learn,now).words[0].id,id);
   const masked=widgetRound([learn,review]);
   assert.ok(masked.items.slice(masked.position).some(item=>item.id===id));
   assert.deepEqual(widgetSnapshot(state,masked,now).words,[]);
-  assert.equal(learn.items.length,5);
+  assert.equal(learn.items.length,state.settings.groupSize);
 });
 
 test('only six recent compact entries are shared, and snapshots are read-only',()=>{

@@ -1,7 +1,8 @@
 'use strict';
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {initialState,reduce,daily,queue,hydrate,history}=require('../src/model');
+const {initialState:seed,reduce,daily,queue,hydrate,history}=require('../src/model');
+const initialState=()=>reduce(seed(),{type:'settings',settings:{groupSize:5}});
 const {startRound,fitRound,restoreRound,next,previous,mark,candidates,practiceMisses,missedItems,progress}=require('../src/round');
 const Module=require('node:module');
 const original=Module._load;
@@ -86,7 +87,7 @@ test('partially superseded optional practice remains optional and preserves the 
 test('a full quota never discards an outstanding review in a mixed round',()=>{
   let state=initialState();
   const review=state.cards[0].id;
-  state=reduce(state,{type:'rate',id:review,grade:3},Date.now()-36*3600000);
+  state=reduce(state,{type:'rate',id:review,grade:1},Date.now()-36*3600000);
   let round=startRound(state,'learn',state.homeDeck);
   round.mode='mix';
   round.items[1]={id:review,retry:false,context:1};
@@ -154,7 +155,7 @@ test('automatic, review, learn, and a one-word deck use separate queues',()=>{
   const now=Date.now();
   const yesterday=now-36*3600*1000;
   const due=candidates(state,'mix');
-  for(const {id} of due) state=reduce(state,{type:'rate',id,grade:3},yesterday);
+  for(const {id} of due) state=reduce(state,{type:'rate',id,grade:1},yesterday);
   assert.deepEqual(candidates(state,'mix').map(c=>!!c.schedule),[true,true,true,true,true]);
   assert.ok(candidates(state,'learn').every(c=>!c.schedule));
   assert.ok(candidates(state,'review').every(c=>!!c.schedule));
@@ -190,7 +191,7 @@ test('context notes keep translations and credits attached, leaving custom examp
     count+=practice.length;
   }
   assert.equal(count,require('../src/readingBook').stats.examples);
-  assert.equal(globalThis.WordScheduler,undefined);
+  assert.equal(globalThis.WordScheduler.model,'FSRS-7');
 });
 
 test('all built-in words and examples resolve to complete, contiguous MP3 ranges',()=>{
@@ -223,4 +224,19 @@ test('all built-in words and examples resolve to complete, contiguous MP3 ranges
     }
     assert.equal(end,data.length,file);
   }
+});
+
+
+test('default group is ten, quota independent, maximum one hundred and saved rounds survive a size change',()=>{
+  let state=seed();
+  assert.equal(startRound(state).total,10);
+  state=reduce(state,{type:'settings',settings:{goal:200,groupSize:100}});
+  let round=startRound(state);
+  assert.equal(round.total,100);
+  state=reduce(state,{type:'settings',settings:{groupSize:5}});
+  round=fitRound(state,round);
+  assert.equal(restoreRound(hydrate(state),JSON.parse(JSON.stringify(round))).total,100);
+  assert.equal(startRound(state).total,5);
+  assert.equal(state.settings.goal,200);
+  for (const groupSize of [4,101,5.5]) assert.throws(()=>reduce(state,{type:'settings',settings:{groupSize}}));
 });

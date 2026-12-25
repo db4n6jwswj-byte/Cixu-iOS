@@ -312,7 +312,7 @@ export function Stats({state,onSearch,now,onScroll,onHistory,onDaily,onAbout,scr
   </ScrollView>;
 }
 
-export function Settings({state,onDeck,onSearch,onAdd,onData,onAbout,onGoal,onScroll,scrollEnabled=true}) {
+export function Settings({state,onDeck,onSearch,onAdd,onData,onAbout,onGoal,onLearning,onScroll,scrollEnabled=true}) {
   const t=useTheme();
   const [chime,setChime]=useState(getCompletionSound);
   const compact=useWindowDimensions().height-t.top-t.bottom<630;
@@ -330,6 +330,9 @@ export function Settings({state,onDeck,onSearch,onAdd,onData,onAbout,onGoal,onSc
             opacity:i<((state.settings.goal-1)%5)+1?1:.22}}/>)}
         </View>
       </Row>
+      <Row label="每组词数" icon="scope" detail={String(state.settings.groupSize??10)} onPress={()=>onLearning('groupSize')}/>
+      <Row label="目标记忆保持率" icon="scope" detail={Math.round((state.settings.retention??.9)*100)+'%'} onPress={()=>onLearning('retention')}/>
+      <Row label="评分模式" icon="scope" detail={state.settings.ratingMode==='detailed'?'精细':'简洁'} onPress={()=>onLearning('ratingMode')}/>
       <Row label="自动朗读新单词" icon="waveform">
         <Switch accessibilityLabel="自动朗读新单词" trackColor={tint} value={t.speak} onValueChange={v=>t.setOption('speak',v)}/>
       </Row>
@@ -343,8 +346,10 @@ export function Settings({state,onDeck,onSearch,onAdd,onData,onAbout,onGoal,onSc
       <SectionTitle style={{marginTop:32}}>词库与数据</SectionTitle>
       <Row label="添加或导入单词" icon="plus" onPress={onAdd}/>
       <Row label="导出备份" icon="square.and.arrow.up" onPress={()=>onData('export')}/>
+      <Row label="导出升级前备份" icon="square.and.arrow.up" onPress={()=>onData('exportUpgrade')}/>
       <Row label="从备份恢复" icon="arrow.counterclockwise" onPress={()=>onData('restore')}/>
       <Row label="来源与鸣谢" icon="info.circle" onPress={()=>onAbout('credits')}/>
+      <Row label="本地模型" icon="cpu" onPress={()=>onAbout('models')}/>
     </View>
   </ScrollView>;
 }

@@ -7,7 +7,7 @@ import { Action, IconButton, useTheme } from './ui';
 import { feedback } from './feedback';
 import { studySwipe, studyDelta, studyPreview } from './studySwipe';
 import * as StudyChrome from './StudyChrome';
-import { getLatest, status } from './model';
+import { getLatest, status, retrievability } from './model';
 import { StudyReading } from './StudyReading';
 import { CardReading, detailScroll } from './detailTouch';
 const { GradeChoice, Header, TextButton, DetailHeader } = StudyChrome;
@@ -168,6 +168,14 @@ function Decision({ movement, reduced, onForgot, onKnow, busy }) {
   );
 }
 
+function DetailedDecision({onRate,busy,lastGrade}) {
+  const labels=['','Again · 不会','Hard · 困难','Good · 会','Easy · 轻松'];
+  return <View style={{gap:6}}>{[[1,2],[3,4]].map(row=><View key={row[0]} style={{flexDirection:'row',gap:8}}>
+    {row.map(grade=><View key={grade} style={{flex:1}}><Action title={labels[grade]} onPress={()=>onRate(grade)} ownFeedback
+      disabled={busy||lastGrade===grade} primary={lastGrade==null?grade===3:lastGrade===grade}/></View>)}
+  </View>)}</View>;
+}
+
 function Continue({ lastGrade, onContinue, onRate, busy }) {
   const missed = lastGrade === 1;
   const label = missed ? '改为认识' : '改为不认识';
@@ -212,13 +220,13 @@ export function Study({
   const { height } = useWindowDimensions();
   const title = mode === 'retry' ? '重练错词' : mode === 'review' ? '复习' : mode === 'learn' ? '学新词' : '练习';
   const completed = revealed ? index + 1 : index;
-  const teachGesture = height >= 680 && !revealed && !index && !state.events.length;
+  const teachGesture = state.settings.ratingMode!=='detailed' && height >= 680 && !revealed && !index && !state.events.length;
   const key = card.id + '/' + index + '/' + exampleIndex;
   const previousIndex = useRef(index);
   const direction = Math.sign(index - previousIndex.current);
   useEffect(() => { previousIndex.current = index; }, [index]);
   const { movement, handlers, onPeekChange, dragging } = useStudySwipe({
-    key, active: !revealed && !busy, reduced, onKnow, onForgot,
+    key, active: !revealed && !busy && state.settings.ratingMode!=='detailed', reduced, onKnow, onForgot,
   });
   const displacement = movement.interpolate({
     inputRange: [-1, -.64, 0, .64, 1], outputRange: [-24, -19, 0, 19, 24],
@@ -245,9 +253,12 @@ export function Study({
           </Text>
         ) : null}
         <DockTransition key={revealed ? 'answer' : 'question'} reduced={reduced}>
-          {revealed
-            ? <Continue {...{ lastGrade, onContinue, onRate, busy }} />
-            : <Decision {...{ movement, reduced, onKnow, onForgot, busy }} />}
+          {state.settings.ratingMode==='detailed'
+            ? <View style={{gap:6}}><DetailedDecision {...{onRate,busy}} lastGrade={revealed?lastGrade:undefined}/>
+              {revealed?<Action title="继续" icon="arrow.right" onPress={onContinue} ownFeedback disabled={busy} primary/>:null}</View>
+            : revealed
+              ? <Continue {...{ lastGrade, onContinue, onRate, busy }} />
+              : <Decision {...{ movement, reduced, onKnow, onForgot, busy }} />}
         </DockTransition>
       </View>
     </View>
@@ -279,6 +290,7 @@ function WordActions({ card, state, onFamiliar, onRegrade, onUndo, onReset, onDe
   const [confirmation, setConfirmation] = useState(null);
   const latest = getLatest(state, card.id);
   const hasRating = !!latest && !latest.marked;
+  const probability=card.schedule?.kind==='fsrs'?retrievability(state,card):null;
   const remove = confirmation === 'delete';
   const warning = dark ? '#ffd3bc' : '#9d392d';
   function confirm() {
@@ -289,7 +301,7 @@ function WordActions({ card, state, onFamiliar, onRegrade, onUndo, onReset, onDe
   return (
     <View style={styles.history}>
       <View style={styles.status}>
-        <Text style={[styles.stateLabel, { color: ink, fontFamily: body }]}>{cardStatus(card)}</Text>
+        <Text style={[styles.stateLabel, { color: ink, fontFamily: body }]}>{cardStatus(card)}{probability!=null?' · 预计记忆率 '+Math.round(probability*100)+'%':''}</Text>
         <TextButton
           title={card.familiar ? '恢复学习' : '标为熟词'}
           accessibilityLabel={card.familiar ? '取消熟词标记，恢复学习' : '标为熟词，停止复习'}

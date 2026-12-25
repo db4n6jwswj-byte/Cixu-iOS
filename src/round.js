@@ -1,16 +1,16 @@
 'use strict';
 
 const {queue, getLatest, daily, status, readyForReview} = require('./model');
-const groupSize=5;
+const groupSize=state=>state.settings.groupSize??10;
 
 // Keep "mix" readable for old shortcuts and saved rounds. Automatic starts
 // take one kind of word only, even when just one review is due.
 function candidates(state, mode='auto', deck=state.homeDeck, now=Date.now()) {
   if (mode!=='learn') {
     const due=queue(state,'review',deck,now);
-    if (due.length || mode==='review') return due.slice(0,groupSize);
+    if (due.length || mode==='review') return due.slice(0,groupSize(state));
   }
-  return queue(state,'learn',deck,now).slice(0,groupSize);
+  return queue(state,'learn',deck,now).slice(0,groupSize(state));
 }
 
 function startRound(state, mode='auto', deck=state.homeDeck, now=Date.now()) {
@@ -64,15 +64,15 @@ function fitRound(state, round, now=Date.now(), discardId=undefined) {
 function restoreRound(state, value) {
   if (!value || value.revision!==state.revision || !Array.isArray(value.items) ||
       !['mix','learn','review'].includes(value.mode) || typeof value.deck!=='string' ||
-      !Number.isInteger(value.total) || value.total<1 || value.total>groupSize ||
-      value.items.length>groupSize*2 || !Array.isArray(value.answers) ||
+      !Number.isInteger(value.total) || value.total<1 || value.total>100 ||
+      value.items.length>200 || !Array.isArray(value.answers) ||
       value.position!==value.answers.length || value.position>=value.items.length) return null;
   const ids=new Set(state.cards.map(c=>c.id));
   if (!value.items.every(item=>item&&ids.has(item.id)&&typeof item.retry==='boolean'&&
       (item.context==null||Number.isSafeInteger(item.context)&&item.context>=0))) return null;
   const originals=value.items.filter(item=>!item.retry);
   if (originals.length!==value.total || new Set(originals.map(item=>item.id)).size!==value.total) return null;
-  const matches=(answer,i)=>answer&&answer.id===value.items[i].id&&[0,1,3].includes(answer.grade)&&
+  const matches=(answer,i)=>answer&&answer.id===value.items[i].id&&[0,1,2,3,4].includes(answer.grade)&&
     typeof answer.eventId==='string'&&answer.eventId.length>0;
   if (!value.answers.every(matches)) return null;
   if (value.pending) {

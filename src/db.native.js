@@ -11,6 +11,11 @@ async function open() {
     );
     CREATE TABLE IF NOT EXISTS cards (id TEXT PRIMARY KEY NOT NULL, body TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY NOT NULL, body TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS migration_backup_217 (
+      section TEXT NOT NULL, row_id TEXT NOT NULL, ordinal INTEGER NOT NULL, body TEXT NOT NULL,
+      PRIMARY KEY (section,row_id)
+    );
+    CREATE TABLE IF NOT EXISTS migrations (name TEXT PRIMARY KEY NOT NULL);
   `);
   return db;
 }
@@ -74,6 +79,18 @@ async function write(db, previous, next) {
     if ((saved?.revision ?? 0) !== (previous?.revision ?? 0)) {
       throw new Error('本地数据已更新，请重新打开后再试。');
     }
+    // Keep a one-time, original-row snapshot before the first upgraded write.
+    // The marker, backup, and actual update commit or roll back together.
+    if (saved && !await tx.getFirstAsync("SELECT name FROM migrations WHERE name='fsrs-2.17'")) {
+      await tx.execAsync(`
+        INSERT INTO migration_backup_217 SELECT 'learner','1',1,json_object(
+          'revision',revision,'settings',json(settings),'homeDeck',deck) FROM learner WHERE id=1;
+        INSERT INTO migration_backup_217 SELECT 'cards',id,rowid,body FROM cards;
+        INSERT INTO migration_backup_217 SELECT 'events',id,rowid,body FROM events;
+        INSERT INTO migrations VALUES ('fsrs-2.17');
+      `);
+    }
+    if (!saved) await tx.runAsync("INSERT OR IGNORE INTO migrations VALUES ('fsrs-2.17')",[]);
     await writeRows(tx,'cards',previous?.cards || [],next.cards);
     await writeRows(tx,'events',previous?.events || [],next.events);
     await tx.runAsync('INSERT OR REPLACE INTO learner (id,revision,settings,deck) VALUES (1,?,?,?)',
@@ -81,4 +98,15 @@ async function write(db, previous, next) {
   });
 }
 
-module.exports = {open,read,write};
+async function readUpgradeBackup(db) {
+  let snapshot=null;
+  await db.withExclusiveTransactionAsync(async tx=>{
+    const meta=await tx.getFirstAsync("SELECT body FROM migration_backup_217 WHERE section='learner'");
+    if(!meta) return;
+    const cards=await tx.getAllAsync("SELECT body FROM migration_backup_217 WHERE section='cards' ORDER BY ordinal");
+    const events=await tx.getAllAsync("SELECT body FROM migration_backup_217 WHERE section='events' ORDER BY ordinal");
+    snapshot={...JSON.parse(meta.body),cards:cards.map(r=>JSON.parse(r.body)),events:events.map(r=>JSON.parse(r.body))};
+  });
+  return snapshot;
+}
+module.exports = {open,read,write,readUpgradeBackup};

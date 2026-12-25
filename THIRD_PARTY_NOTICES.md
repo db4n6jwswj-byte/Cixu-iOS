@@ -20,7 +20,7 @@
 
 ## 离线音频
 
-`assets/Alba.db` 和 `assets/voice/lines-*.db` 是预合成的 MP3 读音分片。例句朗读沿用相应原文的许可。仓库未附带合成模型权重。语音、语料及制作说明见下文。
+`assets/Alba.db` 和 `assets/voice/lines-*.db` 是预合成的 MP3 读音分片。例句朗读沿用相应原文的许可。Core ML 模型权重和语义搜索资源来自 gaojubs 的 PR #1，见 [补充许可声明](docs/coreml-pr1-notices.md)，语音、语料及制作说明见下文。
 
 ## 随包声明原文
 
@@ -268,3 +268,8 @@
     初版词库中的 4,741 条英文例句按原文去重，使用同一 Piper Alba 模型离线合成 4,219 段英式朗读。每段保留完整首尾，编码为 22,050 Hz、40 kbps 单声道 MP3。音频按需分片加载，例句原文的作者、来源及许可见「双语例句」及各句来源记录。朗读音频按对应原文许可提供。
 
     北京阅读修订版保留原始音频包，方便继续复习已学过的旧词。另用相同模型离线合成 130 个新词和 164 条新例句，保存为独立的单声道 MP3 片段。
+
+
+## Core ML 补充
+
+来源：gaojubs PR #1（de66304）。Voice 两个模型 metadata 均标注 Piper en_GB-alba-medium，CC BY 4.0；Piper voices 权重仓库标注 MIT，Alba 语料 CC BY 4.0。Meaning 来源 BAAI/bge-small-zh-v1.5（MIT）、Qwen3-Embedding-0.6B（Apache 2.0，不随 App 分发）。完整原作者许可与归属见 [补充声明](docs/coreml-pr1-notices.md)。旧字典 rank 映射单独按原始 CRC 1778085332 生成，不覆盖现行字典。

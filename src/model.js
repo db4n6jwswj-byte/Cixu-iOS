@@ -1,13 +1,14 @@
 'use strict';
 
-// The iOS queue uses four fixed intervals. Only v1 backup import needs the
-// original Android validator and its memory-state schema.
+// Reuse the vendored FSRS engine. Historical step schedules remain readable.
+require('../shared/scheduler');
+const scheduler=globalThis.WordScheduler;
 require('../shared/importer');
 const book = require('./readingBook');
 const {upgradeReading} = require('./readingUpgrade');
 const {existingWord,isNotebookWord,normalize} = require('./exampleWords');
 const importer = globalThis.WordImporter;
-const defaults = {goal:20,readingEdition:book.edition};
+const defaults = {goal:20,groupSize:10,retention:.9,ratingMode:"simple",readingEdition:book.edition};
 const intervals = [1,3,7,14];
 const rank = new Map((book.studyOrder || []).map((word,index) => [word.toLowerCase(),index]));
 
@@ -163,24 +164,38 @@ function getLatest(state, id) {
 
 // Local calendar dates keep the next question available from the start of
 // that day, including across daylight-saving transitions.
-function advance(before, grade, time) {
-  if (grade !== 1 && grade !== 3) throw new Error('请选择「不认识」或「认识」。');
-  const level = grade === 1 ? 0 : (before?.level ?? 0) + 1;
-  let due = null;
-  // A miss resets the interval, never the day's progress. Optional recall
-  // at the end of a group is independent of this next scheduled review.
-  if (level <= intervals.length) {
-    const local = new Date(time);
-    local.setDate(local.getDate()+(level===0 ? 1 : intervals[level-1]));
-    due = local.setHours(0,0,0,0);
-  }
-  return {kind:'steps',level:Math.min(level,intervals.length),due,
-    reps:(before?.reps || 0)+1,lastReview:time};
+function nextDay(time) {
+  const d=new Date(time); d.setDate(d.getDate()+1); return d.setHours(0,0,0,0);
 }
-
+function engineState(schedule) {
+  if (schedule?.kind!=='fsrs') return null;
+  const {kind,fsrsDue,...rest}=schedule;
+  return {...rest,due:fsrsDue};
+}
+// Day-level policy is separate from FSRS: remember the engine's original
+// due and scheduledDays; allow a single daily session on the resulting date.
+function advance(before, grade, time, retention=.9, prior=[]) {
+  if (![1,2,3,4].includes(grade)) throw new Error('评分应为 1 至 4。');
+  let memory=engineState(before);
+  if (before&&!memory) {
+    // Lazy reconstruction only from genuine historical ratings.
+    for (const event of prior) memory=scheduler.review(memory,event.grade,event.time,event.retention??.9);
+  }
+  const calculated=scheduler.review(memory,grade,time,retention);
+  const due=Math.max(nextDay(time),new Date(calculated.due).setHours(0,0,0,0));
+  return {...calculated,kind:'fsrs',fsrsDue:calculated.due,due};
+}
+function priorRatings(state,id) {return state.events.filter(e=>e.cardId===id);}
 function preview(state, card, now = Date.now()) {
   const time = Math.max(now,card.schedule?.lastReview ?? now);
-  return {1:advance(card.schedule,1,time),3:advance(card.schedule,3,time)};
+  const prior=priorRatings(state,card.id);
+  return Object.fromEntries([1,2,3,4].map(grade=>[grade,advance(card.schedule,grade,time,state.settings.retention,prior)]));
+}
+function retrievability(state,card,now=Date.now()) {
+  if (!card.schedule) return null;
+  let memory=engineState(card.schedule);
+  if (!memory) for (const event of priorRatings(state,card.id)) memory=scheduler.review(memory,event.grade,event.time,event.retention??.9);
+  return memory?scheduler.retrievability(memory,now):null;
 }
 
 function withSchedule(card,schedule) {
@@ -209,8 +224,8 @@ function rate(state, card, grade, now) {
   if (card.familiar) throw new Error('请先将熟词恢复学习。');
   if (card.graduatedAt != null) throw new Error('这个词已完成练习。');
   const time = Math.max(now,card.schedule?.lastReview ?? now);
-  const schedule = advance(card.schedule,grade,time);
-  const event = {id:identifier(),cardId:card.id,time,grade,first:!card.schedule,before:card.schedule};
+  const schedule = advance(card.schedule,grade,time,state.settings.retention,priorRatings(state,card.id));
+  const event = {id:identifier(),cardId:card.id,time,grade,first:!card.schedule,before:card.schedule,retention:state.settings.retention??.9};
   const answered = withSchedule(card,schedule);
   // Keep only an undo snapshot on the answer. A subsequent correction is
   // still the same answer and must not requeue the card.
@@ -250,6 +265,7 @@ function correct(state, card, action) {
   if (!undo && rows[index].grade === grade && !rows[index].legacy) return state;
   let schedule = rows[index].before;
   const replacements = new Map();
+  const prior=rows.slice(0,index);
   for (let i=index; i<rows.length; i++) {
     const row = rows[i];
     if (i === index && undo) continue;
@@ -260,7 +276,8 @@ function correct(state, card, action) {
       delete updated.legacyDue;
     }
     schedule = updated.legacy ? importedSchedule(schedule,updated.time,updated.legacyDue)
-      : advance(schedule,updated.grade,updated.time);
+      : advance(schedule,updated.grade,updated.time,updated.retention??.9,prior);
+    prior.push(updated);
     replacements.set(row.id,updated);
   }
   const events = state.events.filter(e => !(undo && e.id === rows[index].id))
@@ -283,8 +300,12 @@ function settingsFrom(settings) {
   if (!Number.isInteger(settings?.goal) || settings.goal < 1 || settings.goal > 200) {
     throw new Error('每日新词数应为 1 至 200 之间的整数。');
   }
-  const {goal,readingEdition} = settings;
-  return Number.isSafeInteger(readingEdition) && readingEdition>0 ? {goal,readingEdition} : {goal};
+  const {goal,readingEdition,groupSize=10,retention=.9,ratingMode='simple'} = settings;
+  if (!Number.isInteger(groupSize)||groupSize<5||groupSize>100) throw new Error('每组应为 5 至 100 个词。');
+  if (!Number.isFinite(retention)||retention<.7||retention>.99) throw new Error('目标保持率应为 70% 至 99%。');
+  if (!['simple','detailed'].includes(ratingMode)) throw new Error('评分模式无效。');
+  const result={goal,groupSize,retention,ratingMode};
+  return Number.isSafeInteger(readingEdition) && readingEdition>0 ? {...result,readingEdition} : result;
 }
 
 function backupOf(state) {
@@ -334,6 +355,13 @@ function validId(value) {
 }
 function checkSchedule(schedule) {
   if (schedule === null) return null;
+  if (schedule?.kind==='fsrs') {
+    const {due,fsrsDue,kind}=schedule;
+    const engine=engineState(schedule);
+    if (!timestamp(due)||due<schedule.lastReview||!scheduler.isValidState(engine)) throw new Error('备份中的 FSRS 进度无效。');
+    const {stability,stabilityFast,difficulty,learningStep,scheduledDays,reps,lapses,state,lastReview}=engine;
+    return {stability,stabilityFast,difficulty,learningStep,scheduledDays,reps,lapses,state,due,lastReview,kind,fsrsDue};
+  }
   if (schedule?.kind !== 'steps' || !Number.isInteger(schedule.level) ||
       schedule.level < 0 || schedule.level > intervals.length ||
       !Number.isSafeInteger(schedule.reps) || schedule.reps < 1 || schedule.level > schedule.reps ||
@@ -397,13 +425,17 @@ function validateBackup(input) {
     if (!validId(row?.id) || eventIds.has(row.id) || !latest.has(row.cardId) ||
         !timestamp(row.time) || typeof row.first !== 'boolean' ||
         (row.legacy != null && typeof row.legacy !== 'boolean') ||
-        !(row.legacy ? [1,2,3,4] : [1,3]).includes(row.grade)) {
+        ![1,2,3,4].includes(row.grade)) {
       throw new Error('备份中的评分、日期或词条编号无效。');
     }
     eventIds.add(row.id);
     const {id,cardId,time,grade,first} = row;
     const event = {id,cardId,time,grade,first,before:checkSchedule(row.before)};
     if (row.priorityAt != null) event.priorityAt = priorityTime(row.priorityAt);
+    if (row.retention != null) {
+      if (!Number.isFinite(row.retention)||row.retention<.7||row.retention>.99) throw new Error('历史目标保持率无效。');
+      event.retention=row.retention;
+    }
     if (row.legacy) {
       if (!timestamp(row.legacyDue) || row.legacyDue < row.time) throw new Error('导入的练习日期无效。');
       event.legacy = true;
@@ -570,4 +602,4 @@ function reduce(state, action, now = Date.now()) {
   return {...next,homeDeck,revision:state.revision + 1};
 }
 
-module.exports = {initialState, reduce, queue, preview, daily, history, getLatest, status, readyForReview, validateBackup, backupOf, hydrate,canUndoSearchAdd};
+module.exports = {initialState, reduce, queue, preview, retrievability, daily, history, getLatest, status, readyForReview, validateBackup, backupOf, hydrate,canUndoSearchAdd};

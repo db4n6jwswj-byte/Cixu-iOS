@@ -10,7 +10,12 @@ Pod::Spec.new do |s|
   s.swift_version = '5.9'
   s.static_framework = true
   s.dependency 'ExpoModulesCore'
-  s.frameworks = 'WidgetKit'
+  s.frameworks = 'WidgetKit', 'CoreML'
+  # Bundle optional resources without attempting to compile existing .mlmodelc files.
+  bundles = {}
+  bundles['CixuVoice'] = 'Voice/*' if Dir.exist?(File.join(__dir__, 'Voice'))
+  bundles['CixuMeaning'] = 'Meaning/*' if Dir.exist?(File.join(__dir__, 'Meaning'))
+  s.resource_bundles = bundles unless bundles.empty?
   s.source_files = '*.swift'
   s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES' }
 end

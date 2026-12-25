@@ -1,0 +1,13 @@
+{
+  "source": "de66304a3359e422c5397a6aa694246cd8991d56",
+  "files": {
+    "Meaning.mlmodelc/analytics/coremldata.bin": "0a6760ee2a55c860dcbb2c25d24476de67b06a6e823bdcd24e26179378d0d961",
+    "Meaning.mlmodelc/coremldata.bin": "86ff98a0d60acce78ba101d1eef76a01da1b57e8b5d4f9e0ec2c0f3b1d37bbea",
+    "Meaning.mlmodelc/metadata.json": "97f30fd21badd6bbf7142445cd1de622ff67299a80956753d127e1748331ebc6",
+    "Meaning.mlmodelc/model.mil": "b406f0fd3e7627a657f59f7e1afad8c0a04a93b24e759623b003a3f5baef066b",
+    "Meaning.mlmodelc/weights/weight.bin": "0f3f7214d39ed8d3c96ab9fcfdbb0a7a016c9db79396538d004c11cf6df8e66d",
+    "characters.txt": "8d8275d6d9226f3351d0d4a96f2b9aa55c25a830be37541bc2d8a1a39d926398",
+    "meaning.bin": "d68245c38656dec5a553dd53fe2d21e6d8bee59c258e4b32949c74588598a098",
+    "rank-words.json": "6318c87fee70cfc55e61c1d0840c36f8981e4619b87c946c8d50ef6038164e6c"
+  }
+}

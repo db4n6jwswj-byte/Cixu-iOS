@@ -24,57 +24,73 @@ function testIntervals() {
   assert.equal(daily(state,start,14).week.length,14);
   const id = queue(state,'learn','',start)[0].id;
   const card = () => state.cards.find(c=>c.id===id);
-  let attempts = 0;
-  for (const [t,due] of [[start,later(1)],[later(1,12),later(4)],[later(4,8),later(11)],[later(11,18),later(25)],[later(25,9),null]]) {
-    const original = card();
-    const expected = preview(state,original,t);
-    assert.deepEqual(Object.keys(expected),['1','3']);
-    assert.equal(expected[3].due,due);
-    state = reduce(state,{type:'rate',id,grade:3},t);
-    assert.equal(card().schedule.reps,++attempts);
+  let time=start;
+  for(let i=0;i<5;i++){
+    const prior=card().schedule;
+    const expected=preview(state,card(),time);
+    assert.deepEqual(Object.keys(expected),['1','2','3','4']);
+    state=reduce(state,{type:'rate',id,grade:3},time);
+    assert.equal(card().schedule.reps,i+1);
     assert.deepEqual(card().schedule,expected[3]);
-    assert.equal(state.events.at(-1).before,original.schedule);
-    if (due !== null) {
-      assert.equal(status(card()),'learning');
-      assert.equal(queue(state,'review','',due-1).length,0);
-      assert.equal(queue(state,'review','',due)[0].id,id);
-    }
+    assert.equal(state.events.at(-1).before,prior);
+    assert.equal(status(card()),'learning');
+    assert.equal(queue(state,'review','',card().schedule.due-1).length,0);
+    assert.equal(queue(state,'review','',card().schedule.due)[0].id,id);
+    assert.ok(card().schedule.fsrsDue>=time);
+    assert.ok(card().schedule.stability>0);
+    assert.ok(model.retrievability(state,card(),time)>=0);
     sameProgress(hydrate(state),state);
+    time=card().schedule.due;
   }
-  assert.equal(status(card()),'graduated');
-  assert.equal(card().graduatedAt,later(25,9));
-  assert.equal(queue(state,'review','',later(100)).length,0);
-  state = reduce(state,{type:'familiar',id,value:true});
-  assert.equal(status(card()),'familiar');
-  state = reduce(state,{type:'familiar',id,value:false});
-  assert.equal(status(card()),'graduated');
-  state = reduce(state,{type:'undo',id});
+  state=reduce(state,{type:'rate',id,grade:1},time);
   assert.equal(status(card()),'learning');
-  assert.equal(card().schedule.due,later(25));
-  state = reduce(state,{type:'rate',id,grade:1},later(26));
-  assert.equal(card().schedule.level,0);
-  assert.equal(card().schedule.due,later(27));
-  assert.equal(queue(state,'review','',later(99)).length,1);
-  state = reduce(state,{type:'rate',id,grade:3},later(26,11));
-  assert.equal(card().schedule.level,1);
-  assert.equal(card().schedule.due,later(27));
-  const missed = state.events.at(-2);
-  const independent = reduce(state,{type:'regrade',id,eventId:missed.id,grade:3});
-  assert.equal(independent.cards.find(c=>c.id===id).graduatedAt,later(26,11));
-  assert.equal(card().schedule.level,1);
-  const first = state.events[0];
-  state = reduce(state,{type:'undo',id,eventId:first.id});
+  assert.equal(queue(state,'review','',time).length,0);
+  const original=state;
+  const corrected=reduce(original,{type:'regrade',id,eventId:original.events.at(-1).id,grade:4});
+  assert.equal(corrected.events.length,original.events.length);
+  assert.equal(corrected.events.at(-1).time,original.events.at(-1).time);
+  assert.equal(corrected.events.at(-1).grade,4);
+  assert.equal(card().schedule.reps,6);
+  sameProgress(hydrate(corrected),corrected);
+  const first=state.events[0];
+  state=reduce(state,{type:'undo',id,eventId:first.id});
   assert.equal(state.events[0].first,true);
   assert.equal(card().schedule.reps,5);
   sameProgress(hydrate(state),state);
-  state = reduce(state,{type:'reset',id});
+  state=reduce(state,{type:'reset',id});
   assert.equal(status(card()),'new');
   assert.equal(state.events.length,0);
-  assert.throws(()=>reduce(state,{type:'rate',id,grade:4}),/认识/);
-  assert.throws(()=>reduce(state,{type:'rate',id,grade:2}),/认识/);
-  assert.equal(globalThis.WordScheduler,undefined,'normal study must not load the old engine');
+  assert.throws(()=>reduce(state,{type:'rate',id,grade:5}),/评分/);
+
 }
 
+function testFSRS() {
+  let state=initialState(start);
+  const id=state.cards[0].id;
+  state=reduce(state,{type:'settings',settings:{groupSize:23,retention:.93,ratingMode:'detailed'}});
+  const raw=WordScheduler.review(null,2,start,.93);
+  state=reduce(state,{type:'rate',id,grade:2},start);
+  let card=state.cards[0];assert.equal(card.schedule.fsrsDue,raw.due);
+  assert.equal(card.schedule.stability,raw.stability);
+  assert.equal(card.schedule.difficulty,raw.difficulty);
+  assert.equal(card.schedule.due,later(1));
+  assert.equal(state.events[0].retention,.93);
+  const time=later(3,8);
+  const nextRaw=WordScheduler.review(raw,4,time,.93);
+  state=reduce(state,{type:'rate',id,grade:4},time);
+  card=state.cards[0];
+  assert.equal(card.schedule.lastReview,time);
+  assert.equal(card.schedule.fsrsDue,nextRaw.due);
+  assert.equal(card.schedule.stability,nextRaw.stability);
+  assert.equal(state.events.length,2);
+  sameProgress(hydrate(state),state);
+  assert.equal(state.settings.groupSize,23);
+  assert.equal(state.settings.retention,.93);
+  assert.equal(state.settings.ratingMode,'detailed');
+  const before=backupOf(state);
+  assert.throws(()=>reduce(state,{type:'settings',settings:{retention:.999}}));
+  assert.deepEqual(backupOf(state),before);
+}
 function testLearner() {
   let state = initialState(start);
   const [a,b,c] = state.cards;
@@ -117,7 +133,7 @@ function testLearner() {
   assert.equal(deleted.events.length,0);
   sameProgress(hydrate(deleted),deleted);
   const malformed = structuredClone(backupOf(state));
-  malformed.events[0].grade=4;
+  malformed.events[0].grade=5;
   assert.throws(()=>validateBackup(malformed),/评分/);
 }
 
@@ -140,7 +156,7 @@ function testRepeatMiss() {
   assert.equal(reduce(twice,{type:'undo',id}).cards[0].schedule.due,later(1));
   const corrected = reduce(twice,{type:'regrade',id,eventId:first.id,grade:3});
   assert.equal(corrected.cards[0].schedule.due,later(1));
-  assert.equal(reduce(corrected,{type:'regrade',id,eventId:first.id,grade:1}).cards[0].schedule.due,later(1));
+  assert.deepEqual(reduce(corrected,{type:'regrade',id,eventId:first.id,grade:1}).cards[0].schedule,twice.cards[0].schedule);
   const removed = reduce(restored,{type:'undo',id,eventId:first.id});
   assert.equal(removed.cards[0].schedule.due,later(1));
   assert.deepEqual(daily(removed,start+2000).count,{learn:1,review:0});
@@ -180,14 +196,14 @@ function testMarkRevealed() {
     assert.equal(queue(kept,'review','',later(1,9)).length,0);
     const resumed = reduce(hydrate(kept),{type:'familiar',id,value:false});
     sameProgress(backupOf(resumed),backupOf(answer));
-    assert.equal(queue(resumed,'review','',later(1,9)).length,1);
+    assert.equal(queue(resumed,'review','',resumed.cards[0].schedule.due).length,1);
   }
   let ready = original;
   for (const time of [start,later(1),later(4),later(11)]) {
     ready = reduce(ready,{type:'rate',id,grade:3},time);
   }
   const complete = reduce(ready,{type:'rate',id,grade:3},later(25));
-  assert.equal(status(complete.cards[0]),'graduated');
+  assert.equal(status(complete.cards[0]),'learning');
   const marked = reduce(complete,{...mark,replaceEventId:getLatest(complete,id).id},later(25,1));
   assert.equal(marked.cards[0].graduatedAt,undefined);
   sameProgress(backupOf(reduce(marked,{type:'undo',id})),backupOf(ready));
@@ -225,11 +241,11 @@ function testPortable() {
   assert.equal(input.cards[0].schedule,oldSchedule);
   const restored = reduce(initialState(),{type:'restore',backup:migrated});
   assert.equal(restored.cards.length,2);
-  assert.deepEqual(restored.settings,{goal:12});
+  assert.deepEqual(restored.settings,{goal:12,groupSize:10,retention:.9,ratingMode:'simple'});
   assert.equal(history(restored).length,3);
   const state = reduce(restored,{type:'rate',id:'x',grade:3},later(60));
-  assert.equal(state.cards[0].schedule.level,1);
-  assert.equal(state.cards[0].schedule.due,later(61));
+  assert.equal(state.cards[0].schedule.kind,'fsrs');
+  assert.ok(state.cards[0].schedule.due>=later(61));
   const rolledBack = reduce(state,{type:'undo',id:'x'});
   assert.deepEqual(rolledBack.cards,restored.cards);
   const legacyCorrection = reduce(state,{type:'regrade',id:'x',eventId:'a',grade:3});
@@ -252,7 +268,7 @@ async function testDatabase() {
     execAsync:async sql=>db.exec(sql),
     getFirstAsync:async sql=>db.prepare(sql).get(),
     getAllAsync:async sql=>db.prepare(sql).all(),
-    runAsync:async(sql,args)=>db.prepare(sql).run(...args),
+    runAsync:async(sql,args=[])=>db.prepare(sql).run(...args),
     withExclusiveTransactionAsync:async fn=>{
       db.exec('BEGIN EXCLUSIVE');
       try { await fn(bridge); db.exec('COMMIT'); }
@@ -397,6 +413,7 @@ function testSharedMarks() {
 
 (async()=>{
   testIntervals();
+  testFSRS();
   testLearner();
   testRepeatMiss();
   testMarkRevealed();
@@ -405,5 +422,5 @@ function testSharedMarks() {
   testSharedMarks();
   await testDatabase();
   await testTransfer();
-  console.log('Passed built-in book ordering, two grades, local 1/3/7/14 intervals, graduation, next-day misses and early review, undo/correction, replacing initial and review scores with familiar, filters, quota, Android v1 import, iOS v2 round trip, real SQL rollback, concurrent writes, template and CSV/TSV/JSON intake.');
+  console.log('Passed built-in book ordering, two grades, FSRS daily scheduling, next-day misses and early review, undo/correction, replacing initial and review scores with familiar, filters, quota, Android v1 import, iOS v2 round trip, real SQL rollback, concurrent writes, template and CSV/TSV/JSON intake.');
 })().catch(error=>{ console.error(error); process.exitCode=1; });

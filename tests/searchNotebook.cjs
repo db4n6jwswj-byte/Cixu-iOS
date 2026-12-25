@@ -139,9 +139,11 @@ test('legacy example cards and search cards share the notebook after backup, wit
   const learned=reduce(limited,{type:'rate',id:penguin.id,grade:3},now+5);
   assert.equal(queue(learned,'learn',deck,now+5).length,0);
   assert.equal(queue(learned,'review',deck,now+5).length,0);
-  assert.equal(queue(learned,'review',deck,tomorrow)[0].id,penguin.id);
+  const due=learned.cards.find(c=>c.id===penguin.id).schedule.due;
+  assert.equal(queue(learned,'review',deck,due-1).length,0);
+  assert.equal(queue(learned,'review',deck,due)[0].id,penguin.id);
   const familiar=reduce(learned,{type:'familiar',id:penguin.id,value:true},now+6);
-  assert.equal(queue(familiar,'review',deck,tomorrow).length,0);
+  assert.equal(queue(familiar,'review',deck,due).length,0);
   assert.equal(familiar.cards.filter(isSaved).length,2);
   assert.equal(reduce(familiar,save(entry,result.word),now+7),familiar);
 });

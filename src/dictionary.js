@@ -407,8 +407,19 @@ async function search(value, cards = [], limit = 30) {
       const revised=translatedWords(term);
       const specific=suggested.filter(c=>revised.includes(normalize(c.word))||
         topicFor(c.word)?.[0].split(' ')[1]?.split(/[，；]/)[0]===term);
-      return mergeMatches([exactLocal,specific,local.filter(whole),direct.filter(foreign),
+      const ordinary=mergeMatches([exactLocal,specific,local.filter(whole),direct.filter(foreign),
         suggested,phrases,local,primary.filter(foreign),more.filter(foreign)],limit);
+      // Preserve exact matching and all present results. The legacy semantic
+      // index is mapped to headwords, then re-resolved against the current DB.
+      if(ordinary.length>=limit||term.length<2)return ordinary;
+      try{
+        const {semanticWords}=require('./modelCapabilities');
+        let timer;
+        const headwords=await Promise.race([semanticWords(term,Math.min(30,limit*2)),
+          new Promise(resolve=>{timer=setTimeout(()=>resolve([]),1800);})]).finally(()=>clearTimeout(timer));
+        const hits=await Promise.all(headwords.map(async word=>personal.get(normalize(word))||await exact(db,normalize(word))));
+        return mergeMatches([ordinary,hits.filter(Boolean)],limit);
+      }catch{return ordinary;}
     }
     const [head, common] = await Promise.all([
       exactLocal.length ? null : exact(db, term).then(hit=>hit||additionalEntry(term)),

@@ -34,7 +34,7 @@ const keyGap=48; // ms between edges of a very short tap
 function ratingCue(grade,correcting,last) {
   if (grade===0) return last?'complete':'familiar';
   if (correcting) return 'change';
-  return grade===3?'know':'miss';
+  return grade>=2?'know':'miss';
 }
 
 function createFeedback(driver,isActive,now,timers={setTimeout,clearTimeout}) {

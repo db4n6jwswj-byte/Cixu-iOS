@@ -23,7 +23,9 @@ import {FestivalPicker} from './src/FestivalPicker';
 import {SearchSheet} from './src/SearchSheet';
 import {Study,WordDetail} from './src/Study';
 import {Finish} from './src/Finish';
-import {load,dispatch} from './src/storage';
+import {ModelSettings} from './src/ModelSettings';
+import {warmMeaning,releaseModels} from './src/modelCapabilities';
+import {load,dispatch,loadUpgradeBackup} from './src/storage';
 import {needsReadingUpgrade} from './src/readingUpgrade';
 import {getLatest,canUndoSearchAdd} from './src/model';
 import {readPreference,writePreference} from './src/preferences';
@@ -215,7 +217,7 @@ function AppContent() {
   const blockedUntil=useRef(0);
   const continueAfter=useRef(0);
   const familiarAfter=useRef(0);
-  const lastTransfer=useRef(-Infinity);
+  const lastTransfer=useRef(-Infinity), transferInFlight=useRef(false);
   const {stack}=sheet;
   const activeSheet=stack[stack.length-1];
   const showing=!!activeSheet||search;
@@ -276,7 +278,7 @@ function AppContent() {
     const listener=AppState.addEventListener('change',nextState=>{
       const visible=nextState==='active';
       setForeground(visible);
-      if (visible) setNow(Date.now());else silence();
+      if (visible) setNow(Date.now());else {silence();void releaseModels().catch(()=>{});}
     });
     return ()=>{clearInterval(timer);clearTimeout(announcement.current);listener.remove();silence();};
   },[initialize]);
@@ -363,6 +365,7 @@ function AppContent() {
     move({type:'close'});
     if (source!=='gesture') feedback('select');
     setSearch(true);
+    void warmMeaning().catch(()=>{});
   },[hidden,search,covered,move]);
   // One responder for the whole session. A pull that is under way must not lose
   // its state because an answer was saved in the meantime.
@@ -509,15 +512,21 @@ function AppContent() {
   async function transfer(kind) {
     // A second tap would open another picker or share sheet over the first.
     const now=performance.now();
-    if (writing.current||now-lastTransfer.current<800) return;
-    lastTransfer.current=now;
+    if (writing.current||transferInFlight.current||now-lastTransfer.current<800) return;
+    lastTransfer.current=now;transferInFlight.current=true;
     setError('');
     try {
       if (kind==='export') return await exportBackup(state);
+      if (kind==='exportUpgrade') {
+        const snapshot=await loadUpgradeBackup();
+        if(!snapshot) throw new Error('暂无升级前备份。旧版本数据第一次写入新版本后会自动保存。');
+        return await exportBackup(snapshot,'词序升级前备份');
+      }
       if (kind==='template') return await exportTemplate();
       const data=kind==='restore'?await pickBackup():await pickWords();
       if (data) move({type:'push',panel:{type:kind,data},force:true});
     } catch(e) {report(e.message);}
+    finally {transferInFlight.current=false;}
   }
   function begin(mode) {
     if (writing.current) return;
@@ -621,6 +630,7 @@ function AppContent() {
     if(activeSheet.type==='exercise'&&!hidden)return <WordPractice {...activeSheet} onSpeak={speak} onClose={close}/>;
     if(activeSheet.type==='atlas'&&!hidden)return <WordAtlas {...pane} card={activeSheet.card}/>;
     if(activeSheet.type==='daily')return <DayCards {...pane}/>;
+    if(activeSheet.type==='models')return <ModelSettings onClose={close}/>;
     if(activeSheet.type==='agenda')return <ReviewAgenda {...pane} now={now}/>;
     if(activeSheet.type==='verdantia')return <VerdantiaWalk {...pane} active={foreground&&sheet.phase==='open'&&!hidden}/>;
     if(activeSheet.type==='festivals')return <FestivalPicker memo={pane.memo} onClose={close} onPlay={type=>explore(type)}/>;
@@ -660,6 +670,7 @@ function AppContent() {
     onDaily:day=>actions.current.dailyCards(day),
     onDrill:(mode,cards,filterName)=>actions.current.libraryDrill(mode,cards,filterName),
     onGoal:()=>actions.current.open({type:'goal'}),
+    onLearning:type=>actions.current.open({type}),
     onHistory:(card,event)=>actions.current.open({type:'history',card,event}),
     onAbout:type=>actions.current.open({type,memo:{}}),onData:kind=>actions.current.transfer(kind),
   }),[]);

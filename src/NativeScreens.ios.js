@@ -433,7 +433,7 @@ function UpdateRow({t}) {
 
 const versionLine=[font({textStyle:'footnote'}),digit,lineLimit(),fixedSize({horizontal:false,vertical:true})];
 
-export function Settings({state,onDeck,onSearch,onAdd,onData,onAbout,onGoal}) {
+export function Settings({state,onDeck,onSearch,onAdd,onData,onAbout,onGoal,onLearning}) {
   const t=useTheme();
   const [chime,setChime]=useState(getCompletionSound);
   const version=useMemo(()=>runningVersion(Updates,__DEV__,require('../app.json').expo.version),[]);
@@ -447,6 +447,9 @@ export function Settings({state,onDeck,onSearch,onAdd,onData,onAbout,onGoal}) {
       <Section header={heading('学习','Study plan')} modifiers={[rowBackground]}>
         <ChoiceRow t={t} label="当前词库" icon="book" detail={state.homeDeck||'全部词库'} onPress={onDeck}/>
         <ChoiceRow t={t} label="每日新词" icon="scope" detail={state.settings.goal+' 词'} onPress={onGoal}/>
+        <ChoiceRow t={t} label="每组词数" icon="scope" detail={(state.settings.groupSize??10)+' 词'} onPress={()=>onLearning('groupSize')}/>
+        <ChoiceRow t={t} label="目标记忆保持率" icon="scope" detail={Math.round((state.settings.retention??.9)*100)+'%'} onPress={()=>onLearning('retention')}/>
+        <ChoiceRow t={t} label="评分模式" icon="scope" detail={state.settings.ratingMode==='detailed'?'精细':'简洁'} onPress={()=>onLearning('ratingMode')}/>
       </Section>
       <Section header={heading('声音与触感','Sound & haptics')} modifiers={[rowBackground]}>
         <ChoiceRow t={t} label="朗读声音" icon="speaker.wave.2" detail={{alba:'Alba · 英式',us:'系统 · 美式',gb:'系统 · 英式'}[t.voice]} onPress={()=>onAbout('voice')}/>
@@ -472,6 +475,7 @@ export function Settings({state,onDeck,onSearch,onAdd,onData,onAbout,onGoal}) {
       <Section header={heading('词库与数据','Library & backups')} modifiers={[rowBackground]}>
         <ChoiceRow t={t} label="添加或导入单词" icon="plus" onPress={onAdd}/>
         <ChoiceRow t={t} label="导出备份" icon="square.and.arrow.up" disclosure={false} onPress={()=>onData('export')}/>
+        <ChoiceRow t={t} label="导出升级前备份" icon="square.and.arrow.up" disclosure={false} onPress={()=>onData('exportUpgrade')}/>
         <ChoiceRow t={t} label="从备份恢复" icon="arrow.counterclockwise" disclosure={false} onPress={()=>onData('restore')}/>
       </Section>
       <Section header={heading('关于词序','About Cixu')} modifiers={[rowBackground]} footer={
@@ -480,6 +484,7 @@ export function Settings({state,onDeck,onSearch,onAdd,onData,onAbout,onGoal}) {
           {!__DEV__&&Updates.isEnabled&&<Text modifiers={[...versionLine,font(typeStyle(t,{textStyle:'footnote'}))]}>相同资源可复用，有可用补丁时只下载代码差异。</Text>}
         </VStack>}>
         <ChoiceRow t={t} label="来源与鸣谢" icon="info.circle" onPress={()=>onAbout('credits')}/>
+        <ChoiceRow t={t} label="本地模型" icon="cpu" onPress={()=>onAbout('models')}/>
         {!__DEV__&&Updates.isEnabled?<UpdateRow t={t}/>:null}
       </Section>
     </Form>

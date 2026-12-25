@@ -57,4 +57,10 @@ async function waitForWrites() {
   } while (store.tail !== tail);
 }
 
-module.exports = {load,dispatch,waitForWrites};
+function loadUpgradeBackup() {
+  return serial(async()=>{
+    await current();
+    return database.readUpgradeBackup(store.db);
+  });
+}
+module.exports = {load,dispatch,waitForWrites,loadUpgradeBackup};

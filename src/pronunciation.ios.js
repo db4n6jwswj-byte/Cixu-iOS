@@ -6,6 +6,7 @@ import * as Speech from 'expo-speech';
 import {sentenceAudio} from './sentenceAudio';
 import {createNarrator,boundedWait} from './voiceSequence';
 import {completionWave} from './completionWave';
+import {synthesize,warmModels} from './modelCapabilities';
 
 /** @type {Record<string, number[]>} */
 const index=require('../assets/Alba.json');
@@ -46,6 +47,7 @@ export async function warmVoice(choice='alba'){
   try {
     const [file]=await Promise.all([choice==='alba'?loadBundle(words):null,configure()]);
     if (choice!=='alba') void systemVoices();
+    else void warmModels();
     return !!file;
   }catch{return false;}
 }
@@ -118,13 +120,27 @@ function release(player){
   try{player?.release?.();}catch{}
 }
 async function playLocal(text,rate,signal,probe){
+  /** @type {any} */
   let entry;
   try{
     const clip=recording(text);
-    if (!clip)return null;
-    entry=await boundedWait(stage(clip),probe?1800:clip.id==='words'?175:420,signal);
+    if(clip) entry=await boundedWait(stage(clip),probe?1800:clip.id==='words'?175:420,signal);
+    if(!entry&&!probe&&!signal.aborted){
+      // Synthesis may finish after the timeout; delete any late result.
+      let keep=true;
+      const pending=synthesize(text,signal).then(file=>{
+        if(file&&!keep){try{file.delete();}catch{};return null;}
+        return file;
+      });
+      const file=await boundedWait(pending,2500,signal);
+      keep=false;
+      if(file)entry={file,key:file.uri,id:'synth',slot:-1,temporary:true};
+    }
   }catch{return null;}
-  if (!entry||prepared.get(entry.key)!==entry||signal.aborted||AppState.currentState!=='active')return null;
+  if (!entry||(!entry.temporary&&prepared.get(entry.key)!==entry)||signal.aborted||AppState.currentState!=='active'){
+    if(entry?.temporary)try{entry.file.delete();}catch{}
+    return null;
+  }
   playing=entry;
   return new Promise((resolve,reject)=>{
     let player,listener,timer,closed=false,started=false,position=-1;
@@ -136,6 +152,7 @@ async function playLocal(text,rate,signal,probe){
       clearTimeout(timer);
       try{listener?.remove();}catch{}
       release(player);
+      if(entry.temporary)try{entry.file.delete();}catch{}
       if(playing===entry)playing=null;
       // Do not repeat a partially heard sentence in a second voice.
       if(failed&&started&&!probe)reject(Error('播放中断'));

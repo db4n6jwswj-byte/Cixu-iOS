@@ -63,7 +63,7 @@ function studyPlan(state,sessions,now=Date.now()) {
     const saved=active.find(r=>lane(r)===mode);
     const item=saved?.items[saved.position];
     const first=item?state.cards.find(c=>c.id===item.id):remaining[0];
-    return {mode,saved,first,left:remaining.length,size:Math.min(5,remaining.length),
+    return {mode,saved,first,left:remaining.length,size:Math.min(state.settings.groupSize??10,remaining.length),
       context:item?.context??first?.schedule?.reps??0};
   }
   const review=option('review'),learn=option('learn');

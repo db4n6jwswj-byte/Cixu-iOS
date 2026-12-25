@@ -10,7 +10,7 @@ import sources from '../assets/notices.json';
 import fonts from '../assets/fonts/licenses.json';
 const notices={...sources,...fonts};
 
-const titles={deck:'选择词库',add:'添加到词库',import:'导入词库',restore:'恢复备份',goal:'每日新词',
+const titles={deck:'选择词库',add:'添加到词库',import:'导入词库',restore:'恢复备份',goal:'每日新词',groupSize:'每组词数',retention:'目标记忆保持率',ratingMode:'评分模式',
   credits:'来源与鸣谢',history:'学习记录',voice:'朗读声音'};
 const apple=Platform.OS==='ios'?require('./FormControls'):null;
 const inputMode=Platform.OS==='ios'?'padding':'height';
@@ -169,19 +169,21 @@ function ImportForm({data,books,onCommit,frame,onUnsaved}) {
   </SheetFrame>;
 }
 
-function GoalForm({initial,onCommit,frame,onSwipe}) {
+function GoalForm({initial,setting='goal',groupSize=10,onCommit,frame,onSwipe}) {
   const [goal,setGoal]=useState(String(initial));
   // The confirmation tap may arrive in the same render as a native edit.
   const latest=useRef(goal);
   const change=value=>{latest.current=value;setGoal(value);};
-  const allowed=n=>Number.isInteger(n)&&n>=1&&n<=200;
+  const limits=setting==='retention'?[70,99]:setting==='groupSize'?[5,100]:[1,200];
+  const allowed=n=>Number.isInteger(n)&&n>=limits[0]&&n<=limits[1];
+  const savedValue=n=>setting==='retention'?n/100:n;
   const count=Number(goal),valid=allowed(count);
-  const groups=Math.ceil(count/5);
+  const groups=Math.ceil(count/groupSize);
   const breakdown=!valid?'':groups===1?'1 组，共 '+count+' 词':
-    '共 '+groups+' 组，'+(count%5?'最后一组 '+count%5+' 词':'每组 5 词');
+    '共 '+groups+' 组，'+(count%groupSize?'最后一组 '+count%groupSize+' 词':'每组 '+groupSize+' 词');
   const action={label:'保存',disabled:!valid,onPress:()=>{
     const amount=Number(latest.current);
-    if (!frame.busy&&allowed(amount)) onCommit({type:'settings',settings:{goal:amount}});
+    if (!frame.busy&&allowed(amount)) onCommit({type:'settings',settings:{[setting]:savedValue(amount)}});
   }};
   // The other panels save a choice at once. Here it must not get lost when
   // the panel is swiped away instead of confirmed.
@@ -189,14 +191,14 @@ function GoalForm({initial,onCommit,frame,onSwipe}) {
     if (!onSwipe) return;
     onSwipe.current=()=>{
       const amount=Number(latest.current);
-      if (allowed(amount)&&amount!==initial) onCommit({type:'settings',settings:{goal:amount}});
+      if (allowed(amount)&&amount!==initial) onCommit({type:'settings',settings:{[setting]:savedValue(amount)}});
     };
     return ()=>{onSwipe.current=null;};
   });
-  const footer=valid?(apple?'':breakdown+'。')+'每日上限为 1 到 200 个新词，复习不受影响。':'请输入 1 到 200 之间的整数。';
+  const footer=valid?(setting==='goal'?(apple?'':breakdown+'。')+'每日新词上限，复习不受影响。':setting==='retention'?'百分比，新的实际评分起生效。':'组大小独立于每日新词目标。'):'请输入 '+limits[0]+' 到 '+limits[1]+' 之间的整数。';
   return <SheetFrame frame={frame} action={action}>
     <Group title={apple?'':'每日上限'} footer={footer}>
-      <GoalInput value={goal} onChange={change} presets={[5,10,20,30,50]} breakdown={breakdown}/>
+      <GoalInput value={goal} onChange={change} presets={setting==='retention'?[80,85,90,95,99]:[5,10,20,30,50]} breakdown={setting==='goal'?breakdown:''}/>
     </Group>
     {!apple&&<Group><FormButton primary {...action} disabled={frame.busy||action.disabled}/></Group>}
   </SheetFrame>;
@@ -264,7 +266,10 @@ export function FormSheet({sheet,state,onClose,onPush,onCommit,onData,onDetail,o
     confirmChange('替换本机词库和学习进度？',warning,'恢复备份',t.dark,()=>onCommit({type:'restore',backup:data}));
   }
   if(type==='edit')return <Editor card={card} commit={onCommit} frame={frame} books={books} {...{editorGuard,onUnsaved}}/>;
-  if(type==='goal')return <GoalForm initial={state.settings.goal} {...{onCommit,frame,onSwipe}}/>;
+  if(['goal','groupSize','retention'].includes(type))return <GoalForm key={type} setting={type} initial={type==='retention'?Math.round((state.settings.retention??.9)*100):state.settings[type]??10} groupSize={state.settings.groupSize??10} {...{onCommit,frame,onSwipe}}/>;
+  if(type==='ratingMode')return <SheetFrame frame={frame}><Group footer="简洁模式：会／不会；精细模式：Again／Hard／Good／Easy。">
+    {['simple','detailed'].map(mode=><FormButton key={mode} label={mode==='simple'?'简洁':'精细'} icon={state.settings.ratingMode===mode?'checkmark.circle':'circle'} disabled={busy} onPress={()=>onCommit({type:'settings',settings:{ratingMode:mode}})}/>)}
+  </Group></SheetFrame>;
   if(type==='import')return <ImportForm {...{data,books,onCommit,frame,onUnsaved}}/>;
   return <SheetFrame frame={frame}>
       {type==='credits'&&<Sources/>}
