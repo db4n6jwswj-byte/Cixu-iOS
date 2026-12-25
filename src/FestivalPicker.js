@@ -14,6 +14,8 @@ import {Glass,Glyph,IconButton,Label,useTheme,feedback,pressedText} from './ui';
 import {getLetter,letterStudyCard,preferredThemeLetter} from './festivalLetters';
 import {exampleDeck,existingWord} from './exampleWords';
 import {status} from './model';
+import {lookup} from './dictionary';
+import {localThemePhonetic,dictionaryThemePhonetic} from './themeLetterPresentation';
 import {useLetterPager} from './useLetterPager';
 import {stopVoice} from './pronunciation';
 import {FestivalMotionContext} from './seasonal';
@@ -50,98 +52,140 @@ export function Letter({id,t,state,onLearn,onSpeak,close}){
   const [adding,setAdding]=useState(false);
   const joining=useRef(false);
   const [zh,showZh]=useState(true);
-  const [playing,play]=useState(false);
+  const [playing,play]=useState('');
+  const [readings,setReadings]=useState({});
   const owner=useRef(null);
   const initial=useRef(null);
   if(initial.current==null)initial.current=preferredThemeLetter(id,state);
   const {at,width:span,stride,shift,turn,handlers,measure,tap}=useLetterPager(
-    {active,reader:t.reader,lessMotion:t.lessMotion,initialAt:initial.current},()=>{stop();play(false);feedback('detent');});
+    {active,reader:t.reader,lessMotion:t.lessMotion,initialAt:initial.current},()=>{stop();play('');feedback('detent');});
   const page=getLetter(id,at,false,zh);
   const card=letterStudyCard(id,at);
   const deck=exampleDeck(state?.homeDeck);
-  const kept=card&&state&&existingWord(state.cards,card.word,card.word,deck);
+  const cards=state?.cards||[];
+  const {kept,local}=React.useMemo(()=>{
+    const match=existingWord(cards,page.word,page.word,deck);
+    return {kept:match,local:localThemePhonetic(page.word,cards,deck,match)};
+  },[cards,page.word,deck]);
+  const phonetic=local||readings[page.word]||'';
+  useEffect(()=>{
+    const word=page.word;
+    if(!active||local||Object.hasOwn(readings,word))return;
+    let live=true;
+    void dictionaryThemePhonetic(word,lookup).then(value=>{
+      if(live)setReadings(previous=>({...previous,[word]:value}));
+    });
+    return ()=>{live=false;};
+  },[active,page.word,local,readings]);
   const learned=!!kept&&status(kept)!=='new';
   const added=kept?.priorityAt!=null;
   const otherDeck=!!state?.homeDeck&&!!kept&&kept.deck!==deck;
   const canAdd=active&&!!card&&!!state&&!!onLearn&&!adding&&!learned&&!added;
   const addLabel=adding?'加入中':learned||added?(otherDeck?'已在其他词库':learned?'已有学习记录':'已加入学习'):'加入学习';
+  const addText=adding?'加入中':learned||added?(otherDeck?'其他词库':learned?'已学过':'已加入'):'加入学习';
   const addHint=learned?'保留'+kept.deck+'中的原学习记录':added?'已按正常名额优先安排到'+kept.deck:
     '按每日新词名额优先安排到'+(kept?.deck||deck);
   const moon=id==='moon',river=id==='dragon';
   const center=moon?'center':'left';
   const scale=tight?1.1:1.25;
-  const size=tight?16:width<390?18:19;
-  const line=tight?20:25;
+  const size=tight?16:width<390?17:19;
+  const line=tight?20:24;
   const ink=t.accent;
   const lang=zh?'隐藏翻译':'显示翻译';
-  const speakLabel=playing?'停止朗读':'读原句';
+  const speakLabel=playing==='sentence'?'停止朗读':'读原句';
   function stop(){
     if(owner.current){owner.current=null;stopVoice();}
   }
   useEffect(()=>{
-    if(!active)play(false);
+    if(!active)play('');
     return stop;
   },[active]);
-  async function listen(slow){
+  async function listen(kind,slow){
     if(!active||!onSpeak)return;
     feedback('listen');
-    if(owner.current){stop();play(false);return;}
-    const request={};
+    if(owner.current){
+      const same=owner.current.kind===kind;
+      stop();play('');if(same)return;
+    }
+    const request={kind};
     owner.current=request;
-    play(true);
-    try{await onSpeak(getLetter(id,at).sentence,{rate:slow?.75:1});}
-    finally{if(owner.current===request){owner.current=null;play(false);}}
+    play(kind);
+    const full=getLetter(id,at);
+    try{await onSpeak(kind==='word'?full.word:full.sentence,{rate:slow?.75:1});}
+    finally{if(owner.current===request){owner.current=null;play('');}}
   }
   async function add(){
     if(!canAdd||joining.current)return;
     joining.current=true;setAdding(true);
-    try{await onLearn(card);}
+    try{await onLearn(phonetic?{...card,phonetic}:card);}
     finally{joining.current=false;setAdding(false);}
   }
-  return <View {...handlers} style={[{marginBottom:tight?1:7},Platform.OS==='web'&&{touchAction:'pan-y'}]}>
-    <View style={s.row}>
+  return <View {...handlers} style={[{marginBottom:tight?1:5},Platform.OS==='web'&&{touchAction:'pan-y'}]}>
+    <View style={[s.row,{minHeight:44}]}>
       <Pressable accessibilityRole="button" accessibilityLabel="合上小笺" onPress={tap(close)}
-        style={({pressed})=>[s.coin,pressed&&pressedText]}>
-        <FestivalStamp id={id} dark={t.dark} size={32}/>
+        style={({pressed})=>[s.coin,{width:44,height:44},pressed&&pressedText]}>
+        <FestivalStamp id={id} dark={t.dark} size={tight?27:30}/>
       </Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel="收起节日小笺" onPress={tap(close)}
         accessibilityValue={{text:page.title+'，第 '+(page.index+1)+' 封，共 '+page.total+' 封'}}
-        style={({pressed})=>[s.row,{flex:1,gap:6,paddingLeft:5},pressed&&pressedText]}>
-        <Label numberOfLines={1} maxFontSizeMultiplier={scale} style={{fontWeight:'700',fontSize:tight?15:17,color:t.ink}}>
-          {page.title}
-        </Label>
-        <Glyph name="chevron.up" color={t.muted} size={12}/>
+        style={({pressed})=>[s.row,{flex:1,minHeight:44,gap:5,paddingLeft:2},pressed&&pressedText]}>
+        <Label numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.75} maxFontSizeMultiplier={scale}
+          style={{fontWeight:'600',fontSize:tight?13:14,color:t.ink,flexShrink:1}}>{page.title}</Label>
+        <Glyph name="chevron.up" color={t.muted} size={11}/>
       </Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel="上一封节日小笺" style={({pressed})=>[s.next,pressed&&pressedText]} onPress={tap(()=>turn(-1))}>
-        <Glyph name="chevron.left" size={15} color={ink}/>
+        <Glyph name="chevron.left" size={14} color={ink}/>
       </Pressable>
-      <Label maxFontSizeMultiplier={scale} style={{color:t.muted,fontSize:13,fontVariant:['tabular-nums']}}>{page.index+1} / {page.total}</Label>
+      <Label maxFontSizeMultiplier={scale} style={{color:t.muted,fontSize:12,fontVariant:['tabular-nums']}}>{page.index+1} / {page.total}</Label>
       <Pressable accessibilityRole="button" accessibilityLabel="下一封节日小笺" style={({pressed})=>[s.next,pressed&&pressedText]} onPress={tap(()=>turn(1))}>
-        <Glyph name="chevron.right" size={15} color={ink}/>
+        <Glyph name="chevron.right" size={14} color={ink}/>
       </Pressable>
     </View>
     <View style={{overflow:'hidden'}} onLayout={e=>measure(e.nativeEvent.layout.width)}>
       <Animated.View style={{transform:[{translateX:shift}]}}>
         {(span&&!t.lessMotion?[-1,0,1]:[0]).map(offset=>{
           const item=offset?getLetter(id,at+offset,false,zh):page;
+          const itemKept=offset?existingWord(cards,item.word,item.word,deck):kept;
+          const itemPhonetic=offset?localThemePhonetic(item.word,cards,deck,itemKept)||readings[item.word]||'':phonetic;
+          const itemLearned=!!itemKept&&status(itemKept)!=='new',itemAdded=itemKept?.priorityAt!=null;
+          const itemAddText=offset?(itemLearned?'已学过':itemAdded?'已加入':'加入学习'):addText;
+          const canSpeak=!offset&&active&&!!onSpeak;
+          const wordPlaying=!offset&&playing==='word';
           return <View key={offset} pointerEvents={offset?'none':'auto'} accessibilityElementsHidden={!!offset}
             importantForAccessibility={offset?'no-hide-descendants':'auto'} aria-hidden={!!offset}
             style={offset?{position:'absolute',top:0,left:offset*stride,width:span}:undefined}>
-            <View accessible accessibilityLabel={item.word+' '+item.pos+' '+item.meaning+'。'+item.sentence+' '+item.translation}
-              accessibilityHint="左右滑动切换主题词" accessibilityLiveRegion="polite" style={{paddingVertical:tight?1:6}}>
-              <View style={[s.letterRow,{justifyContent:moon?'center':'space-between',minHeight:tight?28:39}]}>
-                {moon&&<Trail id={id} ink={ink} index={item.index} total={item.total} width={tight?64:90}/>}
-                <Label numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={scale} style={{fontFamily:t.serif,
-                  fontSize:tight?21:26,fontWeight:'700',color:ink,flexShrink:1,fontStyle:moon||river?'italic':'normal'}}>
-                  {item.word}
-                  <Label maxFontSizeMultiplier={scale} style={{color:t.muted,fontSize:tight?13:15,fontWeight:'500'}}>{'　'+item.pos+' '+item.meaning}</Label>
-                </Label>
-                {!moon&&<Trail id={id} ink={ink} index={item.index} total={item.total} width={tight?70:98}/>}
-              </View>
-              <Label maxFontSizeMultiplier={scale} style={{fontFamily:t.serif,lineHeight:line,minHeight:line*2,fontSize:size,textAlign:center,marginTop:tight?1:5}}>
+            <View style={[s.letterRow,{justifyContent:moon?'center':'space-between',minHeight:tight?31:39}]}>
+              {moon&&<Trail id={id} ink={ink} index={item.index} total={item.total} width={tight?54:74}/>}
+              <Label accessibilityRole="header" accessibilityLanguage="en-US" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.6}
+                maxFontSizeMultiplier={scale} style={{fontFamily:t.serif,fontSize:tight?26:width<390?29:32,fontWeight:'600',
+                  color:ink,flexShrink:1,fontStyle:moon||river?'italic':'normal',textAlign:center}}>{item.word}</Label>
+              {!moon&&<Trail id={id} ink={ink} index={item.index} total={item.total} width={tight?54:80}/>}
+            </View>
+            <View style={s.letterSound}>
+              <Pressable accessibilityRole="button" accessibilityLabel={wordPlaying?'停止单词朗读':'朗读单词 '+item.word}
+                accessibilityHint="长按慢速朗读单词" accessibilityState={{disabled:!canSpeak}} disabled={!canSpeak}
+                onPress={tap(()=>listen('word',false))} onLongPress={tap(()=>listen('word',true))}
+                style={({pressed})=>[s.tool,{flex:1,minWidth:0,justifyContent:'flex-start'},pressed&&pressedText]}>
+                <Label numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.65} maxFontSizeMultiplier={scale}
+                  style={{fontSize:tight?14:16,color:t.muted,flexShrink:1,fontFamily:itemPhonetic?t.system:t.body}}>{itemPhonetic||'朗读'}</Label>
+                {wordPlaying?<View style={{width:11,height:11,backgroundColor:ink,borderRadius:1}}/>:<Glyph name="speaker.wave.2.fill" size={17} color={ink}/>}
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={offset?itemAddText:addLabel} accessibilityHint={offset?undefined:addHint}
+                accessibilityState={{disabled:!!offset||!canAdd}} disabled={!!offset||!canAdd} onPress={tap(add)}
+                style={({pressed})=>[s.tool,{flexShrink:0,maxWidth:'48%',justifyContent:'flex-end',gap:4},pressed&&pressedText]}>
+                <Glyph name={itemLearned||itemAdded?'checkmark':'plus'} size={14} color={!offset&&canAdd?ink:t.muted}/>
+                <Label numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.8} maxFontSizeMultiplier={scale}
+                  style={{fontSize:14,fontWeight:'600',color:!offset&&canAdd?ink:t.muted,flexShrink:1}}>{itemAddText}</Label>
+              </Pressable>
+            </View>
+            <View accessible accessibilityLabel={item.word+' '+(itemPhonetic?itemPhonetic+' ':'')+item.pos+' '+item.meaning+'。'+item.sentence+' '+item.translation}
+              accessibilityHint="左右滑动切换主题词" accessibilityLiveRegion="polite" style={{paddingVertical:tight?1:3}}>
+              <Label maxFontSizeMultiplier={scale} style={{fontSize:tight?14:16,fontWeight:'500',color:t.muted,
+                textAlign:center,lineHeight:tight?19:22,minHeight:tight?19:22}}>{item.pos+' '+item.meaning}</Label>
+              <Label maxFontSizeMultiplier={scale} style={{fontFamily:t.serif,lineHeight:line,minHeight:line*2,fontSize:size,textAlign:center,marginTop:tight?1:3}}>
                 {item.before}<Label maxFontSizeMultiplier={scale} style={{fontFamily:t.serif,color:ink,fontWeight:'700',fontSize:size}}>{item.highlight}</Label>{item.after}
               </Label>
-              <Label maxFontSizeMultiplier={scale} style={{fontSize:tight?13:15,lineHeight:tight?18:22,minHeight:tight?18:22,textAlign:center,color:t.muted,marginTop:tight?2:6}}>
+              <Label maxFontSizeMultiplier={scale} style={{fontSize:tight?13:15,lineHeight:tight?18:21,minHeight:tight?18:21,textAlign:center,color:t.muted,marginTop:tight?1:4}}>
                 {item.translation}
               </Label>
             </View>
@@ -150,19 +194,14 @@ export function Letter({id,t,state,onLearn,onSpeak,close}){
       </Animated.View>
     </View>
     <View style={[s.row,{justifyContent:'space-between',minHeight:44}]}>
-      <Pressable accessibilityRole="button" accessibilityLabel={addLabel} accessibilityHint={addHint}
-        accessibilityState={{disabled:!canAdd}} disabled={!canAdd} onPress={tap(add)}
-        style={({pressed})=>[s.tool,pressed&&pressedText]}>
-        <Label numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={scale}
-          style={{fontSize:15,fontWeight:'600',color:canAdd?ink:t.muted}}>{addLabel}</Label>
-      </Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel={lang} onPress={tap(()=>{feedback('select');showZh(v=>!v);})} style={({pressed})=>[s.tool,pressed&&pressedText]}>
-        <Label maxFontSizeMultiplier={scale} style={{fontSize:15,color:t.muted}}>{lang}</Label>
+        <Label maxFontSizeMultiplier={scale} style={{fontSize:14,color:t.muted}}>{lang}</Label>
       </Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel={speakLabel} accessibilityHint="长按慢速朗读英文例句"
-        onPress={tap(()=>listen(false))} onLongPress={()=>listen(true)} style={({pressed})=>[s.tool,pressed&&pressedText]}>
-        {playing?<View style={{width:12,height:12,backgroundColor:ink,borderRadius:2}}/>:<Glyph name="speaker.wave.2" size={16} color={ink}/>}
-        <Label maxFontSizeMultiplier={scale} style={{fontSize:15,color:ink}}>{speakLabel}</Label>
+        accessibilityState={{disabled:!active||!onSpeak}} disabled={!active||!onSpeak}
+        onPress={tap(()=>listen('sentence',false))} onLongPress={tap(()=>listen('sentence',true))} style={({pressed})=>[s.tool,pressed&&pressedText]}>
+        {playing==='sentence'?<View style={{width:11,height:11,backgroundColor:ink,borderRadius:1}}/>:<Glyph name="speaker.wave.2" size={16} color={ink}/>}
+        <Label maxFontSizeMultiplier={scale} style={{fontSize:14,color:ink}}>{speakLabel}</Label>
       </Pressable>
     </View>
   </View>;
@@ -301,6 +340,7 @@ const s=StyleSheet.create({
   bar:{paddingHorizontal:15,paddingTop:10,minHeight:62,alignItems:'center',flexDirection:'row',justifyContent:'space-between'},
   row:{flexDirection:'row',alignItems:'center',minHeight:48},
   coin:{width:46,height:46,alignItems:'center',justifyContent:'center'},
+  letterSound:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',columnGap:8,minHeight:44},
   letterRow:{flexDirection:'row',alignItems:'center',columnGap:10},
   next:{width:44,height:44,alignItems:'center',justifyContent:'center'},
   tool:{minHeight:44,minWidth:48,gap:5,flexDirection:'row',alignItems:'center',justifyContent:'center'},
