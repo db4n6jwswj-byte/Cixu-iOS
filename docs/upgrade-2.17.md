@@ -1,4 +1,4 @@
-# 2.17.0 升级说明（独立开发分支）
+# 2.17.1 升级说明（独立开发分支）
 
 基准：公开 main `bb44c57faa7efbadf9cc409799274dbd5a616ea4`（2.16.0），PR #1 `de66304a3359e422c5397a6aa694246cd8991d56` 已是 main 祖先，后续选择性整合为 `a512a96`。未全量合并旧 PR，未删除原有词库、主题、图标、小组件或原有录音。未获得任何私有生产分支。
 
@@ -37,7 +37,7 @@
 
 SQLite 沿用原表，第一次升级写入旧数据库前，在同一事务里复制原始 learner/card/event 行到一次性快照；异常时事务全回滚，重复执行不覆盖原始快照。Web IndexedDB 新增备份 store，保留旧记录。设置“导出升级前备份”可导出原始版本再通过原恢复确认流程恢复。升级前务必在旧安装包导出独立备份；新 FSRS 记录不得直接导入旧版客户端。原有备份、词库导入、统计、主题与小组件文件仍在。
 
-提交版版本 2.17.0、iOS build 5，Expo runtimeVersion 按 appVersion 隔离。公开社区仓库原先 `updates.enabled:false`，保持该配置且不引入私有 EAS 项目标识、URL 或生产签名。已有 Expo Updates、资源分包、差量补丁处理保留；生产 OTA 由发布者用自己的签名项目在对应 runtime 发出。原生新增需新 IPA，旧 IPA 不兼容本次 FSRS/原生变更的 OTA。业务逻辑后续更新需在该新 runtime 上发布。
+提交版版本 2.17.1、iOS build 6，Expo runtimeVersion 固定为 `cixu-ios-n2-db3-m1`，按照原生接口／学习数据库模式／编译模型数据契约隔离，与 JavaScript 功能版本分离。详见 [兼容矩阵](compatibility.md)。公开社区仓库原先 `updates.enabled:false`，保持该配置且不引入私有 EAS 项目标识、URL 或生产签名。已有 Expo Updates、资源分包、差量补丁处理保留；生产 OTA 由发布者用自己的签名项目在对应 runtime 发出。原生新增需新 IPA，旧 IPA 不兼容本次 FSRS/原生变更的 OTA。业务逻辑后续更新需在该新 runtime 上发布。
 
 ## 构建与人工验收
 

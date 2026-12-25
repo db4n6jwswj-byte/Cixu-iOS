@@ -89,5 +89,10 @@ test('legacy preference imports only once; atomic answer/regrade/undo/cursor sur
   const final=await storage.loadWorkspace(prefer,now);
   assert.deepEqual(final.sessions,[]);
   assert.equal(final.generation,loaded.generation);
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version,3);
+  db.exec('PRAGMA user_version = 4');
+  await assert.rejects(adapter.open(),error=>error.code==='SCHEMA_INCOMPATIBLE');
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version,4);
+  assert.equal((await adapter.readWorkspace(bridge)).state.revision,final.state.revision);
   db.close();
 });

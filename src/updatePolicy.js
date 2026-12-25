@@ -1,4 +1,5 @@
 'use strict';
+const {acceptsManifest}=require('./compatibility');
 
 // Cold starts are owned by expo-updates. Manual checks never reload the app.
 let checking;
@@ -7,6 +8,11 @@ function checkManually(api) {
   checking = (async () => {
     const result = await api.checkForUpdateAsync();
     if (!result.isAvailable && !result.isRollBackToEmbedded) return 'current';
+    // Explicit-runtime releases must declare the same compatibility matrix.
+    // Expo still enforces its signed native runtime check during cold launch.
+    if(result.isAvailable&&api.runtimeVersion?.startsWith('cixu-')&&!acceptsManifest(result.manifest,api.runtimeVersion)){
+      throw Error('更新版本与当前原生接口或学习数据库不兼容');
+    }
     const fetched = await api.fetchUpdateAsync();
     return fetched.isNew || fetched.isRollBackToEmbedded ? 'ready' : 'current';
   })().finally(() => { checking = undefined; });
@@ -23,8 +29,9 @@ function updateStatus(native, manual) {
 
 // Only read the launch constants. A pending download may already have its
 // own timestamps, but it does not become the running version until reload.
-function runningVersion(api, development, projectVersion) {
-  const installed=development ? projectVersion : api.runtimeVersion || projectVersion;
+function runningVersion(api, development, projectVersion, nativeInfo=undefined) {
+  const explicit=api.runtimeVersion?.startsWith('cixu-');
+  const installed=development ? projectVersion : nativeInfo?.installed || (explicit ? (api.isEmbeddedLaunch||api.isEnabled===false?projectVersion:'未知') : api.runtimeVersion || projectVersion);
   if (development) return {installed,update:'开发版'};
   if (api.isEmbeddedLaunch || api.isEnabled===false) return {installed,update:'内置版'};
   // Use the release time in Beijing, independent of device locale and zone.

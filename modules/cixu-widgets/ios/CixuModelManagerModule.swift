@@ -171,6 +171,14 @@ public final class CixuModelManagerModule: Module {
     private let queue=DispatchQueue(label:"cixu.models",qos:.utility)
     public func definition() -> ModuleDefinition {
         Name("CixuModelManager")
+        // This reports the installed binary, not the current JS update version.
+        AsyncFunction("compatibility") { () -> [String:String] in
+            let info=Bundle.main.infoDictionary ?? [:]
+            return ["installed":info["CFBundleShortVersionString"] as? String ?? "",
+                "build":info["CFBundleVersion"] as? String ?? "",
+                "nativeApi":"2","learnerSchema":"3","modelContract":"1",
+                "runtime":"cixu-ios-n2-db3-m1"]
+        }.runOnQueue(queue)
         AsyncFunction("enabled") { CixuModels.enabled }.runOnQueue(queue)
         AsyncFunction("validate") { (json:String,signature:String) throws -> Bool in
             _=try CixuModels.validate(json,signature);return true

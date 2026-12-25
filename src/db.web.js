@@ -1,8 +1,9 @@
 'use strict';
+const {LEARNER_SCHEMA}=require('./compatibility');
 
 function open() {
   return new Promise((resolve,reject) => {
-    const request = indexedDB.open('cixu-ios-preview',3);
+    const request = indexedDB.open('cixu-ios-preview',LEARNER_SCHEMA);
     request.onupgradeneeded = () => {
       const db=request.result;
       if(!db.objectStoreNames.contains('learner')) db.createObjectStore('learner');

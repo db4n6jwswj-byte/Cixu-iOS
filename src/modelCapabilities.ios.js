@@ -13,6 +13,13 @@ const available=async module=>{
   try{return typeof module?.capability==='function'&&Boolean(await module.capability());}
   catch{return false;}
 };
+export async function nativeCompatibility(){
+  try{
+    if(typeof manager?.compatibility!=='function')return null;
+    const info=await manager.compatibility();
+    return typeof info?.installed==='string'&&info.installed?info:null;
+  }catch{return null;}
+}
 export async function modelCapabilities(){
   const capabilities=await Promise.all([available(voice),available(meaning)]);
   let externalModels=false;try{externalModels=!!await manager?.enabled?.();}catch{}

@@ -1,11 +1,19 @@
 'use strict';
 
 const SQLite = require('expo-sqlite');
+const {LEARNER_SCHEMA,checkSchema}=require('./compatibility');
 
 async function open() {
   const db = await SQLite.openDatabaseAsync('cixu-study.db');
-  await db.execAsync(`
-    PRAGMA journal_mode = WAL;
+  try{
+    const declared=await db.getFirstAsync('PRAGMA user_version');
+    checkSchema(declared?.user_version);
+  }catch(error){
+    try{await db.closeAsync?.();}catch{}
+    throw error;
+  }
+  await db.execAsync('PRAGMA journal_mode = WAL;');
+  await db.withExclusiveTransactionAsync(tx=>tx.execAsync(`
     CREATE TABLE IF NOT EXISTS learner (
       id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL, settings TEXT NOT NULL, deck TEXT NOT NULL
     );
@@ -20,7 +28,8 @@ async function open() {
       id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL,
       generation INTEGER NOT NULL, body TEXT
     );
-  `);
+    PRAGMA user_version = ${LEARNER_SCHEMA};
+  `));
   return db;
 }
 

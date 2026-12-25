@@ -1,0 +1,15 @@
+# Cixu 原生／功能／数据库兼容边界
+
+| 应用 | 原生接口 | 学习数据库 | 模型契约 | Expo runtime |
+|---|---:|---:|---:|---|
+| 原公开 2.16.0 及旧 IPA | 旧二进制实际能力 | 原始学习格式 | 以实际原生模块为准 | appVersion |
+| 本分支初期 2.17.0（未发布） | 1 | 无原子会话表 | 1 | 2.17.0 |
+| 本分支 2.17.1（须编译新 IPA；未发布） | 2 | 3 | 1 | cixu-ios-n2-db3-m1 |
+
+版本 2.17.1/build 6 不等于热更新版本。已运行的 JS 功能版本由其 bundle 定义；新版通过原生只读能力查询返回安装 IPA 的 CFBundleShortVersionString、CFBundleVersion、API/DB/模型契约和 runtime。旧二进制不存在对应方法时安全回退，不声称识别出未验证的构建号。Native app 的 runtime 由签名 IPA 构建时固定。
+
+SQLite `user_version` 接受 0–3，检查后在事务内添加会话表并标记 3。新版本拒绝打开比自身新的 schema，避免写坏；IndexedDB 使用 schema 3，并由浏览器拒绝旧版本打开新数据库。**原有 IPA 本身不懂这个保护，禁止在新库升级后用旧 IPA 覆盖安装作为回滚手段。** 升级前导出完整学习备份；原数据迁移前备份与事务失败回滚仍保留。用户级备份格式仍为原格式 v2，未把数据库 schema 3 当成导出格式版本；会话游标固化在设备的学习数据库中。
+
+仅在三维兼容矩阵完全保持不变、具备真实生产签名及正确 OTA 项目配置的情况下，才能单独发布业务逻辑更新。更改 Swift 原生 API、持久化结构或模型接口格式时必须更改对应边界与 runtime，重新编译 IPA。项目 `expo.extra.cixuCompatibility` 必须随同更新清单；新版主动检查手动查询清单，若声明缺失、runtime 不同或任一边界不匹配，在 fetch 前失败。冷启动依靠 Expo 的原生 runtime 校验及发布者构建时配置的更新签名，不能将 JS 检查替代签名。回滚到同一 runtime 的嵌入版不等于降级数据库或原生二进制。
+
+社区版继续 `updates.enabled:false`，未加入生产 URL、EAS projectId 或密钥。当前无权验证生产服务器/签名，未实际发布 OTA，也未进行 Xcode / iOS 真机测试。所有 npm 测试为本地 JS / SQLite / 构建配置验证。

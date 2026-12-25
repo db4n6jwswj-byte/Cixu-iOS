@@ -2,6 +2,8 @@ import React,{memo,useCallback,useLayoutEffect,useMemo,useRef,useState} from 're
 import {Alert,Platform,View,useWindowDimensions} from 'react-native';
 import * as Updates from 'expo-updates';
 import {checkManually,runningVersion,updateStatus,resourceChanges,appliedDiff} from './updatePolicy';
+import {nativeCompatibility} from './modelCapabilities';
+import {RUNTIME} from './compatibility';
 import {waitForWrites} from './storage';
 import {modes as hapticModes} from './feedbackPolicy';
 import {feedback,getCompletionSound,setCompletionSound} from './feedback';
@@ -436,7 +438,10 @@ const versionLine=[font({textStyle:'footnote'}),digit,lineLimit(),fixedSize({hor
 export function Settings({state,onDeck,onSearch,onAdd,onData,onAbout,onGoal,onLearning}) {
   const t=useTheme();
   const [chime,setChime]=useState(getCompletionSound);
-  const version=useMemo(()=>runningVersion(Updates,__DEV__,require('../app.json').expo.version),[]);
+  const [nativeInfo,setNativeInfo]=useState(null);
+  const featureVersion=require('../app.json').expo.version;
+  useLayoutEffect(()=>{let active=true;nativeCompatibility().then(info=>{if(active)setNativeInfo(info);});return()=>{active=false;};},[]);
+  const version=useMemo(()=>runningVersion(Updates,__DEV__,featureVersion,nativeInfo),[featureVersion,nativeInfo]);
   const {height,fontScale}=useWindowDimensions();
   const compact=height-t.top-t.bottom<842 || fontScale>1.05;
   // One translucent fill per section. The pressed state adds only a highlight.
@@ -481,6 +486,7 @@ export function Settings({state,onDeck,onSearch,onAdd,onData,onAbout,onGoal,onLe
       <Section header={heading('关于词序','About Cixu')} modifiers={[rowBackground]} footer={
         <VStack alignment="leading" spacing={4} modifiers={[stretch,foregroundStyle(t.muted),padding({bottom:8})]}>
           <Text modifiers={versionLine}>{'版本 '+version.installed+(!__DEV__&&Updates.isEnabled?'（'+version.update+'）':'')}</Text>
+          <Text modifiers={[...versionLine,font(typeStyle(t,{textStyle:'footnote'}))]}>{'功能 '+featureVersion+(nativeInfo?.build?' · 构建 '+nativeInfo.build:'')+' · '+(nativeInfo?.runtime||Updates.runtimeVersion||(__DEV__?RUNTIME:'原生兼容信息不可用'))}</Text>
           {!__DEV__&&Updates.isEnabled&&<Text modifiers={[...versionLine,font(typeStyle(t,{textStyle:'footnote'}))]}>相同资源可复用，有可用补丁时只下载代码差异。</Text>}
         </VStack>}>
         <ChoiceRow t={t} label="来源与鸣谢" icon="info.circle" onPress={()=>onAbout('credits')}/>
