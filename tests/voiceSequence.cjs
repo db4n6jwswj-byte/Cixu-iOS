@@ -18,7 +18,7 @@ function load(file,modules){
 }
 function device({live=false}={}){
   const slots=new Map(),players=[],spoken=[],modes=[];
-  let stops=0,reads=0;
+  let stops=0,reads=0,modelInterrupt=()=>{};
   class File {
     constructor(root,name){this.uri=name||root;}
     get exists(){return slots.has(this.uri);}
@@ -41,12 +41,13 @@ function device({live=false}={}){
     '../assets/Alba.json':{one:[0,3],two:[3,3]},'../assets/Alba.db':'words',
     './sentenceAudio':{sentenceAudio:s=>s==='One example.'?{id:'lines',asset:'lines',size:4,start:0,length:4}:null},
     './completionWave':{completionWave},'./voiceSequence':require('../src/voiceSequence'),
-    './modelCapabilities':{warmModels:async()=>live,synthesize:async(text,signal,allowGuess)=>{
+    './asyncResource':require('../src/asyncResource'),
+    './modelCapabilities':{registerModelAudioInterrupt:fn=>{modelInterrupt=fn;},warmModels:async()=>live,synthesize:async(text,signal,allowGuess)=>{
       if(!live||signal.aborted)return null;
       const f=new File('cache','live-'+text+'-'+String(allowGuess)+'.wav');f.writeSync(new Uint8Array(48));return f;
     }},
   });
-  return {ios,active,players,spoken,modes,slots,reads:()=>reads,stops:()=>stops};
+  return {ios,active,players,spoken,modes,slots,reads:()=>reads,stops:()=>stops,modelTransition:()=>modelInterrupt()};
 }
 test('silent prewarm reuses clips, preserves pitch and chains on completion rather than start',async()=>{
   const d=device(),steps=[];
@@ -146,4 +147,15 @@ test('live Alba is opt-in, prefers synthesis for a recorded word and falls back 
   await tick();assert.equal(defaultIos.reads(),1);
   assert.match(defaultIos.players[0].uri,/cixu-voice/);
   defaultIos.players[0].fire({didJustFinish:true});assert.equal(await ordinary,'alba');
+});
+
+test('changing or releasing a model interrupts active playback and cleans temporary audio',async()=>{
+  const d=device({live:true});
+  const current=d.ios.say('one','alba-live');
+  await tick();assert.equal(d.players.length,1);
+  const generated=d.players[0].uri;
+  d.modelTransition();
+  assert.equal(await current,null);
+  assert.equal(d.players[0].released,true);
+  assert.equal(d.slots.has(generated),false);
 });

@@ -6,36 +6,41 @@ import {createModelDownloads} from './modelDownloads';
 
 export function ModelSettings({onClose}){
   const t=useTheme(), downloads=useRef(createModelDownloads()).current;
-  const mounted=useRef(true), running=useRef(false);
+  const mounted=useRef(true), running=useRef(false), installing=useRef(false);
+  const lifecycle=useRef(0), refreshRequest=useRef(0);
   const [caps,setCaps]=useState(null), [versions,setVersions]=useState({voice:[],meaning:[]});
   const [json,setJson]=useState(''),[signature,setSignature]=useState('');
   const [busy,setBusy]=useState(false),[progress,setProgress]=useState(0),[message,setMessage]=useState('');
   const refresh=async()=>{
+    const epoch=lifecycle.current, request=++refreshRequest.current;
     const next=await modelCapabilities();
     const [voice,meaning]=await Promise.all([downloads.versions('voice'),downloads.versions('meaning')]);
-    if(mounted.current){setCaps(next);setVersions({voice,meaning});}
+    if(mounted.current&&epoch===lifecycle.current&&request===refreshRequest.current){setCaps(next);setVersions({voice,meaning});}
   };
   useEffect(()=>{
-    mounted.current=true;void refresh();
+    mounted.current=true;lifecycle.current++;void refresh();
     const watcher=AppState.addEventListener('change',state=>{if(state!=='active')void downloads.pause();});
-    return ()=>{mounted.current=false;watcher.remove();void downloads.pause();};
+    return ()=>{mounted.current=false;lifecycle.current++;refreshRequest.current++;watcher.remove();if(installing.current)void downloads.pause();};
   },[]);
   const act=async fn=>{
     if(running.current)return;
     running.current=true;setBusy(true);setMessage('');
-    try{await fn();}catch(e){if(mounted.current)setMessage(e.message||'模型操作失败，原版本未改变。');}
-    finally{running.current=false;if(mounted.current){setBusy(false);void refresh();}}
+    const epoch=lifecycle.current, live=()=>mounted.current&&lifecycle.current===epoch;
+    try{await fn(live);}catch(e){if(live())setMessage(e.message||'模型操作失败，原版本未改变。');}
+    finally{running.current=false;if(live()){setBusy(false);void refresh();}}
   };
-  const install=()=>act(async()=>{
-    setProgress(0);
+  const install=()=>act(async live=>{
+    setProgress(0);installing.current=true;
+    try{
     const ok=await downloads.install(json,signature.trim(),p=>{
-      if(mounted.current)setProgress(Math.floor(Math.min(100,p.received*100/p.total)));
+      if(live())setProgress(Math.floor(Math.min(100,p.received*100/p.total)));
     });
-    if(mounted.current)setMessage(ok?'已验证并切换到新模型。':'下载已暂停；重新安装可继续。');
+    if(live())setMessage(ok?'已验证并切换到新模型。':'下载已暂停；重新安装可继续。');
+    }finally{installing.current=false;}
   });
-  const select=(kind,version)=>act(async()=>{
+  const select=(kind,version)=>act(async live=>{
     const ok=await downloads.select(kind,version);
-    if(mounted.current)setMessage(ok?'模型已切换。':'当前安装包不支持该操作。');
+    if(live())setMessage(ok?'模型已切换。':'当前安装包不支持该操作。');
   });
   return <KeyboardAvoidingView behavior={Platform.OS==='ios'?'padding':'height'} style={{flex:1}}>
     <View style={{flexDirection:'row',alignItems:'center',padding:12}}>
@@ -47,7 +52,7 @@ export function ModelSettings({onClose}){
       <SectionTitle>原生能力</SectionTitle>
       <Label>本地语音：{caps==null?'检查中':caps.voice?'已提供模型接口':'系统朗读回退'}</Label>
       <Label>语义搜索：{caps==null?'检查中':caps.meaning?'已提供模型接口':'现有离线词典回退'}</Label>
-      <Action title="释放模型内存" onPress={()=>act(async()=>{await releaseModels();setMessage('已释放，下一次使用时重新加载。');})} disabled={busy}/>
+      <Action title="释放模型内存" onPress={()=>act(async live=>{await releaseModels();if(live())setMessage('已释放，下一次使用时重新加载。');})} disabled={busy}/>
       {caps?.externalModels?<><SectionTitle>签名模型更新</SectionTitle>
       <Label style={{color:t.muted}}>仅接受安装包中固定发布者签署的兼容模型清单。旧模型会保留，验证失败不会切换。</Label>
       <TextInput accessibilityLabel="已签名模型清单原始 JSON" value={json} onChangeText={setJson} multiline editable={!busy} autoCapitalize="none" autoCorrect={false}

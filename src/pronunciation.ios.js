@@ -6,7 +6,8 @@ import * as Speech from 'expo-speech';
 import {sentenceAudio} from './sentenceAudio';
 import {createNarrator,boundedWait} from './voiceSequence';
 import {completionWave} from './completionWave';
-import {synthesize,warmModels} from './modelCapabilities';
+import {synthesize,warmModels,registerModelAudioInterrupt} from './modelCapabilities';
+import {awaitResource} from './asyncResource';
 
 /** @type {Record<string, number[]>} */
 const index=require('../assets/Alba.json');
@@ -121,14 +122,9 @@ function release(player){
   try{player?.release?.();}catch{}
 }
 async function syntheticEntry(text,signal,guessUnknown) {
-  // Keep late CoreML results out of the current playback and clean the files.
-  let keep=true;
-  const pending=synthesize(text,signal,guessUnknown).then(file=>{
-    if(file&&!keep){try{file.delete();}catch{};return null;}
-    return file;
+  const file=await awaitResource(child=>synthesize(text,child,guessUnknown),{
+    signal,timeout:2500,dispose:late=>{try{late.delete();}catch{}},
   });
-  const file=await boundedWait(pending,2500,signal);
-  keep=false;
   return file?{file,key:file.uri,id:'synth',slot:-1,temporary:true}:null;
 }
 async function playLocal(text,rate,signal,probe,choice='alba'){
@@ -200,6 +196,7 @@ const narrator=createNarrator({speech:Speech,prepare:configure,voice,playLocal,p
 export const say=narrator.say;
 export const saySequence=narrator.saySequence;
 export function stopVoice(){previewGeneration++;narrator.stopVoice();}
+registerModelAudioInterrupt?.(stopVoice);
 export async function probeVoice(text){return __DEV__?narrator.probe(text):null;}
 
 export async function playCompletionSound(){

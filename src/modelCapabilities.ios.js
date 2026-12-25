@@ -3,8 +3,12 @@ import {File,Paths} from 'expo-file-system';
 import {lookup} from './dictionary';
 import {read,signs} from './transcription';
 import {voicePhonetic} from './voicePhonetic';
+import {createModelRuntime} from './modelRuntime';
 const voice=requireOptionalNativeModule('CixuVoice'), meaning=requireOptionalNativeModule('CixuMeaning'), manager=requireOptionalNativeModule('CixuModelManager');
-let speechBusy=false, searchBusy=false, serial=0, started=0;
+const runtime=createModelRuntime();
+let serial=0, cleaned=false, audioInterrupt=()=>{};
+export function registerModelAudioInterrupt(interrupt){audioInterrupt=interrupt;}
+function stopModelAudio(){try{audioInterrupt();}catch{}}
 const available=async module=>{
   try{return typeof module?.capability==='function'&&Boolean(await module.capability());}
   catch{return false;}
@@ -14,45 +18,75 @@ export async function modelCapabilities(){
   let externalModels=false;try{externalModels=!!await manager?.enabled?.();}catch{}
   return {voice:capabilities[0],meaning:capabilities[1],externalModels};
 }
-export async function releaseModels(){
-  started++;
-  await Promise.allSettled([voice?.release?.(),meaning?.release?.()]);
+// The transition gate is closed immediately, before native release is
+// scheduled. Inference finishing after a switch is discarded by its lease.
+async function nativeRelease(){
+  await Promise.allSettled([
+    Promise.resolve().then(()=>voice?.release?.()),
+    Promise.resolve().then(()=>meaning?.release?.()),
+  ]);
 }
-export async function warmModels(){
-  try{return !!await voice?.prepare?.();}catch{return false;}
+export function withModelTransition(action){
+  stopModelAudio();
+  return runtime.transition(async()=>{
+    await nativeRelease();
+    try{return await action();}finally{await nativeRelease();}
+  });
+}
+export function releaseModels(){
+  stopModelAudio();
+  return runtime.transition(nativeRelease);
+}
+function cleanOldSynthesis(){
+  if(cleaned)return;
+  try{
+    // Only app-generated temporary synthesis files older than an hour.
+    const before=Date.now()-3600000;
+    for(const file of Paths.cache.list()){
+      if(file instanceof File&&/^cixu-synth-\d+-\d+\.wav$/.test(file.name)&&file.modificationTime&&file.modificationTime<before)discard(file);
+    }
+    cleaned=true;
+  }catch{/* Cache enumeration is optional, never block audio. */}
+}
+export function warmModels(){
+  cleanOldSynthesis();
+  return runtime.run('voice',async current=>current()&&!!await voice?.prepare?.(),false);
 }
 export function warmMeaning(){
-  try{return Promise.resolve(meaning?.prepare?.()).then(Boolean).catch(()=>false);}catch{return Promise.resolve(false);}
+  return runtime.run('meaning',async current=>current()&&!!await meaning?.prepare?.(),false);
 }
-export async function semanticWords(text,limit=10){
-  if(searchBusy||typeof meaning?.headwords!=='function'||!text||text.length>120)return [];
-  searchBusy=true;
-  try{
+export function semanticWords(text,limit=10){
+  if(typeof meaning?.headwords!=='function'||!text||text.length>120)return Promise.resolve([]);
+  return runtime.run('meaning',async current=>{
+    if(!current())return [];
     const words=await meaning.headwords(text,Math.max(1,Math.min(30,limit)));
     return Array.isArray(words)?[...new Set(words.filter(w=>typeof w==='string'&&w.length<=150))]:[];
-  }catch{return [];} finally{searchBusy=false;}
+  },[]);
 }
-export async function synthesize(text,signal,guessUnknown=false){
-  if(speechBusy||typeof voice?.speak!=='function'||!text||text.length>600||signal.aborted)return null;
-  speechBusy=true;
-  const generation=started;
-  const file=new File(Paths.cache,'cixu-synth-'+Date.now()+'-'+(++serial)+'.wav');
-  let kept=false;
-  try{
-    const seen=new Map();
-    const phonetic=async word=>{
-      if(signal.aborted||generation!==started)throw Error('朗读已取消');
-      if(!seen.has(word))seen.set(word,voicePhonetic(word,(await lookup(word,[]))?.phonetic||''));
-      return seen.get(word);
-    };
-    const sounds=await read(text,phonetic,{guessUnknown});
-    if(!sounds||signal.aborted||generation!==started)return null;
-    const input=signs(sounds);
-    if(!input||input.length<4||input.length>1500)return null;
-    const ok=await voice.speak(input,file.uri);
-    if(!ok||signal.aborted||generation!==started||!file.exists||file.size<=44)return null;
-    kept=true;return file;
-  }catch{return null;}finally{
-    speechBusy=false;if(!kept){try{if(file.exists)file.delete();}catch{}}
-  }
+const discard=file=>{try{if(file?.exists)file.delete();}catch{}};
+export function synthesize(text,signal,guessUnknown=false){
+  if(typeof voice?.speak!=='function'||!text||text.length>600||signal.aborted)return Promise.resolve(null);
+  return runtime.run('voice',async current=>{
+    if(!current()||signal.aborted)return null;
+    // File creation is inside the guarded work; a constructor error cannot
+    // leave the lane permanently busy.
+    cleanOldSynthesis();
+    const file=new File(Paths.cache,'cixu-synth-'+Date.now()+'-'+(++serial)+'.wav');
+    let kept=false;
+    try{
+      const seen=new Map();
+      const phonetic=async word=>{
+        if(signal.aborted||!current())throw Error('朗读已取消');
+        if(!seen.has(word))seen.set(word,voicePhonetic(word,(await lookup(word,[]))?.phonetic||''));
+        return seen.get(word);
+      };
+      const sounds=await read(text,phonetic,{guessUnknown});
+      if(!sounds||signal.aborted||!current())return null;
+      const input=signs(sounds);
+      if(!input||input.length<4||input.length>1500)return null;
+      const ok=await voice.speak(input,file.uri);
+      if(!ok||signal.aborted||!current()||!file.exists||file.size<=44)return null;
+      kept=true;return file;
+    }finally{if(!kept)discard(file);}
+  },null,discard);
 }

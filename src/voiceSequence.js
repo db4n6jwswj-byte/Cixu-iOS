@@ -46,6 +46,7 @@ function createNarrator({speech,prepare,voice,playLocal,prime,active,quiet}) {
       // A missing platform callback must not permanently lock a replay button.
       const timer=setTimeout(cancel,Math.max(8000,3000+text.length*180/rate));
       signal.addEventListener('abort',cancel);
+      if(signal.aborted){finish(false);return;}
       try {
         speech.speak(text,{language,voice:identifier,rate,useApplicationAudioSession:true,
           onDone:()=>finish(true),onStopped:()=>finish(false),
