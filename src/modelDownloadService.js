@@ -39,6 +39,7 @@ function createModelDownloadService({manager,fs,transition=fn=>fn(),idleTimeout=
       if(!alive(job))return false;
       if(await fs.getFreeDiskStorageAsync()<needed+32*1024*1024)throw Error('可用空间不足');
       const report=progress=>{if(alive(job))try{onProgress(progress);}catch{}};
+      if(completed>0)report({received:completed,total:m.total,path:''});
       for(const f of m.files){
         if(!alive(job))return false;
         if(valid.has(f.path))continue;

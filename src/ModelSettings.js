@@ -35,9 +35,14 @@ export function ModelSettings({onClose}){
     const ok=await downloads.install(json,signature.trim(),p=>{
       if(live())setProgress(Math.floor(Math.min(100,p.received*100/p.total)));
     });
-    if(live())setMessage(ok?'已验证并切换到新模型。':'下载已暂停；重新安装可继续。');
+    if(live())setMessage(ok?'已验证并切换到新模型。':'下载已停止；完整校验的文件保留，有可用断点数据时可续传。');
     }finally{installing.current=false;}
   });
+  const pause=async()=>{
+    const epoch=lifecycle.current;
+    let ok=false;try{ok=await downloads.pause();}catch{}
+    if(!ok&&mounted.current&&epoch===lifecycle.current)setMessage('当前可能正在最终校验或切换，暂不能暂停。');
+  };
   const select=(kind,version)=>act(async live=>{
     const ok=await downloads.select(kind,version);
     if(live())setMessage(ok?'模型已切换。':'当前安装包不支持该操作。');
@@ -60,10 +65,10 @@ export function ModelSettings({onClose}){
       <TextInput accessibilityLabel="Ed25519 签名 Base64" value={signature} onChangeText={setSignature} multiline editable={!busy} autoCapitalize="none" autoCorrect={false}
         placeholder="粘贴签名 Base64" style={{minHeight:60,padding:12,borderRadius:14,color:t.ink,backgroundColor:t.soft}}/>
       <Action title="验证并下载" primary onPress={install} disabled={busy||!json||!signature}/>
-      {busy?<><Label accessibilityLiveRegion="polite">下载进度：{progress}%</Label><Action title="暂停下载" onPress={()=>downloads.pause()}/></>:null}
+      {busy&&installing.current?<><Label accessibilityLiveRegion="polite">下载进度：{progress}%</Label><Action title="暂停下载" onPress={pause}/></>:busy?<Label accessibilityLiveRegion="polite">正在处理模型资源…</Label>:null}
       {['voice','meaning'].map(kind=><View key={kind} style={{gap:8}}>
         <SectionTitle>{kind==='voice'?'语音模型版本':'语义模型版本'}</SectionTitle>
-        <Action title="切换到内置模型" onPress={()=>select(kind,'')} disabled={busy}/>
+        <Action title={kind==='voice'?'切回内置或录音回退':'切换到内置模型'} onPress={()=>select(kind,'')} disabled={busy}/>
         {versions[kind].map(version=><Action key={version} title={'使用 '+version} onPress={()=>select(kind,version)} disabled={busy}/>)}
       </View>)}
       </>:<Label style={{color:t.muted}}>外部模型更新未启用：需要重新编译带有可信发布者公钥的 IPA。内置模型及原有功能不受影响。</Label>}

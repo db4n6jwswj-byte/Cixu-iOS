@@ -177,3 +177,10 @@ test('native pause failure cancels the transfer, then frees download ownership',
   assert.equal(await pause,true);assert.equal(await running,false);
   assert.ok(f.tasks[0].cancelled>=1);assert.equal(await f.service.select('voice','prior'),true);
 });
+
+
+test('existing verified staged bytes are reported before successful installation',async()=>{
+  const f=fixture();f.verified.add(f.file.path);
+  assert.equal(await f.service.install(f.json,'sig',p=>f.progress.push(p)),true);
+  assert.deepEqual(f.progress,[{received:f.file.size,total:f.file.size,path:''}]);assert.equal(f.tasks.length,0);
+});
