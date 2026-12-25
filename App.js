@@ -14,6 +14,7 @@ import {Studio,WordPractice} from './src/Studio';
 import {DailyRecommendation} from './src/DailyRecommendation';
 import {dailyPracticeCard} from './src/dailyWord';
 import {FestivalMotionContext} from './src/seasonal';
+import {MotionVisibilityContext} from './src/MotionVisibility';
 import {DayCards} from './src/DayCards';
 import {ReviewAgenda} from './src/ReviewOutlook';
 import {CardPanel} from './src/CardReading';
@@ -643,7 +644,7 @@ function AppContent() {
   // them as they are, and bring them up to date once when it ends.
   const pages=useRef(live);
   if (!studying) pages.current=live;
-  return <View collapsable={false} style={[styles.root,{backgroundColor:t.paper}]}>
+  return <MotionVisibilityContext.Provider value={foreground}><View collapsable={false} style={[styles.root,{backgroundColor:t.paper}]}>
     <StatusBar style={t.dark?'light':'dark'}/>
     {state&&<Preparation state={state} idle={route===0&&!studying&&!search&&sheet.phase==='idle'&&foreground}/>}
     {!state?<View style={styles.loading}>
@@ -653,11 +654,14 @@ function AppContent() {
     </View>:<Animated.View style={[styles.root,{opacity:cover.interpolate({inputRange:[0,.99,1],outputRange:[1,1,0]})}]}
       pointerEvents={studying?'none':'auto'} accessibilityElementsHidden={studying}
       importantForAccessibility={studying?'no-hide-descendants':'auto'}>
-      <FestivalMotionContext.Provider value={route===0&&!studying&&!search&&sheet.phase==='idle'&&foreground}>
-        {pages.current}
-      </FestivalMotionContext.Provider>
+      <MotionVisibilityContext.Provider value={!studying&&!search&&sheet.phase==='idle'&&foreground}>
+        <FestivalMotionContext.Provider value={route===0&&!studying&&!search&&sheet.phase==='idle'&&foreground}>
+          {pages.current}
+        </FestivalMotionContext.Provider>
+      </MotionVisibilityContext.Provider>
     </Animated.View>}
-    {state&&<StudyLayer visible={studying&&!!round} cover={cover}><View style={styles.root} {...studyPull.panHandlers}>
+    {state&&<MotionVisibilityContext.Provider value={studying&&!!round&&!search&&!activeSheet&&foreground}>
+      <StudyLayer visible={studying&&!!round} cover={cover}><View style={styles.root} {...studyPull.panHandlers}>
       <Scene/>
       <View style={styles.study}>
         {current?<Study {...{state,busy,notebookDeck,addFromExample,onPriority}} card={current} {...progress(round)}
@@ -667,7 +671,7 @@ function AppContent() {
           round?<Finish {...{round,state,busy}} onDaily={dailyCards} onHome={leave} onMore={()=>begin(more.mode)} moreTitle={more?actionTitle(more):''}
             onPractice={()=>{if (writing.current) return;setRound(practiceMisses(round),()=>{feedback('start');blockedUntil.current=performance.now()+doubleTap;});}} onUndo={undo} onDetail={detail} onSpeak={speak}/>:null}
       </View>
-    </View></StudyLayer>}
+    </View></StudyLayer></MotionVisibilityContext.Provider>}
     {floatingSearch&&state&&<SearchSheet panel={panel} open={search} {...{state,busy,notebookDeck,addFromSearch,undoSearchAdd,onPriority}} onSpeak={speak}
       onDetail={detail} onClose={closeSearch} active={search&&!activeSheet}/>}
     <Toast text={activeSheet?'':message}/>
@@ -688,7 +692,7 @@ function AppContent() {
         <SheetStage depth={stack.length} busy={busy} back={close}>{renderSheet()}</SheetStage>
       </CardPanel>}
     </Modal>}
-  </View>;
+  </View></MotionVisibilityContext.Provider>;
 }
 
 export default function App() {

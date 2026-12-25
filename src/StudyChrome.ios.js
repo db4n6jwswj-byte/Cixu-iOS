@@ -137,7 +137,7 @@ export function Header({
         </HStack>
       </VStack>
     </Host>
-    <StudyTrack {...{index,completed,total,reduced}} color={accent} />
+    <StudyTrack {...{index,completed,total,reduced}} color={accent} theme={t}/>
     </View>
   );
 }

@@ -6,7 +6,8 @@ import { StudyTrack } from './StudyPixels';
 import {gradeOptions as optionsForGrade} from './gradePresentation';
 
 export function Header({ card, index, total, title, completed, revealed, onBack, onUndo, canUndo, onFamiliar, busy, reduced }) {
-  const { body, mono, pixel, ink, muted, accent } = useTheme();
+  const t=useTheme();
+  const { body, mono, pixel, ink, muted, accent } = t;
   return (
     <View style={styles.header}>
       <View style={styles.headerRow}>
@@ -52,7 +53,7 @@ export function Header({ card, index, total, title, completed, revealed, onBack,
           </Glass>
         </Pressable>:<View style={styles.icon}/>}
       </View>
-      <StudyTrack {...{ index, completed, total, reduced }} color={accent} />
+      <StudyTrack {...{ index, completed, total, reduced }} color={accent} theme={t}/>
     </View>
   );
 }

@@ -16,6 +16,8 @@ import {GlassView, isLiquidGlassAvailable} from 'expo-glass-effect';
 import {BlurView} from 'expo-blur';
 import {PixelGlyph,PixelShine} from './PixelGlyph';
 import {PixelKey} from './PixelKey';
+import {MotionVisibilityContext} from './MotionVisibility';
+import {themeMotion,movingAllowed} from './themeMotion';
 import {pixelMark} from './pixelMarks';
 import {SvgXml} from 'react-native-svg';
 import {feedback,setFeedbackMode} from './feedback';
@@ -225,7 +227,7 @@ export function Glass({children=null,style=undefined,radius=25,tint=undefined,to
         tintColor={recipe.native} style={surface}/> :
       <BlurView pointerEvents="none" tint={t.dark?'systemThinMaterialDark':'systemThinMaterialLight'} intensity={recipe.blur}
         style={[surface,{overflow:'hidden',backgroundColor:recipe.back}]}/>}
-    {!t.reduceGlass&&(action&&radius>=21||tone==='field')&&<PixelShine field={!action}/>}
+    {!t.reduceGlass&&radius>=18&&['action','field','lens','control'].includes(tone)&&<PixelShine field={tone==='field'} compact={tone==='lens'||tone==='control'}/>}
     {children}
   </View>;
 }
@@ -297,10 +299,26 @@ export function Scene({home=false,readingList=false,route=0}) {
 }
 
 export function Progress({value,label}) {
-  const t=useTheme();
-  if (apple) return <apple.Progress {...{t,value,label}}/>;
-  return <View style={{flex:1,height:3,backgroundColor:t.subtle,borderRadius:3}}>
-    <View style={{height:3,backgroundColor:t.accent,borderRadius:3,width:(value*100)+'%'}}/>
+  const t=useTheme(),visible=useContext(MotionVisibilityContext),recipe=themeMotion(t);
+  const level=Math.max(0,Math.min(1,Number.isFinite(value)?value:0));
+  const amount=useRef(new Animated.Value(1)).current,previous=useRef(level);
+  const active=movingAllowed(t,visible);
+  useEffect(()=>{
+    const changed=level>previous.current;previous.current=level;
+    amount.stopAnimation?.();amount.setValue(1);
+    // Only a real rise in the committed daily count gets this restrained
+    // light acknowledgement. It cannot replay when a covered page returns.
+    if(!active||!changed)return;
+    amount.setValue(.82);
+    const pulse=Animated.timing(amount,{toValue:1,duration:recipe.progress,
+      easing:Easing.out(Easing.cubic),useNativeDriver:!web,isInteraction:false});
+    pulse.start();
+    return ()=>pulse.stop();
+  },[amount,level,active,recipe]);
+  if (apple) return <Animated.View style={{flex:1,height:18,opacity:amount}}><apple.Progress {...{t,value:level,label}}/></Animated.View>;
+  return <View accessible accessibilityRole="progressbar" accessibilityLabel={label} accessibilityValue={{min:0,max:100,now:Math.round(level*100)}}
+    style={{flex:1,height:3,backgroundColor:t.subtle,borderRadius:3}}>
+    <Animated.View style={{height:3,backgroundColor:t.accent,borderRadius:3,width:(level*100)+'%',opacity:amount}}/>
   </View>;
 }
 

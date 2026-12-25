@@ -6,6 +6,8 @@ import {FestivalStamp} from './FestivalStamp';
 import {gradeLabel} from './gradePresentation';
 import {cardById} from './learningIndex';
 import {finishRowMotion} from './finishMotion';
+import {themeMotion,movingAllowed} from './themeMotion';
+import {MotionVisibilityContext} from './MotionVisibility';
 import {missedItems} from './round';
 import {feedback} from './feedback';
 import {commonMeaning} from './meaningGuide';
@@ -62,14 +64,19 @@ export function Finish({round,state,onHome,onMore,onUndo,onDetail,onSpeak,busy,m
   const switched=useRef(-Infinity);
   const turn=value=>{switched.current=performance.now();setInSpelling(value);};
   const steady=action=>(...args)=>performance.now()-switched.current>=350?action(...args):false;
-  const arrival=useRef(new Animated.Value(t.lessMotion?1:0)).current;
+  const recipe=themeMotion(t),visible=React.useContext(MotionVisibilityContext);
+  const moving=movingAllowed(t,visible);
+  const arrived=useRef(false),arrival=useRef(new Animated.Value(moving?0:1)).current;
   useLayoutEffect(()=>{
-    if (t.lessMotion) {arrival.setValue(1);return;}
-    const settle=Animated.timing(arrival,{toValue:1,duration:356,
+    if (!moving||arrived.current) {arrived.current=true;arrival.setValue(1);return;}
+    // The summary mounts only after the saved round is complete. Returning
+    // from another panel or the background never replays completion.
+    arrived.current=true;
+    const settle=Animated.timing(arrival,{toValue:1,duration:recipe.finish,
       easing:Easing.out(Easing.cubic),useNativeDriver:Platform.OS!=='web'});
     settle.start();
     return ()=>settle.stop();
-  },[arrival,t.lessMotion]);
+  },[arrival,moving,recipe]);
   const results=new Map(round.answers.map(a=>[a.id,a.grade]));
   const cards=[...results.keys()].map(id=>cardById(state,id)).filter(Boolean);
   const options=cards.filter(c=>results.get(c.id)!==0);
@@ -121,7 +128,7 @@ export function Finish({round,state,onHome,onMore,onUndo,onDetail,onSpeak,busy,m
       contentContainerStyle={[styles.content,{paddingBottom:compact&&!active?Math.max(t.bottom+4,10):Math.max(t.bottom+8,24)}]}>
       {active?<View style={[styles.group,{paddingTop:roomy?18:4}]}>
         <StudyTrack index={spelling} completed={spelling+Number(checked)} total={options.length}
-          reduced={t.lessMotion} color={t.accent} label="拼写进度"/>
+          reduced={t.lessMotion} color={t.accent} label="拼写进度" theme={t}/>
         <Label accessibilityRole="header" style={styles.prompt}>{checked?spellingMeaning:maskAnswer(spellingMeaning,active.word).masked}</Label>
         {prompt?<Label style={{fontFamily:t.serif,fontSize:18,lineHeight:26,color:t.muted}}>{prompt}</Label>:null}
         <Glass tone="field" radius={23}>
@@ -149,7 +156,7 @@ export function Finish({round,state,onHome,onMore,onUndo,onDetail,onSpeak,busy,m
           <View style={[styles.done,compact&&{marginBottom:3}]}>
             <Animated.View pointerEvents="none" style={{
               opacity:arrival,
-              transform:[{scale:arrival.interpolate({inputRange:[0,.72,1],outputRange:[.67,1.09,1]})}],
+              transform:[{scale:arrival.interpolate({inputRange:[0,.72,1],outputRange:[.94,1.025,1]})}],
             }}>
               <Glass tone="lens" radius={21} style={{height:42,width:42,justifyContent:'center',alignItems:'center'}}>
                 {t.festival?<View><FestivalStamp id={t.festival.id} dark={t.dark} size={30}/></View>:
@@ -165,8 +172,8 @@ export function Finish({round,state,onHome,onMore,onUndo,onDetail,onSpeak,busy,m
           </Label>
           <View style={{marginTop:roomy?25:compact?6:14}}>
             {cards.map((c,i)=><Animated.View key={c.id} style={{
-              opacity:arrival.interpolate({inputRange:[0,finishRowMotion(i,cards.length).start,1],outputRange:[.28,.28,1]}),
-              transform:[{translateY:arrival.interpolate({inputRange:[0,1],outputRange:[finishRowMotion(i,cards.length).offset,0]})}],
+              opacity:arrival.interpolate({inputRange:[0,finishRowMotion(i,cards.length).start,1],outputRange:[.72,.72,1]}),
+              transform:[{translateY:arrival.interpolate({inputRange:[0,1],outputRange:[Math.min(8,finishRowMotion(i,cards.length).offset*.38),0]})}],
             }}><Pressable style={({pressed})=>[styles.result,roomy&&styles.roomy,compact&&styles.compact,pressed&&pressedText]}
               onPress={steady(()=>onDetail(c))} accessibilityRole="button">
               <View style={styles.entry}>

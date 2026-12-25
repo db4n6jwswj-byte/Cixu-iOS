@@ -166,7 +166,7 @@ export function Home({state,plan,onStart,onEndPractice,onSearch,onDeck,onBook,on
       example={sentence?<PreviewLine text={sentence.en} word={first.word} t={t} mini={mini} lines={lines}
         style={{textAlign:t.scene.id==='cape'?'center':'left',fontFamily:t.latin}}/>:
         !first?<Label style={[styles.preview,{color:t.muted}]}>{hint}</Label>:null}/>:<>
-    <View style={{height:mini?20:Math.min(142,height*.16),flexGrow:1,flexShrink:1}}/>
+    <View style={{height:mini?12:Math.min(108,height*.12),flexShrink:1}}/>
     <View style={styles.homeContent}>
       {apple?<apple.Today t={t} date={shortDate+'  周'+dayNames[date.getDay()]} shortDate={shortDate}
         learn={data.count.learn} goal={goal} due={plan.review.left} onPress={()=>onRoute(2)}/>:
@@ -205,6 +205,7 @@ export function Home({state,plan,onStart,onEndPractice,onSearch,onDeck,onBook,on
           <Label style={{color:t.accent,fontSize:15}}>结束重练</Label>
         </Pressable>}
     </View>
+    <View pointerEvents="none" style={{flexGrow:1,minHeight:mini?0:12}}/>
     </>}
   </View>;
 }

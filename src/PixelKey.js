@@ -1,41 +1,45 @@
-import React,{useEffect,useMemo,useRef,useState} from 'react';
+import React,{useContext,useEffect,useMemo,useRef,useState} from 'react';
 import {Animated,Easing,Platform,Pressable} from 'react-native';
 import {PixelSurface} from './PixelSurface';
 import {keyDown,pressKey} from './feedback';
+import {MotionVisibilityContext} from './MotionVisibility';
+import {themeMotion,movingAllowed} from './themeMotion';
 
 const native=Platform.OS!=='web';
-const down={toValue:1,duration:58,easing:Easing.out(Easing.quad),useNativeDriver:native,isInteraction:false};
-const up={toValue:0,mass:.56,stiffness:530,damping:21,restDisplacementThreshold:.003,
-  restSpeedThreshold:.08,useNativeDriver:native,isInteraction:false};
+const down=duration=>({toValue:1,duration,easing:Easing.out(Easing.quad),useNativeDriver:native,isInteraction:false});
+const up=duration=>({toValue:0,duration,easing:Easing.out(Easing.cubic),useNativeDriver:native,isInteraction:false});
 
 // Pressability can deliver a delayed onPressOut on iOS. Settle on the actual
 // commit too, and let an exceptionally short tap finish its first few frames.
-function useTravel(reduced,disabled){
+function useTravel(reduced,disabled,active,recipe){
   const [amount]=useState(()=>new Animated.Value(0));
-  const phase=useRef('idle');
+  const phase=useRef('idle'),generation=useRef(0);
   useEffect(()=>{
+    generation.current++;
     phase.current='idle';
+    amount.stopAnimation?.();
     amount.setValue(0);
-    return ()=>amount.stopAnimation();
-  },[amount,reduced]);
+    return ()=>{generation.current++;amount.stopAnimation?.();};
+  },[amount,reduced,active,recipe]);
   // A save can disable the action just after release. Do not snap its
   // moving cap back to the top when the busy state arrives.
   useEffect(()=>{if(disabled)release();},[disabled]);
   function lift(){
     phase.current='idle';
     if(reduced)amount.setValue(0);
-    else Animated.spring(amount,up).start();
+    else Animated.timing(amount,up(recipe.release)).start();
   }
   function push(){
-    if(disabled)return;
+    if(disabled||!active)return;
     if(reduced){
       phase.current='held';
       amount.setValue(1);
       return;
     }
     phase.current='down';
-    Animated.timing(amount,down).start(({finished})=>{
-      if(!finished)return;
+    const token=++generation.current;
+    Animated.timing(amount,down(recipe.press)).start(({finished})=>{
+      if(!finished||generation.current!==token)return;
       if(phase.current==='tap')lift();
       else if(phase.current==='down')phase.current='held';
     });
@@ -54,12 +58,15 @@ function useTravel(reduced,disabled){
  * children:any,ownFeedback?:boolean}} props */
 export function PixelKey({t,label,hint,disabled=false,onPress,tone='control',tint,
   compact=false,style,faceStyle,children,ownFeedback=false}){
-  const reduced=!!t.lessMotion;
+  const active=useContext(MotionVisibilityContext);
+  const recipe=themeMotion(t);
+  const reduced=!movingAllowed(t,active);
   const depth=compact||tone!=='action'?2:3;
-  const {amount,push,release}=useTravel(reduced,disabled);
+  const {amount,push,release}=useTravel(reduced,disabled,active,recipe);
   const stroke=useRef(null);
+  useEffect(()=>{if(!active)stroke.current=null;},[active]);
   function contact(){
-    if(disabled)return;
+    if(disabled||!active)return;
     stroke.current=keyDown();
     push();
   }
@@ -74,12 +81,18 @@ export function PixelKey({t,label,hint,disabled=false,onPress,tone='control',tin
     const token=stroke.current;
     stroke.current=null;
     release();
-    if(!disabled)pressKey(()=>onPress(event),!ownFeedback,token);
+    if(!disabled&&active)pressKey(()=>onPress(event),!ownFeedback,token);
   }
   const motion=useMemo(()=>reduced?
     {opacity:amount.interpolate({inputRange:[0,1],outputRange:[1,.78]})}:
     {transform:[{translateY:Animated.multiply(amount,depth)}]},[amount,reduced,depth]);
   const shape={t,tone,tint,compact,depth};
+  const facet=recipe.facet;
+  const reflection=facet==='center'?/** @type {const} */({left:'50%',marginLeft:-9,top:7}):facet==='leading'?{top:7,left:12}:
+    facet==='flow'?{top:7,right:16}:{top:8,right:12};
+  const shift=facet==='leading'?-2:facet==='flow'?3:facet==='center'?0:2;
+  const glint=amount.interpolate({inputRange:[0,1],outputRange:[0,.40]});
+  const glintShift=amount.interpolate({inputRange:[0,1],outputRange:[0,shift]});
   return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityHint={hint}
     accessibilityState={{disabled}} disabled={disabled} style={style}
     onPressIn={contact} onPressOut={leave} onPress={commit}>
@@ -88,6 +101,11 @@ export function PixelKey({t,label,hint,disabled=false,onPress,tone='control',tin
       style={[faceStyle,motion]}>
       <PixelSurface {...shape}/>
       {typeof children==='function'?children(reduced?null:amount):children}
+      {!reduced&&!disabled&&<Animated.View pointerEvents="none" accessible={false}
+        style={[{position:'absolute',width:18,height:5,opacity:glint,transform:[{translateX:glintShift}]},reflection]}>
+        <Animated.View style={{height:1,width:10,marginLeft:facet==='flow'?3:0,backgroundColor:'#ffffff'}}/>
+        <Animated.View style={{height:1,width:6,marginLeft:facet==='leading'?1:7,backgroundColor:'#ffffff'}}/>
+      </Animated.View>}
     </Animated.View>
   </Pressable>;
 }

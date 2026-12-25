@@ -1,7 +1,9 @@
-import React,{useEffect,useRef,useState} from 'react';
+import React,{useContext,useEffect,useRef,useState} from 'react';
 import {Animated,Easing,Platform,StyleSheet,View,useWindowDimensions} from 'react-native';
 import Svg,{Path} from 'react-native-svg';
 import {progressSegments} from './studyProgress';
+import {themeMotion,movingAllowed} from './themeMotion';
+import {MotionVisibilityContext} from './MotionVisibility';
 
 // Each sprite uses a 12 × 12 grid. The second path is the reflection, so
 // a monochrome mark also works on the reverse of a paper postcard.
@@ -26,7 +28,9 @@ export function PixelMark({name,color,size=18}){
 
 // The centre of the current slot lights first. Answering fills out its
 // two halves, and undoing the answer reverses the same transition.
-export function StudyTrack({index,completed,total,reduced,color,label='本轮进度'}){
+export function StudyTrack({index,completed,total,reduced,color,label='本轮进度',theme=undefined}){
+  const visible=useContext(MotionVisibilityContext),recipe=themeMotion(theme);
+  const moving=!reduced&&movingAllowed(theme,visible);
   const value=useRef(new Animated.Value(completed)).current;
   const {width}=useWindowDimensions();
   const [measured,setMeasured]=useState(0);
@@ -34,12 +38,12 @@ export function StudyTrack({index,completed,total,reduced,color,label='本轮进
   const segments=progressSegments(total,trackWidth);
   const marker=Math.max(1,Math.min(12,Math.floor((trackWidth-6*(segments.length-1))/Math.max(1,segments.length))));
   useEffect(()=>{
-    if(reduced){value.setValue(completed);return;}
-    const tween=Animated.timing(value,{toValue:completed,duration:198,easing:Easing.out(Easing.cubic),
+    if(!moving){value.stopAnimation?.();value.setValue(completed);return;}
+    const tween=Animated.timing(value,{toValue:completed,duration:recipe.progress,easing:Easing.out(Easing.cubic),
       useNativeDriver:Platform.OS!=='web'});
     tween.start();
     return ()=>tween.stop();
-  },[completed,reduced,value]);
+  },[completed,moving,value,recipe]);
   return <View accessible accessibilityRole="progressbar" accessibilityLabel={label}
     accessibilityValue={{min:0,max:total,now:completed,text:'第 '+(index+1)+' 个，共 '+total+' 个，已答 '+completed+' 个'}}
     onLayout={event=>{const next=Math.floor(event.nativeEvent.layout.width);if(next>0&&next!==measured)setMeasured(next);}} style={s.slots}>
@@ -51,7 +55,7 @@ export function StudyTrack({index,completed,total,reduced,color,label='本轮进
         <Animated.View style={[s.line,{backgroundColor:color,
           opacity:value.interpolate({inputRange:range,outputRange:[0,1],extrapolate:'clamp'}),
           transform:[{scaleX:value.interpolate({inputRange:range,outputRange:[.1,1],extrapolate:'clamp'})}]}]}/>
-        {current?<PixelMark name="spark" color={color} size={marker}/>:
+        {current?<PixelMark name={recipe.facet==='center'?'star':'spark'} color={color} size={marker}/>:
           <View style={{height:Math.min(6,marker),width:Math.min(6,marker),backgroundColor:color,opacity:completed>=to?1:completed>from?.65:.28}}/>}
       </View>;
     })}

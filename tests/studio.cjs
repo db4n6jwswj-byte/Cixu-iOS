@@ -157,7 +157,7 @@ test('a center flick with no intermediary move closes the studio exactly once',(
 
 function appleFixture({fontScale=1,onOffset=()=>{},onExit=()=>{}}={}){
   const React=require('react'),ts=require('typescript');
-  const hooks={...React,useRef:current=>({current}),useState:n=>[typeof n==='function'?n():n,()=>{}],useMemo:f=>f(),
+  const hooks={...React,useContext:()=>true,useRef:current=>({current}),useState:n=>[typeof n==='function'?n():n,()=>{}],useMemo:f=>f(),
     useEffect:()=>{},useLayoutEffect:()=>{}};
   const rn={View:'view',Modal:'modal',Pressable:'target',Platform:{OS:'ios'},Easing:{out:x=>x,quad:n=>n*n,bezier:(...args)=>args},
     useWindowDimensions:()=>({width:440,height:956,fontScale}),
@@ -170,7 +170,7 @@ function appleFixture({fontScale=1,onOffset=()=>{},onExit=()=>{}}={}){
     './gestureAxis':require('../src/gestureAxis'),'expo-glass-effect':{isLiquidGlassAvailable:()=>true},
     'expo-blur':{BlurView:'blur'},
     './rowStyle.ios':{},'./Symbols.ios':{SwiftMark:'glyph'},'./feedback':{keyDown:()=>({}),pressKey:f=>f()},'./typeStyle.ios':require('../src/typeStyle.ios'),
-    './PixelSurface':{PixelSurface:'pixels'},
+    './PixelSurface':{PixelSurface:'pixels'},'./MotionVisibility':{MotionVisibilityContext:{}},'./themeMotion':require('../src/themeMotion'),
     '@expo/ui/swift-ui':{Host:'host',Rectangle:'rectangle',BottomSheet:'sheet',Group:'group',RNHostView:'bridge',
       HStack:'stack',Button:'button',Text:'text'},
     '@expo/ui/swift-ui/modifiers':new Proxy({shapes:{rectangle:()=> 'rectangle',circle:noop},foregroundStyle:value=>value,
@@ -234,14 +234,11 @@ test('a quick press finishes the downstroke, lifts once and can be interrupted w
   let finish;
   anim.timing=(_value,config)=>({start(cb){
     assert.equal(config.useNativeDriver,true);
-    assert.equal(config.toValue,1);
-    calls.push('down');
-    finish=()=>cb({finished:true});
-  }});
-  anim.spring=(_value,config)=>({start(){
-    assert.equal(config.useNativeDriver,true);
-    assert.equal(config.toValue,0);
-    calls.push('lift');
+    if(config.toValue===1){
+      calls.push('down');finish=()=>cb({finished:true});
+    }else{
+      assert.equal(config.toValue,0);calls.push('lift');
+    }
   }});
   const action=Action({t:{},title:'继续',primary:true,onPress:()=>calls.push('accepted')});
   const {onPressIn,onPressOut,onPress}=action.type(action.props).props;
