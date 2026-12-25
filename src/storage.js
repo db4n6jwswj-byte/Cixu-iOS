@@ -2,6 +2,7 @@
 
 const database = require('./db');
 const {initialState,reduce,hydrate} = require('./model');
+const {loadSessions,saveSessions}=require('./studyPlan');
 
 // Keep Fast Refresh and rapidly repeated actions on the same serial writer.
 const key = Symbol.for('cn.cixu.learning.store.v2');
@@ -29,6 +30,66 @@ async function current() {
 
 function load() {
   return serial(current);
+}
+
+// A bookmark row (even an empty one) is the durable migration marker. A stale
+// or invalid legacy preference is never replayed against a different revision.
+function parseBookmark(state, body, now) {
+  if(body==null) return {sessions:[],invalid:false};
+  try {
+    const raw=JSON.parse(body);
+    const sessions=loadSessions(state,raw,now);
+    return {sessions,invalid:raw!=null&&!sessions.length};
+  } catch {return {sessions:[],invalid:true};}
+}
+function loadWorkspace(legacyBody=undefined,now=Date.now()) {
+  return serial(async()=>{
+    if(!store.db)store.db=await database.open();
+    const records=await database.readWorkspace(store.db);
+    const first=!records.state,old=records.bookmark;
+    if(first&&old) throw new Error('本机学习位置仍存在，词库信息暂时无法读取。已停止初始化。');
+    const state=first?initialState(now):hydrate(records.state);
+    const matching=old?.revision===state.revision;
+    const legacy=!old&&!first;
+    const parsed=parseBookmark(state,matching?old.body:legacy?legacyBody:null,now);
+    const body=saveSessions(parsed.sessions);
+    let generation=old?.generation??0;
+    if(first) {
+      generation=await database.write(store.db,null,state,{expectedGeneration:generation,body});
+    } else if(!old||!matching||body!==old.body) {
+      generation=await database.writeSessions(store.db,state.revision,{expectedGeneration:generation,body});
+    }
+    store.state=state;
+    return {state,sessions:parsed.sessions,generation,legacyMigrated:legacy,
+      invalid:parsed.invalid||!!old&&!matching};
+  }).catch(error=>{store.state=null;throw error;});
+}
+
+// Calculate the bookmark with the exact event IDs returned by the reducer,
+// before the DB commits. A failed session write rolls the rating back too.
+function dispatchWorkspace(action, generation, transition) {
+  return serial(async()=>{
+    const previous=await current();
+    const next=reduce(previous,action);
+    const sessions=transition(previous,next);
+    const session={expectedGeneration:generation,body:saveSessions(sessions)};
+    const committed=next===previous?
+      await database.writeSessions(store.db,next.revision,session):
+      await database.write(store.db,previous,next,session);
+    store.state=next;
+    return {state:next,sessions,generation:committed};
+  }).catch(error=>{store.state=null;throw error;});
+}
+
+// Reveal/continue/park/undo of optional practice: no synthetic ratings, but
+// their cursor is committed before the next card is displayed.
+function saveWorkspace(revision,generation,sessions) {
+  return serial(async()=>{
+    const state=await current();
+    if(state.revision!==revision) throw Object.assign(new Error('本地数据已更新，请重新打开后再试。'),{code:'STALE_SESSION'});
+    const committed=await database.writeSessions(store.db,revision,{expectedGeneration:generation,body:saveSessions(sessions)});
+    return {state,sessions,generation:committed};
+  }).catch(error=>{store.state=null;throw error;});
 }
 
 function dispatch(action) {
@@ -63,4 +124,4 @@ function loadUpgradeBackup() {
     return database.readUpgradeBackup(store.db);
   });
 }
-module.exports = {load,dispatch,waitForWrites,loadUpgradeBackup};
+module.exports = {load,dispatch,loadWorkspace,dispatchWorkspace,saveWorkspace,waitForWrites,loadUpgradeBackup};

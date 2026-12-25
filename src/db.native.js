@@ -16,31 +16,63 @@ async function open() {
       PRIMARY KEY (section,row_id)
     );
     CREATE TABLE IF NOT EXISTS migrations (name TEXT PRIMARY KEY NOT NULL);
+    CREATE TABLE IF NOT EXISTS learner_session (
+      id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL,
+      generation INTEGER NOT NULL, body TEXT
+    );
   `);
   return db;
 }
 
-async function read(db) {
-  let state = null;
-  await db.withExclusiveTransactionAsync(async tx => {
-    const meta = await tx.getFirstAsync('SELECT revision,settings,deck FROM learner WHERE id=1');
-    if (!meta) {
-      // A partial database is not a first launch. Never seed over existing
-      // progress if its metadata could not be read during an update.
-      if (await tx.getFirstAsync('SELECT 1 FROM cards LIMIT 1') ||
-          await tx.getFirstAsync('SELECT 1 FROM events LIMIT 1')) {
-        throw new Error('学习记录仍在本机，词库信息暂时无法读取。已停止初始化，请重新打开。');
-      }
-      return;
+async function readLearner(tx) {
+  const meta = await tx.getFirstAsync('SELECT revision,settings,deck FROM learner WHERE id=1');
+  if (!meta) {
+    // A partial database is not a first launch. Never seed over existing rows.
+    if (await tx.getFirstAsync('SELECT 1 FROM cards LIMIT 1') ||
+        await tx.getFirstAsync('SELECT 1 FROM events LIMIT 1')) {
+      throw new Error('学习记录仍在本机，词库信息暂时无法读取。已停止初始化，请重新打开。');
     }
-    const cards = await tx.getAllAsync('SELECT body FROM cards ORDER BY rowid');
-    const events = await tx.getAllAsync('SELECT body FROM events ORDER BY rowid');
-    state = {
-      revision:meta.revision, settings:JSON.parse(meta.settings), homeDeck:meta.deck,
-      cards:cards.map(row => JSON.parse(row.body)), events:events.map(row => JSON.parse(row.body)),
-    };
+    return null;
+  }
+  const cards = await tx.getAllAsync('SELECT body FROM cards ORDER BY rowid');
+  const events = await tx.getAllAsync('SELECT body FROM events ORDER BY rowid');
+  return {
+    revision:meta.revision, settings:JSON.parse(meta.settings), homeDeck:meta.deck,
+    cards:cards.map(row => JSON.parse(row.body)), events:events.map(row => JSON.parse(row.body)),
+  };
+}
+async function readWorkspace(db) {
+  /** @type {any} */
+  let result=null;
+  await db.withExclusiveTransactionAsync(async tx => {
+    const state=await readLearner(tx);
+    const bookmark=await tx.getFirstAsync('SELECT revision,generation,body FROM learner_session WHERE id=1');
+    result={state,bookmark:bookmark??null};
   });
-  return state;
+  if(!result)throw new Error('无法读取学习记录');
+  return result;
+}
+async function read(db) { return (await readWorkspace(db)).state; }
+
+function staleSession() {
+  return Object.assign(new Error('本组学习位置已变动，请重新打开后再试。'),{code:'STALE_SESSION'});
+}
+async function writeBookmark(tx, revision, session) {
+  const latest=await tx.getFirstAsync('SELECT generation FROM learner_session WHERE id=1');
+  if((latest?.generation??0)!==session.expectedGeneration) throw staleSession();
+  const generation=session.expectedGeneration+1;
+  await tx.runAsync('INSERT OR REPLACE INTO learner_session (id,revision,generation,body) VALUES (1,?,?,?)',
+    [revision,generation,session.body??null]);
+  return generation;
+}
+async function writeSessions(db, revision, session) {
+  let generation;
+  await db.withExclusiveTransactionAsync(async tx=>{
+    const learner=await tx.getFirstAsync('SELECT revision FROM learner WHERE id=1');
+    if(learner?.revision!==revision) throw staleSession();
+    generation=await writeBookmark(tx,revision,session);
+  });
+  return generation;
 }
 
 // Only insert changed rows. Fixed-size batches also handle imports on SQLite
@@ -73,7 +105,8 @@ async function writeRows(tx, table, previous, next) {
   }
 }
 
-async function write(db, previous, next) {
+async function write(db, previous, next, session=undefined) {
+  let generation;
   await db.withExclusiveTransactionAsync(async tx => {
     const saved = await tx.getFirstAsync('SELECT revision FROM learner WHERE id=1');
     if ((saved?.revision ?? 0) !== (previous?.revision ?? 0)) {
@@ -95,7 +128,9 @@ async function write(db, previous, next) {
     await writeRows(tx,'events',previous?.events || [],next.events);
     await tx.runAsync('INSERT OR REPLACE INTO learner (id,revision,settings,deck) VALUES (1,?,?,?)',
       [next.revision,JSON.stringify(next.settings),next.homeDeck]);
+    if(session) generation=await writeBookmark(tx,next.revision,session);
   });
+  return generation;
 }
 
 async function readUpgradeBackup(db) {
@@ -109,4 +144,4 @@ async function readUpgradeBackup(db) {
   });
   return snapshot;
 }
-module.exports = {open,read,write,readUpgradeBackup};
+module.exports = {open,read,readWorkspace,write,writeSessions,readUpgradeBackup};

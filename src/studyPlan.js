@@ -15,8 +15,8 @@ function sameLane(a,b) {
   return a.deck===b.deck && lane(a)===lane(b);
 }
 
-// Preserve the original preference key and primary round shape. Additional
-// suspended groups are stored alongside it, never in the learner database.
+// Preserve the original round serialization shape for the one-time
+// preference migration and the durable learner session record.
 function saveSessions(sessions) {
   const [active,...parked]=sessions.filter(unfinished);
   if (!active) return null;

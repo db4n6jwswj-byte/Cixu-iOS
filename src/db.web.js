@@ -2,30 +2,48 @@
 
 function open() {
   return new Promise((resolve,reject) => {
-    const request = indexedDB.open('cixu-ios-preview',2);
+    const request = indexedDB.open('cixu-ios-preview',3);
     request.onupgradeneeded = () => {
       const db=request.result;
       if(!db.objectStoreNames.contains('learner')) db.createObjectStore('learner');
       if(!db.objectStoreNames.contains('migrationBackup')) db.createObjectStore('migrationBackup');
+      if(!db.objectStoreNames.contains('sessions')) db.createObjectStore('sessions');
     };
     request.onerror = () => reject(request.error);
     request.onsuccess = () => resolve(request.result);
   });
 }
 
-function read(db) {
+function readWorkspace(db) {
   return new Promise((resolve,reject) => {
-    const request = db.transaction('learner').objectStore('learner').get(1);
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => resolve(request.result || null);
+    const tx=db.transaction(['learner','sessions']);
+    const state=tx.objectStore('learner').get(1);
+    const session=tx.objectStore('sessions').get(1);
+    tx.onabort=()=>reject(tx.error||new Error('无法读取学习记录'));
+    tx.oncomplete=()=>resolve({state:state.result??null,bookmark:session.result??null});
   });
 }
+async function read(db) {return (await readWorkspace(db)).state;}
 
-function write(db, previous, next) {
+function staleSession() {
+  return Object.assign(new Error('本组学习位置已变动，请重新打开后再试。'),{code:'STALE_SESSION'});
+}
+function writeBookmark(tx, revision, session, accept, reject) {
+  const store=tx.objectStore('sessions'), saved=store.get(1);
+  saved.onsuccess=()=>{
+    if((saved.result?.generation??0)!==session.expectedGeneration){reject(staleSession());tx.abort();return;}
+    const generation=session.expectedGeneration+1;
+    store.put({revision,generation,body:session.body??null},1);
+    accept(generation);
+  };
+}
+
+function write(db, previous, next, session=undefined) {
   return new Promise((resolve,reject) => {
-    const tx = db.transaction(['learner','migrationBackup'],'readwrite');
+    const tx = db.transaction(['learner','migrationBackup','sessions'],'readwrite');
     const store = tx.objectStore('learner');
     const saved = store.get(1);
+    let generation,error;
     saved.onsuccess = () => {
       if ((saved.result?.revision ?? 0) !== (previous?.revision ?? 0)) tx.abort();
       else {
@@ -34,11 +52,25 @@ function write(db, previous, next) {
         marker.onsuccess=()=>{
           if(marker.result===undefined) backup.add({snapshot:saved.result??null},'fsrs-2.17');
           store.put(next,1);
+          if(session) writeBookmark(tx,next.revision,session,g=>{generation=g;},e=>{error=e;});
         };
       }
     };
-    tx.onabort = () => reject(tx.error || new Error('本地数据已更新，请重新打开后再试。'));
-    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(error||tx.error || new Error('本地数据已更新，请重新打开后再试。'));
+    tx.oncomplete = () => resolve(generation);
+  });
+}
+function writeSessions(db, revision, session) {
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction(['learner','sessions'],'readwrite');
+    const saved=tx.objectStore('learner').get(1);
+    let generation,error;
+    saved.onsuccess=()=>{
+      if(saved.result?.revision!==revision){error=staleSession();tx.abort();return;}
+      writeBookmark(tx,revision,session,g=>{generation=g;},e=>{error=e;});
+    };
+    tx.onabort=()=>reject(error||tx.error||staleSession());
+    tx.oncomplete=()=>resolve(generation);
   });
 }
 
@@ -49,4 +81,4 @@ function readUpgradeBackup(db) {
     request.onsuccess=()=>resolve(request.result?.snapshot??null);
   });
 }
-module.exports = {open,read,write,readUpgradeBackup};
+module.exports = {open,read,readWorkspace,write,writeSessions,readUpgradeBackup};
