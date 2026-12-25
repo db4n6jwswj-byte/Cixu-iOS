@@ -1,3 +1,4 @@
+import {controlEdge} from './controlSpacing';
 import {SceneResponse,useSceneActive} from './SceneMotion';
 import React,{useEffect,useRef,useState} from 'react';
 import {Animated,Easing,Platform,Pressable,StyleSheet,View,useWindowDimensions} from 'react-native';
@@ -214,7 +215,7 @@ function Workshop({cards,onSpeak,onClose,onDetail,memo,sourceLabel,onSource,swit
   const number=String(Math.min(index+1,n)).padStart(2,'0'),total=String(n).padStart(2,'0');
   const proofSize=page?.word.length>15?21:compact?26:small?29:36;
   return <View style={{flex:1,backgroundColor:c.paper}}>
-    <View style={[s.row,{marginLeft:11,marginRight:13,paddingTop:8,paddingBottom:4,justifyContent:'flex-start',gap:6}]}>
+    <View style={[s.row,{marginHorizontal:controlEdge,paddingTop:8,paddingBottom:4,justifyContent:'flex-start',gap:6}]}>
       <IconButton name="chevron.left" label="返回" color={c.ink} size={18} onPress={onClose}/>
       <Pressable accessibilityRole="button" accessibilityLabel={'切换词源，'+sourceLabel} onPress={onSource}
         style={({pressed})=>[s.row,{minHeight:44,gap:6,flexShrink:1,opacity:pressed?.5:1}]}>
@@ -224,7 +225,7 @@ function Workshop({cards,onSpeak,onClose,onDetail,memo,sourceLabel,onSource,swit
       <View style={{flexGrow:1}}/>
       {switcher}
     </View>
-    <PanelScroll ref={scroll} contentContainerStyle={[s.page,{paddingHorizontal:small?17:23,paddingBottom:Math.max(t.bottom+16,24)}]}>
+    <PanelScroll ref={scroll} contentContainerStyle={[s.page,{paddingHorizontal:controlEdge,paddingBottom:Math.max(t.bottom+16,24)}]}>
       <Imprint dark={t.dark} small={small} compact={compact}/>
       {page?<View style={{flexGrow:1,gap:compact?5:small?8:16,paddingTop:compact?6:small?9:17}}>
         <View style={[s.row,{gap:small?6:11}]}>

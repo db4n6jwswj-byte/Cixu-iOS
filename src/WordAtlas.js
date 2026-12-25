@@ -1,3 +1,4 @@
+import {controlEdge} from './controlSpacing';
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {ActivityIndicator,Animated,Easing,Platform,Pressable,StyleSheet,useWindowDimensions,View} from 'react-native';
 import {PanelScroll} from './PanelScroll';
@@ -356,7 +357,7 @@ export function WordAtlas({state,card,onDetail,onSpeak,onClose,memo}) {
 
 const s=StyleSheet.create({
   root:{flex:1},
-  header:{flexDirection:'row',paddingHorizontal:10,paddingTop:12,minHeight:60,alignItems:'center'},
+  header:{flexDirection:'row',paddingHorizontal:controlEdge,paddingTop:12,minHeight:60,alignItems:'center'},
   identity:{flexDirection:'row',gap:8,alignItems:'center',justifyContent:'center',flex:1},
   title:{fontSize:18,fontWeight:'600',letterSpacing:.4,flexShrink:1},
   content:{width:'100%',maxWidth:580,alignSelf:'center',paddingHorizontal:10},

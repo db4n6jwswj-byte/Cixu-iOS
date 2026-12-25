@@ -1,3 +1,4 @@
+import {controlEdge} from './controlSpacing';
 import {SceneResponse,useSceneActive} from './SceneMotion';
 import React,{memo as memoize,useEffect,useId,useMemo,useRef,useState} from 'react';
 import {Animated,AppState,Easing,Platform,Pressable,ScrollView,StyleSheet,View,useWindowDimensions} from 'react-native';
@@ -191,7 +192,7 @@ function Player({cards,onSpeak,onClose,onDetail,memo,sourceLabel,onSource,switch
   const [axis,setAxis]=useState(null);
   const tuneTouch=useMemo(()=>observeTouchAxis(setAxis),[]);
   useEffect(()=>{tuneTouch.onTouchCancel();},[active,tuneTouch]);
-  const inset=width<365?19:25;
+  const inset=width<365?controlEdge:26;
   const padding=Math.max(0,(deckWidth-n*stationWidth)/2);
   const scrollTo=i=>queue.current?.scrollTo({x:Math.max(0,(i+.5)*stationWidth-deckWidth/2),animated:!t.lessMotion});
   useEffect(()=>{scrollTo(index);},[index,deckWidth,t.lessMotion]);
@@ -236,7 +237,7 @@ function Player({cards,onSpeak,onClose,onDetail,memo,sourceLabel,onSource,switch
   const word=row.card.word;
   const line=opts.examples&&row.line;
   return <View style={{flex:1,backgroundColor:c.paper}}>
-    <View style={[s.row,{paddingHorizontal:12,minHeight:58}]}>
+    <View style={[s.row,{paddingHorizontal:controlEdge,minHeight:58}]}>
       <Pressable onPress={()=>{stop();onClose();}} accessibilityRole="button" accessibilityLabel="返回" style={s.key}>
         <Glyph name="chevron.left" size={19} color={c.ink}/>
       </Pressable>

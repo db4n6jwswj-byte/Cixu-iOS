@@ -1,3 +1,4 @@
+import {controlEdge} from './controlSpacing';
 import React,{useEffect,useMemo,useRef} from 'react';
 import {Pressable,StyleSheet,View} from 'react-native';
 import {Action,Glyph,IconButton,Label,pressedText,useTheme} from './ui';
@@ -83,7 +84,7 @@ const s=StyleSheet.create({
   recommendation:{flex:1,minWidth:0,flexDirection:'row',alignItems:'center',gap:7,paddingVertical:7,paddingRight:12},
   grow:{flex:1,minWidth:0},
   practice:{minWidth:84,minHeight:48,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:5,borderLeftWidth:StyleSheet.hairlineWidth,paddingLeft:10},
-  header:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',minHeight:60,paddingHorizontal:12,paddingTop:12},
+  header:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',minHeight:60,paddingHorizontal:controlEdge,paddingTop:12},
   body:{paddingHorizontal:24,paddingTop:18,gap:14,maxWidth:620,width:'100%',alignSelf:'center'},
   listen:{flexDirection:'row',alignItems:'center',gap:12,minHeight:44},
 });

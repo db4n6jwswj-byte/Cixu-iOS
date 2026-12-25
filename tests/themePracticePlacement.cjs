@@ -56,3 +56,20 @@ test('theme browsing recommends only actual new curated words and excludes learn
  assert.equal(letterStudyCard(id,-1).word,all.at(-1).word);
  assert.equal(preferredThemeLetter('none',data),0);
 });
+
+test('home controls have a consistent inset while wider phones gain more room from the edge; bottom navigation and themed alignment stay independent',()=>{
+ const {controlEdge,homeControlInset}=require('../src/controlSpacing');
+ for(const width of [320,360,374,375,393,430,768]){
+  const inset=homeControlInset(width);
+  assert.equal(inset,width<375?24:30);
+  assert(inset>=controlEdge);
+  assert(width-inset*2>=272);
+ }
+ const pages=fs.readFileSync(path.join(root,'src/Pages.js'),'utf8');
+ assert.match(pages,/const surface=homeControlInset\(width\)/);
+ assert.match(pages,/paddingHorizontal:surface,paddingBottom:dock/);
+ assert.doesNotMatch(pages,/marginRight:\(width<414\?16:20\)-surface/);
+ for(const file of ['FestivalHome.js','InteractiveHome.js','StillHome.js']){
+  assert.match(fs.readFileSync(path.join(root,'src',file),'utf8'),/homeControlInset\(width\)/);
+ }
+});

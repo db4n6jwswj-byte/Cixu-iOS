@@ -1,3 +1,4 @@
+import {homeControlInset} from './controlSpacing';
 import React,{useContext,useEffect,useRef,useState} from 'react';
 import {Animated,Platform,Pressable,StyleSheet,View,useWindowDimensions} from 'react-native';
 import Svg,{Path} from 'react-native-svg';
@@ -99,7 +100,7 @@ export function FestivalHome({state,onThemeLearn,onPractice,practicePosition,fir
   // space they need above the dock, including the phone's home inset.
   const foreground=screen.height-Math.max(14,t.bottom)-96-(scene.y+345*scene.unitY);
   const inset=winter||moon||!['spring','dragon'].includes(id)?Math.max(5,Math.min(54,Math.ceil(foreground+5))):5;
-  const margin=width<365?18:24;
+  const margin=homeControlInset(width);
   const rail=spring&&!compact;
   // Keep the text on the letter or the water. The action buttons and
   // toolbar retain their normal width, including on compact screens.

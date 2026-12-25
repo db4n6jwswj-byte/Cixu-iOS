@@ -1,3 +1,4 @@
+import {controlEdge} from './controlSpacing';
 import {SceneResponse,useSceneActive,useSceneListening} from './SceneMotion';
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {AccessibilityInfo,Animated,Easing,Platform,Pressable,StyleSheet,View,useWindowDimensions} from 'react-native';
@@ -127,7 +128,7 @@ export function VerdantiaWalk({state,onSpeak,onClose,onDetail,memo,active=true})
   </>;
   return <View style={{flex:1,paddingLeft:insets.left,paddingRight:insets.right,backgroundColor:t.paper}} onAccessibilityEscape={close}>
     <View style={s.page}>
-      <View style={[s.line,{paddingTop:small?6:12,paddingBottom:small?4:9,paddingHorizontal:pad-12}]}>
+      <View style={[s.line,{paddingTop:small?6:12,paddingBottom:small?4:9,paddingHorizontal:controlEdge}]}>
         <IconButton glass label="返回" name="chevron.left" size={18} color={t.ink} onPress={close}/>
         <Label accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit style={[s.title,{color:t.ink}]}>绿茵地漫游</Label>
         <IconButton glass label={story?'回到漫游':'城市题记'} name={story?'book':'info.circle'} color={t.accent} onPress={()=>navigate({type:'story'})}/>
@@ -165,7 +166,7 @@ export function VerdantiaWalk({state,onSpeak,onClose,onDetail,memo,active=true})
           </View>}
         </Animated.View>
       </PanelScroll>
-      <View style={[s.line,{paddingHorizontal:small?pad-10:pad,paddingBottom:Math.max(8,t.bottom),minHeight:50}]}>
+      <View style={[s.line,{paddingHorizontal:Math.max(controlEdge,pad),paddingBottom:Math.max(8,t.bottom),minHeight:50}]}>
         {story?<Pressable accessibilityRole="button" accessibilityLabel="继续漫游" onPress={()=>navigate({type:'story'})}
           style={({pressed})=>[s.textKey,{flex:1,justifyContent:'center'},pressed&&pressedText]}>
           <Label style={{color:t.accent,fontWeight:'600'}}>继续漫游</Label>

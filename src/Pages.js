@@ -1,3 +1,4 @@
+import {controlEdge, homeControlInset} from './controlSpacing';
 import {themeMotion} from './themeMotion';
 import {lastGroupFill} from './learningSettingPresentation';
 import React, {memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
@@ -30,7 +31,7 @@ import {PracticeAdjacent,practiceBeside,practicePlacement} from './HomePractice'
 
 const routes=['学习','词库','统计','设置'];
 const names={all:'全部',new:'未学',learning:'在学',graduated:'掌握',familiar:'熟词',notebook:'单词本'};
-const horizontal=24;
+const horizontal=controlEdge;
 const dayNames=['日','一','二','三','四','五','六'];
 const bottomSpace=t=>Math.max(14,t.bottom)+96;
 const libraryFilters=Object.entries(names).map(([id,title])=>({id,title}));
@@ -103,7 +104,7 @@ export function Home({state,plan,onStart,onEndPractice,onSearch,onDeck,onBook,on
   const sentence=contexts.length?contexts[exampleIndex%contexts.length]:null;
   const shortDate=(date.getMonth()+1)+'月'+date.getDate()+'日';
   const goal=Math.max(1,state.settings.goal);
-  const surface=width<365?18:24;
+  const surface=homeControlInset(width);
   // Leave the safe areas and the tab bar out of the artwork budget. The
   // controls stay in the layout, the illustration gives up space first.
   const dock=bottomSpace(t);
@@ -122,7 +123,7 @@ export function Home({state,plan,onStart,onEndPractice,onSearch,onDeck,onBook,on
   const launch=()=>first?onStart(mode):emptyDeck?onAdd():switchDeck?onDeck():onRoute(2);
   return <View style={[styles.home,{paddingHorizontal:surface,paddingBottom:dock}]}>
     {t.festival&&<FestivalBackground t={t} home/>}
-    <View style={[styles.heroTop,apple?{paddingTop:t.top-2,marginRight:(width<414?16:20)-surface}:{paddingTop:t.top+12}]}>
+    <View style={[styles.heroTop,apple?{paddingTop:t.top-2}:{paddingTop:t.top+12}]}>
       {apple?<apple.DeckButton {...{t,state,onDeck,onBook,onAdd}}/>:t.scene?
         <Pressable onPress={onDeck} accessibilityLabel="选择学习词库" accessibilityRole="button"
           style={({pressed})=>[styles.deck,{paddingHorizontal:0,flex:1},pressed&&pressedText]}>

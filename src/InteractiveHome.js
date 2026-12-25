@@ -1,3 +1,4 @@
+import {homeControlInset} from './controlSpacing';
 import {themeMotion} from './themeMotion';
 import React from 'react';
 import {Animated,Platform,Pressable,StyleSheet,View,useWindowDimensions} from 'react-native';
@@ -201,7 +202,7 @@ const layouts={radio:RadioHome,stars:StarHome,press:PressHome};
 export function InteractiveHome(props){
   const t=useTheme(),{width,fontScale}=useWindowDimensions();
   const {goal,learn,due,onRoute,onAbout,shift,practice,onEndPractice,room}=props;
-  const inset=width<365?18:24;
+  const inset=homeControlInset(width);
   const small=room<602||width<365||fontScale>1.16;
   const Layout=layouts[t.scene.id];
   const motion=useSceneActive(t);

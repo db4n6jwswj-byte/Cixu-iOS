@@ -1,3 +1,4 @@
+import {homeControlInset} from './controlSpacing';
 import {themeMotion} from './themeMotion';
 import React from 'react';
 import {Animated,Platform,Pressable,StyleSheet,View,useWindowDimensions} from 'react-native';
@@ -46,7 +47,7 @@ export function StillHome({first,empty,onSpeak,example,hasDay,onDaily,learn,due,
   const audio=useSceneListening(motion,first?.id);
   const tight=width<365||fontScale>1.15;
   const cap=mini?43:folio?55:53;
-  const w=Math.min(width-(width<365?36:48),520);
+  const w=Math.min(width-2*homeControlInset(width),520);
   const face=folio?serif:t.serif;
   const max=first&&Platform.OS==='web'?Math.min(fittedHeading(first.word,w,cap,face),w/(first.word.length*.56)):cap;
   const head=<Animated.View style={{paddingTop:compact?2:mini?6:14,transform:[{translateX:Animated.multiply(shift,themeMotion(t).shift)}],

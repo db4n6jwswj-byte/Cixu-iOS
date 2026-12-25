@@ -1,3 +1,4 @@
+import {controlEdge} from './controlSpacing';
 // Fallback for the web preview. Metro resolves StudyChrome.ios.js on iPhone.
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -105,7 +106,7 @@ export function GradeChoice({ selectedGrade, hasRating, busy, onRegrade,detailed
 }
 
 const styles = StyleSheet.create({
-  header: { paddingHorizontal: 22 },
+  header: { paddingHorizontal: controlEdge },
   headerRow: { flexDirection: 'row', alignItems: 'center', marginLeft: -8, marginRight: -6, minHeight: 52 },
   back: { flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingHorizontal: 6, gap: 5 },
   title: { fontSize: 16 },

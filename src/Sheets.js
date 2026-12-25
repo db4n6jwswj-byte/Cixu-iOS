@@ -1,3 +1,4 @@
+import {controlEdge} from './controlSpacing';
 import React, {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {Alert, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, TextInput, View} from 'react-native';
 import {Glyph, IconButton, Label, Row, SectionTitle, useTheme} from './ui';
@@ -312,7 +313,7 @@ export function FormSheet({sheet,state,onClose,onPush,onCommit,onData,onDetail,o
   </SheetFrame>;
 }
 const styles=StyleSheet.create({
-  sheetHeader:{flexDirection:'row',alignItems:'center',paddingHorizontal:11,paddingTop:12,minHeight:60},
+  sheetHeader:{flexDirection:'row',alignItems:'center',paddingHorizontal:controlEdge,paddingTop:12,minHeight:60},
   field:{borderRadius:16,fontSize:17,minHeight:46,paddingHorizontal:15,paddingVertical:12},
   link:{flexDirection:'row',alignItems:'center',gap:7,minHeight:50,marginBottom:9},
   paragraph:{lineHeight:24,fontSize:15,marginBottom:19},

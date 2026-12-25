@@ -1,3 +1,4 @@
+import {controlEdge} from './controlSpacing';
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { isLiquidGlassAvailable } from 'expo-glass-effect';
@@ -191,7 +192,7 @@ const styles = StyleSheet.create({
   header: { marginHorizontal: 24, height: 70, alignSelf: 'stretch' },
   toolbar: { height: 54, alignSelf: 'stretch' },
   // In the place of the system's toolbar, which the other panels have.
-  detailHeader: { marginHorizontal: 16, height: 52, alignSelf:'stretch' },
+  detailHeader: { marginHorizontal: controlEdge, height: 52, alignSelf:'stretch' },
   correction: { flex: 1, height: 57 },
   firstChoice: { flexDirection: 'row', gap: 10 },
   firstButton: { minHeight: 48 },

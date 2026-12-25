@@ -1,3 +1,4 @@
+import {controlEdge} from './controlSpacing';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {Alert,Animated,Easing,Keyboard,KeyboardAvoidingView,Platform,Pressable,StyleSheet,TextInput,View,useWindowDimensions} from 'react-native';
 import {PanelScroll} from './PanelScroll';
@@ -460,7 +461,7 @@ export function Studio({state,memo,onClose,onSpeak,onDetail,onOpen,now=Date.now(
   </View>;
 }
 const s=StyleSheet.create({
-  flex:{flex:1},bar:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:12,paddingTop:12,minHeight:60},
+  flex:{flex:1},bar:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:controlEdge,paddingTop:12,minHeight:60},
   pad:{paddingHorizontal:24,paddingTop:17,maxWidth:620,alignSelf:'center',width:'100%'},
   link:{minHeight:48,justifyContent:'center',alignSelf:'flex-start'},
   wrap:{flexDirection:'row',alignItems:'center',flexWrap:'wrap',columnGap:24,marginTop:10},

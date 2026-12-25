@@ -1,3 +1,4 @@
+import {controlEdge} from './controlSpacing';
 import React,{useEffect,useRef,useState} from 'react';
 import {Animated,Platform,Pressable,StyleSheet,View,useWindowDimensions} from 'react-native';
 import {PanelScroll} from './PanelScroll';
@@ -351,7 +352,7 @@ export function FestivalPicker({onClose,onPlay,memo}) {
 }
 const s=StyleSheet.create({
   shelf:{flex:1,minHeight:44,alignItems:'center',justifyContent:'center'},
-  bar:{paddingHorizontal:15,paddingTop:10,minHeight:62,alignItems:'center',flexDirection:'row',justifyContent:'space-between'},
+  bar:{paddingHorizontal:controlEdge,paddingTop:10,minHeight:62,alignItems:'center',flexDirection:'row',justifyContent:'space-between'},
   row:{flexDirection:'row',alignItems:'center',minHeight:48},
   coin:{width:46,height:46,alignItems:'center',justifyContent:'center'},
   letterSound:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',columnGap:8,minHeight:44},

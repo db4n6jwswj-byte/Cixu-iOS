@@ -1,3 +1,4 @@
+import {controlEdge} from './controlSpacing';
 import React,{memo,useEffect,useId,useMemo,useRef,useState} from 'react';
 import {Animated,AppState,Easing,PanResponder,Platform,Pressable,ScrollView,StyleSheet,View,useWindowDimensions} from 'react-native';
 import {Image} from 'expo-image';
@@ -351,7 +352,7 @@ function Carousel({wheel,index,diameter,compact}){
     })}
     {[-1,1].map(d=>modes[index+d]&&<Pressable key={d} accessibilityRole="button"
       accessibilityLabel={(d>0?'下一种，':'上一种，')+modes[index+d].name} onPress={wheel.tap(()=>settle(index+d))}
-      style={({pressed})=>[s.edge,s.center,{[d===1?'right':'left']:compact?0:4},pressed&&s.down]}>
+      style={({pressed})=>[s.edge,s.center,{[d===1?'right':'left']:controlEdge},pressed&&s.down]}>
       <Glyph name={'chevron.'+(d===1?'right':'left')} color={t.muted} size={17}/>
     </Pressable>)}
   </View>;
@@ -401,7 +402,7 @@ export function StudioStage({mode,deck,groups,pool,size,choose,setPool,setSize,s
   const compact=short||width<366||win.fontScale>1.1;
   const wideType=width/win.fontScale<300;
   const diameter=Math.min(width*.68,296,Math.max(64,Math.min(free*(short?.32:.35),free-(short?401:448))-(win.fontScale-1)*86));
-  const inset=width<360?16:24;
+  const inset=controlEdge;
   const labels=groups.selection?{selection:'词库筛选',...sources}:sources;
   const label=labels[pool];
   const available=groups[pool].length;
@@ -416,7 +417,7 @@ export function StudioStage({mode,deck,groups,pool,size,choose,setPool,setSize,s
   }}>
     <StudioLight position={wheel.position} jump={wheel.jump}/>
     <View style={s.fill} accessibilityElementsHidden={menu} importantForAccessibility={menu?'no-hide-descendants':'auto'}>
-      <View style={[s.line,s.header,{paddingTop:short?8:14,paddingHorizontal:inset-2}]}>
+      <View style={[s.line,s.header,{paddingTop:short?8:14,paddingHorizontal:inset}]}>
         <IconButton name="chevron.left" label="返回" size={18} onPress={back} glass/>
         <Pressable onPress={tapTitle} style={[s.center,{minHeight:44,paddingHorizontal:12}]}>
           <Label accessibilityRole="header" style={{fontWeight:'600',fontSize:18}}>练习室</Label>

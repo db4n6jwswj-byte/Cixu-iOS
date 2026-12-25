@@ -1,3 +1,4 @@
+import {controlEdge} from './controlSpacing';
 import {SceneResponse,useSceneActive} from './SceneMotion';
 import React,{memo as memoView,useEffect,useId,useMemo,useRef,useState} from 'react';
 import {Animated,Easing,PanResponder,Platform,Pressable,StyleSheet,View,useWindowDimensions} from 'react-native';
@@ -328,7 +329,7 @@ function Session({stars,tag,onSpeak,onClose,onDetail,memo,sourceLabel,onSource,s
     <PanelScroll ref={scroll} alwaysBounceVertical={false} directionalLockEnabled
       onLayout={e=>measure(e.nativeEvent.layout.height)} onContentSizeChange={(_,h)=>content(h)}
       scrollEnabled={overflow} disableScrollViewPanResponder={!overflow}
-      contentContainerStyle={{paddingHorizontal:width<360?16:22,paddingBottom:horizon?4:t.bottom+12,maxWidth:600,width:'100%',alignSelf:'center',flexGrow:1}}>
+      contentContainerStyle={{paddingHorizontal:controlEdge,paddingBottom:horizon?4:t.bottom+12,maxWidth:600,width:'100%',alignSelf:'center',flexGrow:1}}>
       {!map?<Label style={{color:p.faint,marginTop:24}}>还没有可配对的释义，请换一组词。</Label>:<>
         <View style={[s.pair,{alignItems:'baseline',marginTop:small?4:18,columnGap:10,flexWrap:'wrap'}]}>
           <Label accessibilityRole="header" style={{color:p.ink,fontSize:small?22:28,fontWeight:'700'}}>
@@ -375,7 +376,7 @@ function Session({stars,tag,onSpeak,onClose,onDetail,memo,sourceLabel,onSource,s
   </View>;
 }
 const s=StyleSheet.create({
-  bar:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',minHeight:62,paddingHorizontal:12},
+  bar:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',minHeight:62,paddingHorizontal:controlEdge},
   hit:{alignItems:'center',justifyContent:'center',width:44,height:44},
   pair:{flexDirection:'row',justifyContent:'space-between'},
   inline:{flexDirection:'row',alignItems:'center',minHeight:44,gap:7},

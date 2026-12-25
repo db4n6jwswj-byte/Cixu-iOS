@@ -76,7 +76,7 @@ function fixture(options={}){
  };
  const code=ts.transpileModule(fs.readFileSync(path.resolve(__dirname,'../src/FestivalPicker.js'),'utf8'),{
    compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
- const out={};new Function('require','exports',code)(name=>mocks[name]||require(name),out);
+ const out={};new Function('require','exports',code)(name=>mocks[name]||(name==='./controlSpacing'?require('../src/controlSpacing'):require(name)),out);
  const theme={accent:'#293',muted:'#777',ink:'#111',dark:false,serif:'serif',reader:false,lessMotion:true};
  return {render(props){index=0;const tree=out.Letter({id:'arbor',t:theme,close:()=>{},...props});const tasks=work;work=[];for(const task of tasks)task();return tree;},setActive(v){active=v;}};
 }

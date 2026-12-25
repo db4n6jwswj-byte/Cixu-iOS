@@ -139,7 +139,7 @@ test('gallery renders independent switch and ordinary appearance, with selected 
     './PixelSurface':{PixelSurface:()=>null},'./PixelKey':{PixelKey:()=>null},'./ui':{Glass:View,Glyph:()=>null,IconButton:()=>null,Label,useTheme:()=>theme,feedback:()=>{},pressedText:{}},
     './festivalLetters':{},'./exampleWords':{},'./model':{},'./useLetterPager':{},'./pronunciation':{},'./seasonal':{}};
   const code=ts.transpileModule(fs.readFileSync(require.resolve('../src/FestivalPicker.js'),'utf8'),{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
-  const out={};new Function('require','exports',code)(name=>mocks[name]||require(name),out);
+  const out={};new Function('require','exports',code)(name=>mocks[name]||(name==='./controlSpacing'?require('../src/controlSpacing'):require(name)),out);
   const html=renderToStaticMarkup(React.createElement(out.FestivalPicker,{onClose:()=>{},onPlay:()=>{},memo:{tab:'play'}}));
   assert.match(html,/role="switch" aria-label="节日自动切换" aria-checked="true"/);
   assert.match(html,/role="radio" aria-label="常规外观" aria-checked="true"/);
@@ -166,7 +166,7 @@ test('actual theme hook catches foreground and local date rollover without polli
     './festivalSelection':require('../src/festivalSelection'),'./Festival':{},'./FestivalParticles':{},
     './preferences':{readPreference:f.read,writePreference:f.write}};
   const code=ts.transpileModule(fs.readFileSync(require.resolve('../src/seasonal.js'),'utf8'),{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
-  const out={};new Function('require','exports',code)(name=>mocks[name]||require(name),out);
+  const out={};new Function('require','exports',code)(name=>mocks[name]||(name==='./controlSpacing'?require('../src/controlSpacing'):require(name)),out);
   const render=()=>{cursor=0;return out.useFestival(false);};
   let view=render();assert.equal(view.festivalMode,'off');assert.equal(view.autoFestival,false);cleanup=mount();
   view=render();view.setAutoFestival(true);view=render();assert.equal(view.festivalMode,'off');assert.equal(view.autoFestival,true);
