@@ -60,3 +60,21 @@ test('WidgetKit embeds offline samples without any image files',t=>{
   const words=new Map(require('../src/readingBook').cards.map(card=>[card.id,card.word]));
   for (const sample of samples) assert.equal(sample.word,words.get(sample.id));
 });
+
+test('the widgets are added once, also to a project that CocoaPods has written again',t=>{
+  const {platformProjectRoot,project}=createProject(t);
+  for (const file of ['widgets/CixuWidgets.swift','widgets/WidgetViews.swift','modules/cixu-widgets/ios/SharedWidgetFile.swift']) {
+    const destination=path.resolve(platformProjectRoot,'..',file);
+    fs.mkdirSync(path.dirname(destination),{recursive:true});
+    fs.copyFileSync(path.join(projectRoot,file),destination);
+  }
+  const {expo}=require('../app.json');
+  installTarget(project,expo,platformProjectRoot);
+  const {objects}=project.hash.project;
+  const widgets=()=>Object.values(objects.PBXNativeTarget).filter(item=>/CixuWidgets/.test(item.name));
+  for (const item of widgets()) item.productName='CixuWidgets';
+  installTarget(project,{...expo,version:'9.9.9'},platformProjectRoot);
+  assert.equal(widgets().length,1);
+  const configs=objects.XCConfigurationList[widgets()[0].buildConfigurationList].buildConfigurations;
+  for (const {value} of configs) assert.equal(objects.XCBuildConfiguration[value].buildSettings.MARKETING_VERSION,'9.9.9');
+});

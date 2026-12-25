@@ -454,7 +454,10 @@ function importWords(state, action, now) {
     additions.push({...row,id,created:now,schedule:null});
   }
   if (!additions.length) return state;
-  return {...state,cards:state.cards.concat(additions),homeDeck:deck};
+  // A file is there to be learned next. A single word that somebody notes down
+  // must not put the list away that is being learned.
+  const homeDeck=action.keepDeck&&state.cards.length?state.homeDeck:deck;
+  return {...state,cards:state.cards.concat(additions),homeDeck};
 }
 
 // A list that comes with the app. Its rows keep their numbers, so the order of

@@ -53,3 +53,11 @@ test('line targets use live row heights and ignore a release outside the board',
   const rows=[{y:0,height:62},{y:62,height:92},{y:154,height:74}];
   assert.deepEqual([-12,0,61.9,62,151,154,227,228].map(y=>traceTo(rows,y)),[-1,0,0,1,1,2,2,-1]);
 });
+
+test('a gloss does not break inside brackets and never shows half of a note',()=>{
+  for (const {word,gloss} of starsFor([{word:'outbreak',meaning:'n. （疾病、战争等的）突然爆发'},{word:'erupt',meaning:'v. (火山；怒气) 爆发，喷发'},{word:'only',meaning:'（只有注解）'}]))
+    assert.equal((gloss.match(/[（(]/g)||[]).length,(gloss.match(/[）)]/g)||[]).length,word+' '+gloss);
+  assert.equal(starsFor([{word:'outbreak',meaning:'n. （疾病、战争等的）突然爆发'}])[0].gloss,'（疾病/战争等的）突然爆发');
+  assert.equal(starsFor([{word:'aboard',meaning:'adv. 在（船、飞机）上；登机'}])[0].gloss,'在（船/飞机）上');
+  assert.equal(starsFor([{word:'scroll',meaning:'v. 滚动（scroll through 浏览）；卷'}])[0].gloss,'滚动');
+});

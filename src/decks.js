@@ -29,6 +29,12 @@ function deckCounts(cards) {
   }
   return counts;
 }
+// The words in a list of the app that a person has put there. They do not come
+// back with the list.
+const ownWords=(cards,name)=>{
+  const id=byName.get(name)?.id;
+  return cards.filter(card=>card.deck===name&&!card.id.startsWith(id==='gaokao'?'book-':id+'-')).length;
+};
 const waiting=cards=>decks.filter(deck=>!deckCounts(cards).has(deck.name));
 
-module.exports={decks,builtIn,isExamDeck,deckCounts,waiting};
+module.exports={decks,builtIn,isExamDeck,deckCounts,ownWords,waiting};

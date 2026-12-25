@@ -130,7 +130,7 @@ function Horizon({height,progress,shown}) {
 }
 
 // Four words, their meanings in another order, and the lines between them.
-function Sky({map,horizon,last,current,done,total,onAnswer,onNext,onDetail,steady}) {
+function Sky({map,horizon,last,current,active,done,total,onAnswer,onNext,onDetail,steady}) {
   const t=useTheme();
   const {height}=useWindowDimensions();
   const [game,setGame]=useState(initialSky);
@@ -145,10 +145,11 @@ function Sky({map,horizon,last,current,done,total,onAnswer,onNext,onDetail,stead
   const next=useRef(onNext);
   next.current=onNext;
   useEffect(()=>{
-    if (!solved||t.reader||!current) return;
+    // An entry that was opened in the meantime is read first.
+    if (!solved||t.reader||!current||!active) return;
     const timer=setTimeout(()=>next.current(),praise);
     return ()=>clearTimeout(timer);
-  },[solved,current,t.reader]);
+  },[solved,current,active,t.reader]);
   function choose(from,point) {
     const old=live.current, chosen=chooseStar(from,point);
     if (!current||chosen===old) return;
@@ -223,7 +224,7 @@ function Sky({map,horizon,last,current,done,total,onAnswer,onNext,onDetail,stead
 const mapsOf=cards=>mapsFor(starsFor(cards),1+Math.floor(Math.random()*1e9));
 
 /** Words and what they mean, four at a time. */
-export function StarRoom({first,again,retry,cards,onHome,onDetail,onSpeak,busy}) {
+export function StarRoom({first,again,retry,cards,onHome,onDetail,onSpeak,busy,active}) {
   const t=useTheme();
   const recent=useRef(new Set()).current;
   const {pages,here,track,turn,steady}=useStrip(()=>({maps:mapsOf(first),index:0,answers:new Map()}));
@@ -262,7 +263,7 @@ export function StarRoom({first,again,retry,cards,onHome,onDetail,onSpeak,busy})
       {pages.map(page=>{
         const map=page.maps[page.index];
         return <Page key={page.at} track={track} at={page.at} current={page===here}>
-          {map?<Sky {...{map,horizon,steady,onDetail}} current={page===here} last={page.index===page.maps.length-1}
+          {map?<Sky {...{map,horizon,steady,onDetail,active}} current={page===here} last={page.index===page.maps.length-1}
             done={page.maps.slice(0,page.index).reduce((sum,{left})=>sum+left.length,0)} total={wordsOf(page.maps).length}
             onAnswer={answer} onNext={()=>go(page.index+1)}/>:
             <Summary items={wordsOf(page.maps)} answers={page.answers} {...{cards,onDetail,onHome,steady,busy}}

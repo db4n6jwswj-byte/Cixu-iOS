@@ -44,7 +44,7 @@ function Print({festival,onClose,onTurn,onSpeak}) {
       </>}
       <View style={[styles.turn,{paddingBottom:Math.max(t.bottom,14)}]}>
         <IconButton glass name="chevron.left" label={letter?'上一个词':'上一个节日'} onPress={()=>turn(-1)}/>
-        <Pressable accessibilityRole="button" onPress={letter?()=>{feedback('listen');onSpeak(getLetter(id,word).sentence);}:onClose} style={({pressed})=>[styles.all,pressed&&pressedText]}>
+        <Pressable accessibilityRole="button" onPress={letter?()=>{feedback('select');onSpeak(getLetter(id,word).sentence);}:onClose} style={({pressed})=>[styles.all,pressed&&pressedText]}>
           {letter?<Glyph name="speaker.wave.2" size={18} color={t.accent}/>:null}
           <Label style={{color:t.accent}}>{letter?'听原句':'全部节日'}</Label></Pressable>
         <IconButton glass name="chevron.right" label={letter?'下一个词':'下一个节日'} onPress={()=>turn(1)}/>
@@ -69,7 +69,7 @@ export function FestivalGallery({frame,onSpeak}) {
   const tile=Math.floor((Math.min(width,620)-40-24)/3);
   return <View style={styles.fill}>
     <View style={styles.fill} accessibilityElementsHidden={!!open} importantForAccessibility={open?'no-hide-descendants':'auto'}>
-    <SheetBar title={frame.title} onClose={frame.onClose}/>
+    <SheetBar title={frame.title} onClose={frame.onClose} error={frame.error}/>
     <SlidePicker style={{marginHorizontal:20}} items={shelves.map(([id])=>({id,title:id}))} value={shelf} onChange={setShelf} accessibilityLabel="节日分类"/>
     <Fading top={14} style={styles.fill}><ScrollView contentContainerStyle={[styles.shelf,{paddingBottom:t.bottom+24}]} contentInsetAdjustmentBehavior="never">
       {ids.map(id=><Pressable key={id} accessibilityRole="button" accessibilityLabel={'预览'+byId.get(id).title} onPress={()=>{feedback('select');setOpen(id);}}

@@ -1,6 +1,7 @@
 'use strict';
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
+const fs=require('node:fs');
 const {radioCues,radioPlayer}=require('../src/radioQueue');
 
 const items=[{card:{word:'overlook'},line:{en:'Do not overlook the risks.'}},
@@ -63,4 +64,35 @@ test('shadowing echoes every available cue before moving on, including single-tr
     return true;
   },cue=>events.push(cue.pass),()=>events.push('finish'));
   assert.deepEqual(events,[1]);
+});
+
+// The real file with a player that only does what the test says.
+function voice() {
+  const source=fs.readFileSync(require.resolve('../src/pronunciation.native.js'),'utf8');
+  const from=source.indexOf('function playFile('), body=source.slice(from,source.indexOf('\n}\n',from)+2);
+  const players=[], gone=[];
+  const make=new Function('createAudioPlayer','let cancelClip=null,turn=1,rate=1;\n'+body+'\nreturn {playFile,turn:()=>turn};');
+  return {players,gone,...make((uri)=>{
+    const player={uri,play(){},pause(){},remove(){gone.push(uri);},setPlaybackRate(){},addListener(_,tell){player.tell=tell;return {remove(){}};}};
+    players.push(player);
+    return player;
+  })};
+}
+test('headphones that are pulled out end the clip instead of leaving it for ever',async()=>{
+  const playing={playing:true,isLoaded:true,timeControlStatus:'playing'}, paused={playing:false,isLoaded:true,timeControlStatus:'paused'};
+  const out=voice();
+  const heard=out.playFile({uri:'a',delete(){}},true);
+  out.players[0].tell(paused);
+  out.players[0].tell(playing);
+  out.players[0].tell(paused);
+  assert.equal(await heard,null);
+  assert.equal(out.turn(),2);
+  assert.deepEqual(out.gone,['a']);
+  // The same status comes shortly before the end, and between two parts.
+  const through=voice();
+  const whole=through.playFile({uri:'b',delete(){}},true);
+  for (const status of [playing,paused,playing,paused]) through.players[0].tell(status);
+  through.players[0].tell({...paused,didJustFinish:true});
+  assert.equal((await whole).didJustFinish,true);
+  assert.equal(through.turn(),1);
 });

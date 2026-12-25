@@ -77,11 +77,12 @@ async function playAlba(phrase, id, whole = false) {
 // Answers when the sound begins, or with "whole" when it has ended.
 function playFile(file, whole = false) {
   return new Promise(resolve => {
-    let player, listener, timer;
+    let player, listener, timer, begun = false, silent;
     function close(result = null) {
       if (cancelClip !== close) return;
       cancelClip = null;
       clearTimeout(timer);
+      clearTimeout(silent);
       listener?.remove();
       try { player?.pause(); } catch {}
       try { player?.remove(); } catch {}
@@ -97,7 +98,18 @@ function playFile(file, whole = false) {
         if (status.didJustFinish) close(status);
         else if (status.playing && status.isLoaded) {
           clearTimeout(timer);
+          clearTimeout(silent);
+          silent = undefined;
+          begun = true;
           if (!whole) resolve(status);
+        } else if (begun && !silent && status.timeControlStatus === 'paused') {
+          // Headphones that are pulled out only pause it, and nothing would ever
+          // come after that. The last status before the end looks the same.
+          silent = setTimeout(() => {
+            if (cancelClip !== close) return;
+            turn++;
+            close();
+          }, 300);
         }
       });
       timer = setTimeout(close, 1200);

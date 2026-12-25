@@ -61,3 +61,12 @@ test('the dictionary has the key of every phrase, made by the same rules',()=>{
     if (/^[a-z -]+$/.test(word)) assert.ok(phraseKeys(word).keys.includes(key),word);
   }
 });
+
+test('a phrase that was saved stands in the results once, and first with every limit',async()=>{
+  const saved={id:'mine-1',word:'look forward to',meaning:'v. 盼望',deck:'我的词库',phonetic:''};
+  for (const term of ['looking forward to','looked forward to','look forward to','look forward']) {
+    const list=await search(term,[saved],16);
+    assert.equal(list.filter(card=>card.id===saved.id).length,1,term);
+    assert.equal(new Set(list.map(card=>card.word)).size,list.length,term);
+  }
+});

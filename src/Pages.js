@@ -340,7 +340,7 @@ export function Settings({state,onDeck,onSearch,onAdd,onData,onAbout,onGoal}) {
         </Row>
         <View style={styles.setting}>
           <Row label="触感反馈" icon="hand.tap"/>
-          <SlidePicker items={modes} value={t.haptics} onChange={v=>t.setOption('haptics',v)} accessibilityLabel="触感反馈"/>
+          <SlidePicker items={modes} value={t.haptics} onChange={v=>t.setOption('haptics',v)} tick={false} accessibilityLabel="触感反馈"/>
         </View>
       </Card>
       <Card title="外观">

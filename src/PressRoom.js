@@ -101,7 +101,7 @@ function Word({page,card,last,current,onAnswer,onNext,onPlaced,onSpeak,steady}) 
   next.current=onNext;
   useEffect(()=>{
     if (!right||shown||t.reader||!current) return;
-    const timer=setTimeout(()=>next.current(),praise);
+    const timer=setTimeout(()=>next.current(true),praise);
     return ()=>clearTimeout(timer);
   },[right,shown,current,t.reader]);
   function place(list,cue) {
@@ -186,8 +186,9 @@ export function PressRoom({first,again,retry,cards,onHome,onDetail,onSpeak,busy}
     setPlaced(0);
     turn({round,index:0,answers:new Map()});
   }
-  function go(to) {
-    onSpeak('');
+  // The page that turns by itself lets the voice finish the word.
+  function go(to,alone) {
+    if (!alone) onSpeak('');
     if (to>=round.length) {
       for (const {card} of round) recent.add(card.id);
       feedback('complete');
@@ -204,7 +205,7 @@ export function PressRoom({first,again,retry,cards,onHome,onDetail,onSpeak,busy}
         const item=entry.round[entry.index];
         return <Page key={entry.at} track={track} at={entry.at} current={entry===here}>
           {item?<Word {...item} {...{steady,onSpeak}} last={entry.index===entry.round.length-1} current={entry===here}
-            onAnswer={answer} onNext={()=>go(entry.index+1)} onPlaced={setPlaced}/>:
+            onAnswer={answer} onNext={alone=>go(entry.index+1,alone===true)} onPlaced={setPlaced}/>:
             <Summary items={entry.round.map(({card})=>card)} answers={entry.answers} {...{cards,onDetail,onHome,steady,busy}}
               onAgain={()=>begin(again(recent))} onRetry={missed=>begin(retry(missed))}/>}
         </Page>;

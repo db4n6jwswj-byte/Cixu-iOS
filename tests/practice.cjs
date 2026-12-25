@@ -116,3 +116,11 @@ test('the sources follow the last answer and the list that is studied',()=>{
   assert.deepEqual(sources(state,now).learned,[]);
   assert.equal(sources(state,now).all.length,1);
 });
+
+test('a word whose review ended with 熟词 belongs to today as well',()=>{
+  const [a,b]=base.cards.map(card=>card.id);
+  let state=reduce(base,{type:'rate',id:a,grade:3},now-2*day);
+  state=reduce(state,{type:'rate',id:b,grade:3},now-2*day);
+  state=reduce(state,{type:'familiar',id:a,value:true,learning:true},now);
+  assert.deepEqual(sources(state,now).today.map(card=>card.id),[a]);
+});

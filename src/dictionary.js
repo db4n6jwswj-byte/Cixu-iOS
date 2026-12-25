@@ -5,7 +5,7 @@ const { nearest } = require('./meaning');
 const { translations, expandGloss } = require('./commonExpressions');
 const { normalize, inflection, notebookFields, spellingKey } = require('./exampleWords');
 const { alike, alikeEnough, allowed, chinese, core, fold, likely, looseScore, pairsOf, patterns, sensesOf, slips, sure, together } = require('./fuzzy');
-const { ipa, cardPhonetic, corrected } = require('./ipa');
+const { cardPhonetic, entryPhonetic, corrected } = require('./ipa');
 const { phraseKeys, phraseSpellings, tokens } = require('./phrases');
 const { read, shown } = require('./transcription');
 const { builtIn, isExamDeck } = require('./decks');
@@ -71,7 +71,7 @@ const tidy = text => text.replace(/^(ad?)\. /gm, (_, part) => (part === 'a' ? 'a
   .replace(/, *(?=[^\x00-\x7f])/g, '，').replace(/; *(?=[^\x00-\x7f])/g, '；').replace(/\.{3}/g, '……');
 function fromRow([word, phonetic, meaning = '', partCode = '', lemma = '']) {
   // "~" is a guess that may be wrong. Only the voice uses it.
-  return { word, phonetic: corrected.get(word) || (phonetic?.[0] === '~' ? '' : ipa(phonetic)), meaning: expandGloss(word, tidy(meaning)), partCode, lemma, deck: dictionaryName, dictionary: true };
+  return { word, phonetic: entryPhonetic(word, phonetic?.[0] === '~' ? '' : phonetic), meaning: expandGloss(word, tidy(meaning)), partCode, lemma, deck: dictionaryName, dictionary: true };
 }
 
 const preview = (word, gloss) => ({word, meaning: expandGloss(word, tidy(gloss)), dictionary: true, deck: dictionaryName});
@@ -104,7 +104,7 @@ async function reading(word) {
       text = (await otherReadings).get(term) || '';
     }
     if (readings.size > 4000) readings.clear();
-    readings.set(term, text[0] === '~' ? text : ipa(text).replace(/^\/|\/$/g, ''));
+    readings.set(term, text[0] === '~' ? text : entryPhonetic(term, text).replace(/^\/|\/$/g, ''));
   }
   return readings.get(term);
 }
@@ -514,8 +514,11 @@ async function results(value, cards, limit) {
       seen.add(normalize(card.word));
     }
     const known = exactLocal.length || forms.length || common.some(row => row[2] === term);
+    // A saved phrase can stand above already, as another form of the term.
+    const placed = new Set(list.map(card => card.id).filter(Boolean));
+    const apart = cards => cards.filter(card => !placed.has(card.id));
     const byPrefix = new Map();
-    for (const card of prefixes) {
+    for (const card of apart(prefixes)) {
       const key = normalize(card.word);
       if (!byPrefix.has(key)) byPrefix.set(key, []);
       byPrefix.get(key).push(card);
@@ -559,7 +562,7 @@ async function results(value, cards, limit) {
     }
     // Then rare entries, and words that have the term inside.
     const { ends } = db.manifest;
-    const inside = [...contains];
+    const inside = apart(contains), others = apart(meanings);
     if (term.length > 2) {
       for (const {word, gloss} of await db.all("SELECT word, gloss FROM words WHERE word LIKE ? AND word NOT LIKE ? ORDER BY rank LIMIT ?",
         ['%' + term + '%', term + '%', 12])) {
@@ -568,7 +571,7 @@ async function results(value, cards, limit) {
         seen.add(key);
       }
     }
-    const room = limit - inside.length - meanings.length;
+    const room = limit - inside.length - others.length;
     pages: for (let n = lowerBound(ends, term); n < ends.length && list.length < room; n++) {
       const records = await page(db, 'e', n);
       for (let i = lowerBound(records, term, recordKey); i < records.length; i++) {
@@ -580,7 +583,7 @@ async function results(value, cards, limit) {
         if (list.length >= room) break pages;
       }
     }
-    return list.concat(inside, meanings).slice(0, limit);
+    return list.concat(inside, others).slice(0, limit);
   } catch {
     return local.slice(0, limit);
   }

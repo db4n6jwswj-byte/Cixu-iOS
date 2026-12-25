@@ -1,7 +1,7 @@
 import React from 'react';
 import {StyleSheet, View} from 'react-native';
 import {Image} from 'expo-image';
-import {IconButton, Label, useTheme} from './ui';
+import {alarm, IconButton, Label, useTheme} from './ui';
 
 const things={choice:require('../assets/studio-book.webp'),pairs:require('../assets/studio-pairs.webp'),
   listen:require('../assets/studio-disc.webp'),shadow:require('../assets/studio-mic.webp')};
@@ -32,13 +32,18 @@ export function RoomBar({title,onClose,label='结束练习',thing=''}) {
   </View>;
 }
 
+/** What went wrong in a panel. The page behind it could not show it. */
+export function SheetError({text}) {
+  const t=useTheme();
+  return text?<Label accessibilityRole="alert" style={{color:alarm(t),marginHorizontal:20,marginBottom:12,textAlign:'center'}}>{text}</Label>:null;
+}
 /** The top of a panel full of pictures. */
-export function SheetBar({title,onClose}) {
-  return <View style={styles.sheet}>
+export function SheetBar({title,onClose,error=''}) {
+  return <><View style={styles.sheet}>
     <IconButton name="xmark" label="关闭" onPress={onClose} size={18}/>
     <Label accessibilityRole="header" style={styles.heading}>{title}</Label>
     <View style={{width:44}}/>
-  </View>;
+  </View><SheetError text={error}/></>;
 }
 
 const styles=StyleSheet.create({

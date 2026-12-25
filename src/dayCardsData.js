@@ -190,7 +190,9 @@ function focusedDay(rows,saved){
   // the reader's choice, so infer it only from a known card already in use.
   const same=!!current&&saved?.order?.[saved.position]===current;
   const loose=same&&rows.get(current).missed;
-  const includeKnown=same&&(saved.includeKnown===true||
+  // At the end of the day there is no card, but the choice still holds.
+  const ended=order.length>0&&position===order.length&&saved?.includeKnown===true;
+  const includeKnown=ended||same&&(saved.includeKnown===true||
     (saved.includeKnown===undefined&&!loose&&(back||position>0)));
   const keep=same&&(loose||includeKnown);
   const start=position+Number(keep);

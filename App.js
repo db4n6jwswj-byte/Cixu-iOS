@@ -464,7 +464,7 @@ function AppContent() {
       }
       // The list shows at once what is left.
       if (action.type==='removeDeck') return;
-      if (action.type==='import') notify('已添加 '+(updated.cards.length-state.cards.length)+' 个词');
+      if (action.type==='import') notify(action.keepDeck?'已加入“'+action.deck.trim()+'”':'已添加 '+(updated.cards.length-state.cards.length)+' 个词');
       if (action.type==='addDeck') notify('已加入“'+action.deck+'”，共 '+deckCounts(updated.cards).get(action.deck).toLocaleString()+' 个词');
       if (action.type==='restore') notify('已恢复 '+updated.cards.length+' 个词');
       if (action.type==='edit'||activeSheet?.type==='detail'&&action.type!=='delete') {
@@ -692,14 +692,14 @@ function AppContent() {
         const early=sheetNow.current.phase==='open';
         if (move({type:'gone',id:sheet.id})&&early) swiped();
       }}>
-      <SheetStage depth={stack.length} busy={busy} back={close}>
+      <SheetStage depth={stack.length} busy={busy} back={goBack}>
         <Guard resetKey={stack.length} fallback={()=><Broken title="返回" onPress={()=>back(true)}/>}>{renderSheet()}</Guard>
       </SheetStage>
     </apple.PanelSheet>:(web?showing:activeSheet)&&<Modal visible transparent={web&&search} presentationStyle={web&&search?'overFullScreen':'pageSheet'}
       animationType={web&&search||t.lessMotion?'none':'slide'} onRequestClose={goBack} statusBarTranslucent navigationBarTranslucent>
       {web&&search&&<SearchSheet {...{state,busy,notebookDeck,addFromSearch,undoSearchAdd,asked}} onPriority={prioritize} onSpeak={speak} onDetail={detail} onOpen={openSearch} onClose={closeSearch} active={!activeSheet}/>}
       {activeSheet&&<>
-        <SheetStage depth={stack.length} busy={busy} back={close}>
+        <SheetStage depth={stack.length} busy={busy} back={goBack}>
           {renderSheet()}
         </SheetStage>
         <Toast text={message}/>

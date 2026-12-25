@@ -3,6 +3,8 @@ import {ActivityIndicator,Animated,Easing,Platform,Pressable,ScrollView,StyleShe
 import Svg,{Circle,ClipPath,Defs,Ellipse,G,Path,RadialGradient,Rect,Stop} from 'react-native-svg';
 import {Label,Glyph,IconButton,pressedText,useTheme} from './ui';
 import {feedback} from './feedback';
+import {useBack} from './back';
+import {SheetError} from './Room';
 import {previewMeaning} from './libraryData';
 import {SearchField} from './SearchField';
 import {normalize,lookup,search} from './dictionary';
@@ -175,7 +177,13 @@ function FindWord({cards,visit}) {
     const submitted=normalize(value);
     if (!submitted) return;
     const rows=submitted===term&&results?results:await search(submitted,cards,1).catch(()=>[]);
-    if (rows.length&&request===ticket.current) visit(rows[0]);
+    if (rows.length&&request===ticket.current) await choose(rows[0]);
+  }
+  // A row only has the short form of its meaning.
+  async function choose(item) {
+    const request=++ticket.current;
+    const full=item.dictionary?await lookup(item.word,cards).catch(()=>null):null;
+    if (request===ticket.current) visit(full||item);
   }
   return <View style={s.find}>
     <SearchField ref={input} value={text} onChangeText={value=>{ticket.current++;setText(value);}}
@@ -185,7 +193,7 @@ function FindWord({cards,visit}) {
         {found.error?'词典暂时打不开':'没有找到这个词'}
       </Label>}
       {(results||(term?[]:cards.slice(0,10))).map((item,i)=><Pressable
-        key={item.word+i} accessibilityRole="button" onPress={()=>visit(item)}
+        key={item.word+i} accessibilityRole="button" onPress={()=>choose(item)}
         style={({pressed})=>[s.hit,pressed&&pressedText]}>
         <View style={s.wordRow}>
           <Label style={s.hitWord}>{item.word}</Label>
@@ -215,7 +223,7 @@ function Details({node,colors,cards,deck,visit,onDetail,onSpeak}) {
     <View style={s.wordRow}>
       <Label selectable style={s.selected}>{node.word}</Label>
       <IconButton name="speaker.wave.2" size={20} color={t.accent} label={'朗读 '+node.word}
-        onPress={()=>{feedback('listen');onSpeak(node.word);}}/>
+        onPress={()=>{feedback('select');onSpeak(node.word);}}/>
       {active&&<Pressable accessibilityRole="button" accessibilityLabel={'查看 '+node.word+' 的词条'}
         onPress={()=>{feedback('select');onDetail(active);}} style={({pressed})=>[s.inline,pressed&&pressedText]}>
         <Label style={{color:t.accent}}>词条</Label><Glyph name="chevron.right" size={14} color={t.accent}/>
@@ -242,7 +250,7 @@ function Details({node,colors,cards,deck,visit,onDetail,onSpeak}) {
   </View>;
 }
 
-export function WordAtlas({state,card,onDetail,onSpeak,onClose,memo}) {
+export function WordAtlas({state,card,onDetail,onSpeak,onClose,memo,error=''}) {
   const t=useTheme();
   const colors=t.dark?night:day;
   const scroll=useRef(null);
@@ -286,6 +294,7 @@ export function WordAtlas({state,card,onDetail,onSpeak,onClose,memo}) {
     if (find) {feedback('select');setFind(false);}
     else onClose();
   }
+  useBack(find,close);
   return <View style={s.root} onAccessibilityEscape={close}>
     <View style={s.header}>
       <IconButton name="chevron.left" size={19} label={find?'取消选词':'返回'} onPress={close}/>
@@ -296,6 +305,7 @@ export function WordAtlas({state,card,onDetail,onSpeak,onClose,memo}) {
       <IconButton name={find?'xmark':'magnifyingglass'} size={20} label={find?'收起搜索':'搜索中心词'}
         onPress={()=>{feedback('select');setFind(!find);}}/>
     </View>
+    <SheetError text={error}/>
     {find?<FindWord cards={state.cards} visit={visit}/>:
       <ScrollView ref={scroll} contentInsetAdjustmentBehavior="never"
         contentContainerStyle={[s.content,{paddingBottom:Math.max(t.bottom,18)+24}]}>
@@ -318,7 +328,7 @@ export function WordAtlas({state,card,onDetail,onSpeak,onClose,memo}) {
             <StarMap {...{word,nodes,colors}} current={node} choose={id=>change({picked:id})} open={()=>onDetail(current.card)}/>
             <View style={s.browse}>
               <IconButton name="speaker.wave.2" label={'朗读中心词 '+word} color={t.accent} size={19}
-                onPress={()=>{feedback('listen');onSpeak(word);}}/>
+                onPress={()=>{feedback('select');onSpeak(word);}}/>
               <Label style={[s.help,{color:t.muted}]}>{pages>1?'换一组看看':'点中间的词看词条'}</Label>
               {pages>1&&<>
                 <IconButton name="chevron.left" size={15} label="上一组关联词" disabled={!page}

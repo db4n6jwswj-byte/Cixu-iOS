@@ -155,3 +155,31 @@ test('mistakes of the sources are corrected wherever a word is shown or read',as
   }
   assert.equal((await lookup('empathy')).phonetic,'/ˈempəθi/');
 });
+
+test('forms of a verb are read like the verb and dance has the vowel of father',async()=>{
+  for (const [word,sound] of [['presented','prɪˈzentɪd'],['objecting','əbˈdʒektɪŋ'],['rebelled','rɪˈbeld'],['closed','kləʊzd'],['housing','ˈhaʊzɪŋ'],
+    ['dance','dɑːns'],['handicraft','ˈhændɪkrɑːft'],['grassland','ˈɡrɑːslænd'],['chores','ˈtʃɔːz'],['checkpoints','ˈtʃekpɔɪnts'],['BMI','ˌbiːemˈaɪ']]) {
+    assert.equal(await reading(word),sound,word);
+    assert.equal((await lookup(word)).phonetic,'/'+sound+'/',word);
+  }
+  assert.equal(cardPhonetic({word:'dance',phonetic:'/dæns/'}),'/dɑːns/');
+  assert.equal(cardPhonetic({word:'draft',phonetic:'/dræft/ · /drɑːft/'}),'/dræft/ · /drɑːft/');
+});
+
+test('abbreviations, units and signs are spoken as people say them',async()=>{
+  const plain=text=>inWords(text).replace(/\s+/g,' ').trim();
+  for (const [text,wanted] of [['It weighs 2.5kg.','It weighs two point five kilograms.'],['a 3.5mm jack','a three point five millimetre jack'],['a 4g network','a four G network'],
+    ['It costs $3.5bn.','It costs three point five billion dollars.'],['$0.99','ninety nine cents'],['in the 2000s','in the two thousands'],['1½ hours','one and a half hours'],['½ cup','half cup'],
+    ['It is -5 there','It is minus five there'],['pages 5-6','pages five - six'],['World War I began','World War one began'],['10:00 a.m. today','ten a-m today'],['the 1st and 3rd','the first and third']])
+    assert.equal(plain(text),wanted,text);
+  const say=async text=>(await read(text,reading)).map(word=>word.sound+word.stop).join(' ');
+  for (const [text,wanted] of [['He lives in the U.S. now.','hi lɪvz ɪn ðə juː ˈes naʊ.'],['Vitamin A is good.','ˈvaɪtəmɪn eɪ ɪz ɡʊd.'],['She works in IT.','ʃi wɜːks ɪn aɪ ˈtiː.'],
+    ['IT IS GOOD NEWS','ɪt ɪz ɡʊd njuːz'],['e.g. a dog','fər ɪɡˈzɑːmpl ə dɒɡ']]) assert.equal(await say(text),wanted,text);
+});
+
+test('an entry that begins with a verb, and habits, are read as such',async()=>{
+  const sound=async(text,word)=>(await read(text,reading)).filter(item=>item.word===word).map(item=>item.sound).join(' ');
+  for (const [text,word,wanted] of [['object to','object','əbˈdʒekt'],['close down','close','kləʊz'],['close to','close','kləʊs'],['associate with','associate','əˈsəʊʃɪeɪt'],['wind sth up','wind','waɪnd'],
+    ['Students graduate from here.','graduate','ˈɡrædʒueɪt'],['a graduate from Oxford','graduate','ˈɡrædʒuət'],['live streaming','live','laɪv'],['My father used to smoke.','used','juːst'],
+    ['Tom used to eat meat.','used','juːst'],['be used to','used','juːst'],['Its use within the city grew.','use','juːs']]) assert.equal(await sound(text,word),wanted,text);
+});

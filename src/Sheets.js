@@ -6,7 +6,8 @@ import {readingExamples} from './dictionary';
 import {Credits, DeckInput, DeckPicker, DeckRemover, FormButton, FormText, GoalInput, Group, SettingsForm, VoiceInput,
   WordFields} from './FormControls';
 import {stopVoice} from './pronunciation';
-import {builtIn, deckCounts, waiting} from './decks';
+import {builtIn, deckCounts, ownWords, waiting} from './decks';
+import {exampleDeck} from './exampleWords';
 import {feedback} from './feedback';
 import {PracticeGallery} from './PracticeGallery';
 import {FestivalGallery} from './FestivalGallery';
@@ -25,9 +26,9 @@ function examplesChanged(rows,original) {
   // on save, while an untouched new row doesn't count as an edit.
   return rows.some(({en,zh},i)=>editedText(en,original[i]?.en)||editedText(zh,original[i]?.zh));
 }
-function Editor({card,commit,frame,books,editorGuard,onUnsaved}) {
+function Editor({card,home,commit,frame,books,editorGuard,onUnsaved}) {
   const [initial]=useState(()=>({
-    draft:{...card,deck:card?.id?card.deck:'我的词库'},rows:card?readingExamples(card):[],
+    draft:{...card,deck:card?.id?card.deck:home},rows:card?readingExamples(card):[],
   }));
   const [{draft,rows},render]=useState(initial);
   // A native text change can be followed by Back before React has rendered.
@@ -62,7 +63,7 @@ function Editor({card,commit,frame,books,editorGuard,onUnsaved}) {
       }).filter(row=>row.en.trim()||row.zh?.trim());
       result.example=result.examples[0]?.en||'';
     }
-    commit(result.id?{type:'edit',card:result}:{type:'import',deck:result.deck,cards:[result]});
+    commit(result.id?{type:'edit',card:result}:{type:'import',deck:result.deck,cards:[result],keepDeck:true});
   }
   const addExample=()=>update({rows:[...latest.current.rows,{en:'',zh:''}]});
   const onEdit=(key,value)=>update({draft:{...latest.current.draft,[key]:value}});
@@ -199,15 +200,16 @@ export function FormSheet({sheet,state,onClose,onPush,onBook,onCommit,onData,onD
   function remove(deck) {
     const ids=new Set(state.cards.filter(c=>c.deck===deck).map(c=>c.id));
     const learned=state.cards.filter(c=>ids.has(c.id)&&(c.schedule||c.familiar)).length;
+    const list=builtIn(deck), own=list?ownWords(state.cards,deck):0;
     ask({title:'移除“'+deck+'”？',message:'这个词库的 '+ids.size+' 个词'+(learned?'和其中 '+learned+' 个词的学习记录':'')+'会从本机删除。'+
-      (builtIn(deck)?'以后可以从内置词库重新加入'+(learned?'，学习记录不会恢复。':'。'):'未导出的内容无法找回。'),
+      (list?'以后可以从内置词库重新加入'+(learned?'，学习记录不会恢复。':'。')+(own?'其中你自己添加的 '+own+' 个词无法找回，可以先导出备份。':''):'未导出的内容无法找回。'),
       proceed:'移除',dark:t.dark,action:()=>onCommit({type:'removeDeck',deck})});
   }
   if(type==='practice')return <PracticeGallery {...{state,onPractice,busy,frame}}/>;
   if(type==='agenda')return <ReviewCalendar {...{state,frame,onDetail}} memo={sheet.memo}/>;
-  if(type==='atlas')return <WordAtlas {...{state,card,onDetail,onSpeak,onClose}} memo={sheet.memo}/>;
+  if(type==='atlas')return <WordAtlas {...{state,card,onDetail,onSpeak,onClose,error}} memo={sheet.memo}/>;
   if(type==='festivals')return <FestivalGallery {...{frame,onSpeak}}/>;
-  if(type==='edit')return <Editor card={card} commit={onCommit} frame={frame} books={books} {...{editorGuard,onUnsaved}}/>;
+  if(type==='edit')return <Editor card={card} home={exampleDeck(state.homeDeck)} commit={onCommit} frame={frame} books={books} {...{editorGuard,onUnsaved}}/>;
   if(type==='goal')return <GoalForm initial={state.settings.goal} {...{onCommit,frame,onSwipe}}/>;
   if(type==='import')return <ImportForm {...{data,books,onCommit,frame,onUnsaved}}/>;
   return <SheetFrame frame={frame}>

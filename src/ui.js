@@ -336,7 +336,8 @@ export function SlidePicker(props) {
   if (apple) return <apple.SlidePicker t={t} {...props}/>;
   return <VisualPicker {...props}/>;
 }
-function VisualPicker({items,value,onChange,style,accessibilityLabel}) {
+// Without "tick" the new value gives a feedback of its own.
+function VisualPicker({items,value,onChange,style,accessibilityLabel,tick=true}) {
   const t=useTheme();
   const width=useRef(1);
   const [size,setSize]=useState(0);
@@ -352,7 +353,7 @@ function VisualPicker({items,value,onChange,style,accessibilityLabel}) {
   // All labels follow a larger system font together, as far as the longest one
   // still has a margin inside the lens.
   const room=size?Math.max(1,(size/items.length-14)/(14*Math.max(...items.map(item=>item.title.length)))):undefined;
-  latest.current={items,onChange,selected,none,reduced:t.lessMotion};
+  latest.current={items,onChange,selected,none,tick,reduced:t.lessMotion};
   const responder=React.useMemo(()=>{
     let drag=null,initial=0;
     function cancel(){
@@ -391,7 +392,7 @@ function VisualPicker({items,value,onChange,style,accessibilityLabel}) {
         const i=settleDrag(drag,initial+g.dx,selected);
         cancel();
         if (items[i]&&(none||i!==selected)) {
-          if (!ticked) feedback('select');
+          if (!ticked&&latest.current.tick) feedback('select');
           onChange(items[i].id);
         }
       },
@@ -421,7 +422,7 @@ function VisualPicker({items,value,onChange,style,accessibilityLabel}) {
         const step=width.current/items.length;
         start.current={i,offset:i*step+(Number.isFinite(locationX)?Math.min(step,Math.max(0,locationX)):step/2)};
       }}
-      onPress={()=>{if(value!==item.id){feedback('select');onChange(item.id);}}}>
+      onPress={()=>{if(value!==item.id){if (tick) feedback('select');onChange(item.id);}}}>
       <View pointerEvents="none" style={{alignItems:'center',width:'100%'}}>
         <Label numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={room} style={{fontSize:14,color:i===current?t.ink:t.muted,fontWeight:i===current?'600':'400'}}>{item.title}</Label>
       </View>

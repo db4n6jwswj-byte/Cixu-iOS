@@ -42,7 +42,7 @@ export function ReviewCalendar({state,memo,frame,onDetail}) {
   const heading=selected!==today?dateName(selected)+' · '+rows.length+' 词':
     ready||!later?'现在要复习 '+ready+' 词'+(later>0?'，稍后还有 '+later+' 词':''):'今天稍后有 '+later+' 词';
   return <View style={s.fill} onAccessibilityEscape={frame.onClose}>
-    <SheetBar title={frame.title} onClose={frame.onClose}/>
+    <SheetBar title={frame.title} onClose={frame.onClose} error={frame.error}/>
     <ScrollView key={selected} style={s.fill} contentContainerStyle={[s.content,{paddingBottom:t.bottom+28}]} contentInsetAdjustmentBehavior="never">
       <View style={s.row}>
         <Label numberOfLines={1} style={s.range}>{dateName(start)+' – '+dateName(end)}</Label>

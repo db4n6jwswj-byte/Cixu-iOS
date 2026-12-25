@@ -485,3 +485,15 @@ test('corrupt or unavailable day bookmarks do not stop card reading',()=>{
   assert.doesNotThrow(()=>writeDay(fail,today,fresh));
   assert.doesNotThrow(()=>rememberDay(fail,today,today));
 });
+
+test('the end of a day keeps its place and the choice to go through the known cards',()=>{
+  const rows=new Map([['a',{missed:true}],['b',{missed:false}]]);
+  let state={...focusedDay(rows,null),includeKnown:true};
+  state=focusedDay(rows,state);
+  while (dayStep(state,1)!==state) state=dayStep(state,1);
+  assert.equal(state.position,rows.size);
+  const again=focusedDay(rows,JSON.parse(JSON.stringify(state)));
+  assert.equal(again.position,rows.size);
+  assert.equal(again.includeKnown,true);
+  assert.equal(again.checkpoint,rows.size);
+});

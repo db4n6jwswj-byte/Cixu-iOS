@@ -7,7 +7,7 @@ const {gunzipSync}=require('node:zlib');
 const Module=require('node:module');
 const {initialState,reduce,queue,daily,backupOf,validateBackup,hydrate,standing}=require('../src/model');
 const {beginSession,refreshSessions,comesToday}=require('../src/studyPlan');
-const {decks,waiting,deckCounts,isExamDeck}=require('../src/decks');
+const {decks,waiting,deckCounts,isExamDeck,ownWords}=require('../src/decks');
 const {libraryIndex}=require('../src/libraryData');
 const {wordOfDay,dailyCard}=require('../src/dailyWord');
 const {ipa}=require('../src/ipa');
@@ -252,4 +252,19 @@ test('pronunciations of the dictionary look like those of the word lists',()=>{
   assert.equal(ipa("'vɒiidʒ"),'/ˈvɔɪɪdʒ/');
   assert.equal(ipa('/wɜːd/'),'/wɜːd/');
   assert.equal(ipa(''),'');
+});
+
+test('a single word that is noted down leaves the list alone that is being learned, a file does not',()=>{
+  const now=Date.now(), state=initialState(now), deck=decks[0].name;
+  assert.ok(state.homeDeck);
+  const cards=[{word:'zzyzx',meaning:'n. 地名'}];
+  const noted=reduce(state,{type:'import',deck:'我的词库',cards,keepDeck:true},now);
+  assert.equal(noted.homeDeck,state.homeDeck);
+  assert.equal(noted.cards.length,state.cards.length+1);
+  assert.equal(reduce(state,{type:'import',deck:'我的词库',cards},now).homeDeck,'我的词库');
+  // With nothing else there it is what is learned.
+  assert.equal(reduce({...state,cards:[],homeDeck:''},{type:'import',deck:'我的词库',cards,keepDeck:true},now).homeDeck,'我的词库');
+  // These do not come back with the list of the app.
+  assert.equal(ownWords(state.cards,deck),0);
+  assert.equal(ownWords(reduce(state,{type:'import',deck,cards,keepDeck:true},now).cards,deck),1);
 });

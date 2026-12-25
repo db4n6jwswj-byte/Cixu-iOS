@@ -6,7 +6,11 @@ function starsFor(cards){
   for(const card of cards){
     const word=clean(card?.word);
     if(!word||seen.has(fold(word)))continue;
-    const meaning=String(card.meaning||'');
+    // Notes in brackets hold separators, "（疾病、战争等的）爆发", and some of them the
+    // word itself, "（scroll through 浏览）".
+    const full=String(card.meaning||''), short=full.replace(/[（(【\[][^）)】\]]*[）)】\]]/g,note=>
+      /[a-z]/i.test(note)?'':note.replace(/\s*[，；,;、。\n]\s*/g,'/'));
+    const meaning=fold(short.replace(/^(?:[a-z]+\.\/)*[a-z]+\.\s*/gmi,''))?short:full;
     const senses=meaning.replace(/^(?:[a-z]+\.\/)*[a-z]+\.\s*/gmi,'').split(/[，；,;、\n。]/).map(clean).filter(Boolean);
     const gloss=senses[0];
     if(!gloss||!fold(gloss))continue;

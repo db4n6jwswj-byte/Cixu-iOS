@@ -51,7 +51,8 @@ function sources(state, now = Date.now()) {
   const own = state.cards.filter(card => !state.homeDeck || card.deck === state.homeDeck);
   const learned = own.filter(card => status(card) !== 'new');
   return {
-    today:learned.filter(card => (last.get(card.id)?.time ?? card.familiarLearnedAt ?? card.familiarReviewedAt ?? -Infinity) >= today),
+    // A review can also end with 熟词, which is no answer.
+    today:learned.filter(card => Math.max(last.get(card.id)?.time ?? 0,card.familiarLearnedAt ?? 0,card.familiarReviewedAt ?? 0) >= today),
     missed:learned.filter(card => !card.familiar && last.get(card.id)?.grade === 1),
     learned,all:own,
   };

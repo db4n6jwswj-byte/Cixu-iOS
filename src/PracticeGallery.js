@@ -103,7 +103,7 @@ export function PracticeGallery({state,onPractice,busy,frame}) {
   const items=ranges(found);
   const room=Math.min(width,620)-2*edge;
   return <View style={styles.fill}>
-    <SheetBar title={frame.title} onClose={frame.onClose}/>
+    <SheetBar title={frame.title} onClose={frame.onClose} error={frame.error}/>
     <Fading top={14} style={styles.fill}><ScrollView style={styles.fill} contentContainerStyle={[styles.content,{paddingBottom:t.bottom+24}]} contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false}>
       {items.length>1?<View style={styles.ranges} accessibilityRole="radiogroup" accessibilityLabel="练哪些词">
         {items.map(([id,label,count])=>{

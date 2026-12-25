@@ -7,7 +7,13 @@ function installTarget(p,expo,ios) {
   const objects=p.hash.project.objects;
   const app=p.getFirstTarget().firstTarget;
   const appID=expo.ios.bundleIdentifier;
-  if (Object.values(objects.PBXNativeTarget).some(t=>t.productName==='"'+name+'"')) return;
+  // CocoaPods writes the project again, without the quotes.
+  const old=Object.values(objects.PBXNativeTarget).find(t=>String(t.productName).replace(/"/g,'')===name);
+  if (old) {
+    for (const ref of objects.XCConfigurationList[old.buildConfigurationList].buildConfigurations)
+      Object.assign(objects.XCBuildConfiguration[ref.value].buildSettings,{MARKETING_VERSION:expo.version,CURRENT_PROJECT_VERSION:expo.ios.buildNumber});
+    return;
+  }
   // New Expo projects don't normally have any inter-target dependencies.
   objects.PBXTargetDependency??={};
   objects.PBXContainerItemProxy??={};

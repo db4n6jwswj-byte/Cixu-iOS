@@ -499,7 +499,8 @@ export function SearchSheet({state, onSpeak, onDetail, onOpen, onClose, busy, no
     if (submitted) {
       // Return can arrive before the debounced search. Do not open an
       // unrelated local substring match while the exact entry is loading.
-      [card] = await search(submitted, state.cards, 1);
+      // As many as the list asks for, or another entry may come first.
+      [card] = await search(submitted, state.cards, limit+1);
       if (!card || id !== selection.current) return;
     }
     card=liveResult(card);

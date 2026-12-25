@@ -9,6 +9,7 @@ import {feedback} from './feedback';
 import {stopVoice} from './pronunciation';
 import {studyExamples} from './dictionary';
 import {useBack} from './back';
+import {useAwake} from './awake';
 import {radioCues, radioPlayer} from './radioQueue';
 
 const symbols={
@@ -153,6 +154,7 @@ function Player({round,shadow,onHome,onDetail,onSequence,active,onAgain}) {
     if (playing) play(to);else {tune(to);setStatus('idle');}
   }
   const finished=status==='finished';
+  useAwake(playing);
   const close=()=>{stop();onHome();};
   useBack(true,close);
   const said=finished?'这组听完了':!playing?(shadow?'每句两遍，留出跟读的时间':'点播放，一个接一个地听'):
