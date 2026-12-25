@@ -298,7 +298,7 @@ export function FormSheet({sheet,state,onClose,onPush,onCommit,onData,onDetail,o
         </Group>
       </>}
       {type==='voice'&&<>
-        <Group footer="Alba 没有收录的内容会用系统英式语音朗读。">
+        <Group footer="实时模式优先使用本机模型合成；未知词可能为估读。不可用时自动回退到离线录音或系统英式语音。录音优先模式保持原行为。">
           <VoiceInput value={t.voice} onChange={v=>{stopVoice();t.setOption('voice',v);}}/>
         </Group>
         <Group title="试听">

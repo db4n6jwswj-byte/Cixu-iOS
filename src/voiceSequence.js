@@ -73,8 +73,8 @@ function createNarrator({speech,prepare,voice,playLocal,prime,active,quiet}) {
         options.onStep?.(i,cycle);
         if(signal.aborted||!active())return null;
         const upNext=list[i+1]||(cycle+1<repeat?list[0]:null);
-        if (upNext&&choice==='alba') void prime(textOf(upNext),choice);
-        const local=choice==='alba'&&await playLocal(text,speed,signal,probe);
+        if (upNext&&(choice==='alba'||choice==='alba-live')) void prime(textOf(upNext),choice);
+        const local=(choice==='alba'||choice==='alba-live')&&await playLocal(text,speed,signal,probe,choice);
         if(signal.aborted||!active())return null;
         if(probe)return local;
         if(local){result='alba';continue;}

@@ -496,6 +496,21 @@ function canUndoSearchAdd(session,card,token) {
 }
 
 function change(state, action, now) {
+  if (action.type==='recommendation') {
+    // Practice-only recommendations never mutate formal learner data.
+    if(!action.learn) return state;
+    const row=fields(action.card,action.deck);
+    const existing=existingWord(state.cards,row.word,row.word,row.deck);
+    if (existing) {
+      // Never reset an existing schedule or add a duplicate to another deck.
+      if (status(existing)!=='new'||existing.priorityAt!=null) return state;
+      return change(state,{type:'priority',id:existing.id,value:true},now);
+    }
+    const newCard={...row,id:identifier(),created:now,schedule:null,inNotebook:true};
+    let time=Math.max(1,now);
+    for(const other of state.cards) if(other.priorityAt>=time) time=other.priorityAt+1;
+    return {...state,cards:state.cards.concat({...newCard,priorityAt:priorityTime(time)})};
+  }
   if (action.type==='upgradeReading') return upgradeReading(state,action.protectedIds,now);
   if (action.type === 'addFromExample'||action.type === 'addFromSearch') {
     const row=fields(action.card,action.deck);

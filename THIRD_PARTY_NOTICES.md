@@ -18,6 +18,10 @@
 - [gaojubs 提交的 PR #1](https://github.com/db4n6jwswj-byte/Cixu-iOS/pull/1) 提供了词组、口语义、考试词库、音标修订与容错搜索的基础。派生词关系由该贡献中的 ECDICT 词头、释义和构词规则筛选，经补充校对后保存在 [word-families.json](assets/word-families.json)。保留 ECDICT 声明。
 - [notices.json](assets/notices.json) 的 `exams` 和 `phonetics` 分别记录考试词库和补充音标的来源与许可。考试例句的原始编号和作者见 [exam-examples.json](assets/exam-examples.json)。`wordnet` 和 `profile` 保存离线参考词典的 WordNet、词形和分级资料声明。
 
+## 今日推荐（选择性移植）
+- [gaojubs/Cixu-iOS mix 851b551](https://github.com/gaojubs/Cixu-iOS/tree/851b551962a9d29486fb741990d4e47409c6a602) 的 `src/dailyWord.js` 与 `assets/daily-words.json`：Cixu contributors / gaojubs。算法代码保留仓库 MITNC-1.0 许可与归属。
+- 原 fork [THIRD_PARTY_NOTICES.md](https://github.com/gaojubs/Cixu-iOS/blob/851b551962a9d29486fb741990d4e47409c6a602/THIRD_PARTY_NOTICES.md) 的「今日推荐」声明：推荐的单词选自以上词库，释义、例句和译文由词序编写，采用知识共享署名—相同方式共享 4.0 国际许可。https://creativecommons.org/licenses/by-sa/4.0/ 。本次词表逐行原样保留，独立适用 CC BY-SA 4.0，不额外附加代码许可限制。编辑适配仅涉及推荐卡与本地学习／练习入口。
+
 ## 离线音频
 
 `assets/Alba.db` 和 `assets/voice/lines-*.db` 是预合成的 MP3 读音分片。例句朗读沿用相应原文的许可。Core ML 模型权重和语义搜索资源来自 gaojubs 的 PR #1，见 [补充许可声明](docs/coreml-pr1-notices.md)，语音、语料及制作说明见下文。
@@ -273,3 +277,8 @@
 ## Core ML 补充
 
 来源：gaojubs PR #1（de66304）。Voice 两个模型 metadata 均标注 Piper en_GB-alba-medium，CC BY 4.0；Piper voices 权重仓库标注 MIT，Alba 语料 CC BY 4.0。Meaning 来源 BAAI/bge-small-zh-v1.5（MIT）、Qwen3-Embedding-0.6B（Apache 2.0，不随 App 分发）。完整原作者许可与归属见 [补充声明](docs/coreml-pr1-notices.md)。旧字典 rank 映射单独按原始 CRC 1778085332 生成，不覆盖现行字典。
+
+
+## 实时语音改进（fork mix）
+
+演进参考 gaojubs / gojnbs 的 [851b551](https://github.com/gaojubs/Cixu-iOS/commit/851b551962a9d29486fb741990d4e47409c6a602)：上下文异读词、数词/缩略词读法、未知英文名估读及模型音素调整。保留相同 Core ML 权重及原有 Alba 音频；新增可选实时优先模式，不删除录音，不采用 Android ONNX 资源，不改变图标主题。估读只用于用户选中的实时朗读，不写入词库。

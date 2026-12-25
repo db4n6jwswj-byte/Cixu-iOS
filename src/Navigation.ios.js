@@ -23,7 +23,7 @@ const HomePage=memo(Home),StatsPage=memo(Stats),SettingsPage=memo(Settings);
 // A single SwiftUI TabView owns the bar, selection and its touch handling.
 // The extra gestures are shortcuts on page content, never a second dock.
 export function MainPages({route,setRoute,onSearch,panel,state,plan,now,onStart,onEndPractice,onDeck,onBook,onAdd,
-  onDetail,onSpeak,onHistory,onGoal,onLearning,onData,onAbout,onPriority,onDrill,onDaily}) {
+  onDetail,onSpeak,onHistory,onGoal,onLearning,onData,onAbout,onPriority,onDrill,onDaily,onRecommendation}) {
   const t=useTheme();
   const {height,width}=useWindowDimensions();
   const [pageChange,setPageChange]=useState(0);
@@ -144,7 +144,7 @@ export function MainPages({route,setRoute,onSearch,panel,state,plan,now,onStart,
                 <View style={[styles.home,{minHeight:height}]} collapsable={false}>
                   {!t.festival&&<Scene home/>}
                   <View style={styles.content}>
-                    <HomePage {...at(0)} {...{onStart,onEndPractice,onSearch,onDeck,onBook,onAdd,onSpeak,onAbout,onDaily}}
+                    <HomePage {...at(0)} {...{onStart,onEndPractice,onSearch,onDeck,onBook,onAdd,onSpeak,onAbout,onDaily,onRecommendation}}
                       onRoute={go}/>
                   </View>
                 </View>

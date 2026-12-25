@@ -46,7 +46,8 @@ function loadBundle({asset,size}){
 export async function warmVoice(choice='alba'){
   try {
     const [file]=await Promise.all([choice==='alba'?loadBundle(words):null,configure()]);
-    if (choice!=='alba') void systemVoices();
+    if (!['alba','alba-live'].includes(choice)) void systemVoices();
+    else if(choice==='alba-live')return await warmModels();
     else void warmModels();
     return !!file;
   }catch{return false;}
@@ -101,7 +102,7 @@ function stage(clip){
 }
 
 export async function primeVoice(input,choice='alba'){
-  if (choice!=='alba'||AppState.currentState!=='active')return false;
+  if (!['alba','alba-live'].includes(choice)||AppState.currentState!=='active')return false;
   const generation=++previewGeneration;
   let usable=false;
   for(const item of (Array.isArray(input)?input:[input]).slice(0,3)){
@@ -119,23 +120,29 @@ function release(player){
   try{player?.remove();}catch{}
   try{player?.release?.();}catch{}
 }
-async function playLocal(text,rate,signal,probe){
+async function syntheticEntry(text,signal,guessUnknown) {
+  // Keep late CoreML results out of the current playback and clean the files.
+  let keep=true;
+  const pending=synthesize(text,signal,guessUnknown).then(file=>{
+    if(file&&!keep){try{file.delete();}catch{};return null;}
+    return file;
+  });
+  const file=await boundedWait(pending,2500,signal);
+  keep=false;
+  return file?{file,key:file.uri,id:'synth',slot:-1,temporary:true}:null;
+}
+async function playLocal(text,rate,signal,probe,choice='alba'){
   /** @type {any} */
   let entry;
   try{
-    const clip=recording(text);
-    if(clip) entry=await boundedWait(stage(clip),probe?1800:clip.id==='words'?175:420,signal);
-    if(!entry&&!probe&&!signal.aborted){
-      // Synthesis may finish after the timeout; delete any late result.
-      let keep=true;
-      const pending=synthesize(text,signal).then(file=>{
-        if(file&&!keep){try{file.delete();}catch{};return null;}
-        return file;
-      });
-      const file=await boundedWait(pending,2500,signal);
-      keep=false;
-      if(file)entry={file,key:file.uri,id:'synth',slot:-1,temporary:true};
+    // Opt-in real-time mode always tries the embedded model, even with a
+    // recording present. Existing Alba defaults and offline fallback remain.
+    if(choice==='alba-live'&&!probe&&!signal.aborted)entry=await syntheticEntry(text,signal,true);
+    if(!entry&&!signal.aborted){
+      const clip=recording(text);
+      if(clip)entry=await boundedWait(stage(clip),probe?1800:clip.id==='words'?175:420,signal);
     }
+    if(!entry&&!probe&&!signal.aborted&&choice!=='alba-live')entry=await syntheticEntry(text,signal,false);
   }catch{return null;}
   if (!entry||(!entry.temporary&&prepared.get(entry.key)!==entry)||signal.aborted||AppState.currentState!=='active'){
     if(entry?.temporary)try{entry.file.delete();}catch{}

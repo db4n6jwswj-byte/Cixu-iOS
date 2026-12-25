@@ -24,3 +24,21 @@ test('voice transcription composes valid source model signs',async()=>{
  const input=signs(sample);assert.ok(input.length>4);assert.ok(input.every(n=>Number.isInteger(n)&&n>=0&&n<=255));
  assert.equal(await read('nonexistent',async()=>''),null);
 });
+
+test('fork pronunciation rules support abbreviations, heteronyms and optional undisplayed guesses',async()=>{
+ const {read,signs,shown,inWords}=require('../src/transcription');
+ const {voicePhonetic}=require('../src/voicePhonetic');
+ const sounds={she:'ʃi',had:'hæd',it:'ɪt',twice:'twaɪs',read:'riːd',they:'ðeɪ',record:'ˈrekɔːd',the:'ðə',footsteps:'ˈfʊtsteps',he:'hi',broke:'brəʊk'};
+ const find=async word=>sounds[word]||'';
+ const from=async(text,word)=>(await read(text,find)).find(item=>item.word===word).sound;
+ assert.equal(await from('She had read it twice.','read'),'red');
+ assert.equal(await from('They record the footsteps.','record'),'rɪˈkɔːd');
+ assert.equal(await from('He broke the record.','record'),'ˈrekɔːd');
+ assert.match(inWords('at 9 a.m. and 10°C').replace(/\s+/g,' '),/nine a-m and ten degrees celsius/);
+ assert.equal(await read('Siminoff',find),null);
+ const guessed=await read('Siminoff',find,{guessUnknown:true});
+ assert.equal(guessed[0].unsure,true);assert.equal(shown(guessed),'');assert.ok(signs(guessed).length>4);
+ assert.equal(await read('read 中文',find,{guessUnknown:true}),null);
+ assert.equal(voicePhonetic('empathy',''),'ˈempəθi');
+ assert.deepEqual(signs([{sound:'ˈteɪbl',light:false,stop:''}]),[1,0,32,0,120,0,164,0,15,0,59,0,24,0,10,0,2]);
+});

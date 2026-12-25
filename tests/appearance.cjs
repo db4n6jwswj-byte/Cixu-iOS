@@ -190,3 +190,5 @@ test('pixel UI, English reading and IPA choose independent fonts with safe fallb
   assert.ok(font.includes(Buffer.from(pixelName,'utf16le').swap16()));
   assert.match(require('../assets/fonts/licenses.json').pixel,/SIL OPEN FONT LICENSE/);
 });
+
+test("real-time Alba preference persists independently",()=>{assert.equal(readAppearance({voice:"alba-live"}).voice,"alba-live");assert.equal(readAppearance({voice:"alba"}).voice,"alba");});

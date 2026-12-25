@@ -105,7 +105,7 @@ function Choice({label,note,spoken,chosen,onPress}) {
   </Button>;
 }
 
-const voices=[['alba','Alba','英式'],['us','系统语音','美式'],['gb','系统语音','英式']];
+const voices=[['alba','Alba','录音优先 · 英式'],['alba-live','Alba','实时合成 · 英式'],['us','系统语音','美式'],['gb','系统语音','英式']];
 export function VoiceInput({value,onChange}) {
   return <>{voices.map(([id,source,voice])=><Choice key={id} label={source} note={voice} spoken={source+'，'+voice}
     chosen={id===value} onPress={()=>{if (id===value) return;feedback('select');onChange(id);}}/>)}</>;

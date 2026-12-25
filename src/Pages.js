@@ -24,6 +24,7 @@ import {StillHome} from './StillHome';
 import {FestivalBackground} from './seasonal';
 import {TodayLink,LibraryLinks} from './PracticeLinks';
 import {commonMeaning} from './meaningGuide';
+import {HomePracticeLinks,useDailyRecommendation} from './DailyRecommendation';
 
 const routes=['学习','词库','统计','设置'];
 const names={all:'全部',new:'未学',learning:'在学',graduated:'掌握',familiar:'熟词',notebook:'单词本'};
@@ -57,10 +58,11 @@ function PreviewLine({text,word,t,mini,lines,style=undefined}) {
   return <Label accessibilityLabel={text} maxFontSizeMultiplier={1.35} numberOfLines={lines} style={[styles.preview,{color:t.muted,fontFamily:t.latin},mini&&{fontSize:15,lineHeight:20},style]}>{pieces}</Label>;
 }
 
-export function Home({state,plan,onStart,onEndPractice,onSearch,onDeck,onBook,onAdd,onSpeak,onRoute,now,onAbout,onDaily}) {
+export function Home({state,plan,onStart,onEndPractice,onSearch,onDeck,onBook,onAdd,onSpeak,onRoute,now,onAbout,onDaily,onRecommendation}) {
   const t=useTheme();
   const {height,width,fontScale}=useWindowDimensions();
   const date=new Date(now);
+  const recommendation=useDailyRecommendation(now);
 
   const edition=profiles[t.festival?.id];
   const alignment=edition==='orbit'||edition==='table'?'center':edition==='current'?'right':'left';
@@ -105,7 +107,7 @@ export function Home({state,plan,onStart,onEndPractice,onSearch,onDeck,onBook,on
   const dock=bottomSpace(t);
   const bleed=Math.max(surface,(Math.min(700,width)-520)/2);
   const header=t.top+(apple?46:56);
-  const room=height-header-dock-5-(practice?44:0);
+  const room=height-header-dock-76-(practice?44:0);
   const mini=room<545||fontScale>1.16||width<365;
   const compact=room<420||fontScale>1.45;
   const lines=room<360||fontScale>1.6?1:mini?2:3;
@@ -130,7 +132,6 @@ export function Home({state,plan,onStart,onEndPractice,onSearch,onDeck,onBook,on
       </Glass>}
       <View style={{flexDirection:'row',alignItems:'center',gap:6}}>
         <IconButton name="paintpalette" label="主题画廊" glass onPress={()=>onAbout('festivals')}/>
-        <IconButton name="rectangle.stack" label="打开练习室" glass onPress={()=>onAbout('studio')}/>
         <IconButton name="magnifyingglass" label="查单词" glass onPress={onSearch}/>
       </View>
     </View>
@@ -200,6 +201,7 @@ export function Home({state,plan,onStart,onEndPractice,onSearch,onDeck,onBook,on
         </Pressable>}
     </View>
     </>}
+    <HomePracticeLinks card={recommendation} onPractice={()=>onAbout('studio')} onRecommendation={onRecommendation}/>
   </View>;
 }
 

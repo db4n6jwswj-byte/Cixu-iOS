@@ -12,10 +12,11 @@ public final class CixuVoiceModule: Module {
     private let log = Logger(subsystem: "cixu", category: "voice")
     private var cachedVoice: Voice?
     private var cachedVersion: String?
+    private var warmed = false
     private func loadVoice() -> Voice? {
         let requested=CixuModels.selectedVersion("voice") ?? ""
         if let cachedVoice, cachedVersion==requested { return cachedVoice }
-        cachedVoice=nil; cachedVersion=requested
+        cachedVoice=nil; cachedVersion=requested; warmed=false
         let folders=[CixuModels.active("voice"),Bundle.main.url(forResource: "CixuVoice", withExtension: "bundle")].compactMap{$0}
         for folder in folders {
             do {
@@ -32,13 +33,18 @@ public final class CixuVoiceModule: Module {
         AsyncFunction("capability") { () -> Bool in
             CixuModels.selectedVersion("voice") != nil || Bundle.main.url(forResource: "CixuVoice", withExtension: "bundle") != nil
         }.runOnQueue(queue)
-        AsyncFunction("release") { self.cachedVoice = nil }.runOnQueue(queue)
+        AsyncFunction("release") { self.cachedVoice = nil; self.warmed = false }.runOnQueue(queue)
+        OnAppEntersBackground {
+            self.queue.async { self.cachedVoice = nil; self.warmed = false }
+        }
 
         // Opening the models takes a moment, so the app asks for it early.
         AsyncFunction("prepare") { () -> Bool in
             let start = Date()
             guard let voice = self.loadVoice() else { return false }
+            if self.warmed { return true }
             guard let samples = try? voice.samples(for: [1, 0, 120, 0, 59, 0, 10, 0, 2]), !samples.isEmpty else { return false }
+            self.warmed = true
             self.log.notice("The voice is ready after \(Int(Date().timeIntervalSince(start) * 1000)) ms")
             return true
         }.runOnQueue(queue)
@@ -47,9 +53,9 @@ public final class CixuVoiceModule: Module {
         AsyncFunction("speak") { (signs: [Int], file: URL) -> Bool in
             guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first,
                   file.isFileURL,
-                  file.standardizedFileURL.deletingLastPathComponent() == caches.standardizedFileURL,
+                  file.standardizedFileURL.deletingLastPathComponent().resolvingSymlinksInPath() == caches.standardizedFileURL.resolvingSymlinksInPath(),
                   file.lastPathComponent.hasPrefix("cixu-synth-"), file.pathExtension == "wav",
-                  signs.allSatisfy({ (0...255).contains($0) }),
+                  (4...1500).contains(signs.count), signs.allSatisfy({ (0...255).contains($0) }),
                   let voice = self.loadVoice() else { return false }
             let start = Date()
             let samples = Voice.levelled(try voice.samples(for: signs))

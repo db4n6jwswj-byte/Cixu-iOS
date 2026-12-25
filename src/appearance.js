@@ -11,7 +11,7 @@ function readAppearance(input) {
     scheme:['light','dark','auto'].includes(v.scheme)?v.scheme:'auto',
     haptics:normalizedMode(v.haptics),
     speak:v.speak===true,
-    voice:['alba','us','gb'].includes(v.voice)?v.voice:'alba',
+    voice:['alba','alba-live','us','gb'].includes(v.voice)?v.voice:'alba',
   };
 }
 

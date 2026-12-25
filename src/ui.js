@@ -176,7 +176,7 @@ const icons={'sunrise':'sunrise','sun.max':'sun','chart.bar':'chart','chart.xyax
   'checkmark':'check','checkmark.circle':'check','plus':'plus','chevron.right':'right','chevron.left':'right',
   'chevron.down':'right','chevron.up':'right','arrow.right':'arrow','ellipsis':'grid','pencil':'edit',
   'info.circle':'info','calendar':'calendar','books.vertical':'book','doc.text':'cards',
-  'leaf':'leaf','clock':'clock','waveform':'volume','rectangle.stack':'cards','tray':'archiveBox','scope':'target',
+  'leaf':'leaf','clock':'clock','waveform':'volume','rectangle.stack':'cards','square.grid.2x2':'grid','tray':'archiveBox','scope':'target',
   'bookmark':'badge','arrow.up.right':'arrow','arrow.triangle.2.circlepath':'refresh','square.and.pencil':'edit',
   'clock.arrow.circlepath':'clock','arrow.up.left':'arrow','book.closed':'book',
   'plus.circle':'plus','hand.tap':'target','line.3.horizontal.decrease':'tune','paintpalette':'leaf'};

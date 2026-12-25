@@ -118,7 +118,7 @@ function Run({session,onBack,onFinish,onSpeak,onDetail,record,color,showTwister,
   const q=questions[pos];
   const repeat=mode==='repeat', dict=mode==='dictation';
   const single=origin==='detail';
-  const shelf=origin==='library';
+  const shelf=origin==='library'||origin==='recommendation';
   const title=modes.find(a=>a.id===mode).name;
   function stop(){job.current++;narrating.current=false;stopVoice();setPlaying('');setStep(-1);}
   async function listen(speed=1,manual=true){
@@ -218,7 +218,7 @@ function Run({session,onBack,onFinish,onSpeak,onDetail,record,color,showTwister,
             <Label style={{fontSize:19,flex:1}}>{card.word}</Label><Glyph name="chevron.right" size={14}/>
           </Pressable>)}
           {shelf&&<Action style={{marginTop:20}} primary title="再练一组" onPress={()=>onFinish()}/>}
-          <Action style={{marginTop:20}} title={shelf?'返回词库':'回练习室'} onPress={onBack}/>
+          <Action style={{marginTop:20}} title={origin==='recommendation'?'返回今日推荐':shelf?'返回词库':'回练习室'} onPress={onBack}/>
         </Reveal>}
       </PanelScroll>
     </KeyboardAvoidingView>
@@ -246,13 +246,14 @@ export function Studio({state,memo,onClose,onSpeak,onDetail,onOpen,now=Date.now(
   const [size,setSize]=useState(memo.size||5);
   const [store,setStore]=useState(()=>memo.store||readMistakes(readPreference));
   const missed=store.items;
-  const [session,setSession]=useState(()=>resumePractice(memo.session,state.cards,state.homeDeck));
+  const practiceCards=memo.recommendationCard?state.cards.concat(memo.recommendationCard):state.cards;
+  const [session,setSession]=useState(()=>resumePractice(memo.session,practiceCards,memo.source==='recommendation'?'':state.homeDeck));
   const [error,setError]=useState(memo.session&&!session?'这组单词已更改，请重新出题。':'');
   useEffect(()=>{memo.session=session;},[memo,session]);
   const warning=store.blocked?'暂时无法读取错词。本次练习不会覆盖原记录。':store.pending?'错词暂未保存，退出练习室前可重试。':'';
   const [twist,twistTo]=useState(-1);
   const knocks=useRef([]);
-  const shelf=memo.source==='library';
+  const shelf=memo.source==='library'||memo.source==='recommendation';
   // Keep the preview steady through timer ticks and animation frames.
   const [opened,setOpened]=useState(Date.now);
   const day=localDay(Math.max(opened,now));
@@ -261,7 +262,7 @@ export function Studio({state,memo,onClose,onSpeak,onDetail,onOpen,now=Date.now(
     const groups=sources(state,missed,time);
     if(shelf){
       const ids=new Set(memo.ids);
-      groups.selection=groups.all.filter(c=>ids.has(c.id));
+      groups.selection=(memo.source==='recommendation'?practiceCards:groups.all).filter(c=>ids.has(c.id));
     }
     return {groups,kinds:studyKinds(state,time),priority:priorityIds(state,missed,time)};
   },[state.cards,state.events,state.homeDeck,missed,shelf,memo.ids,day]);
@@ -273,6 +274,8 @@ export function Studio({state,memo,onClose,onSpeak,onDetail,onOpen,now=Date.now(
   const hint=sourceHint(pool,previewCounts(preview,kinds,priority));
   const color=studioInk(mode,t);
   function record(card,ok){
+    // A temporary recommendation is not a saved card; don't persist an orphan ID.
+    if(card.id===memo.recommendationCard?.id)return;
     persist(revisedMisses(missed,card,ok));
   }
   function persist(items){
@@ -326,7 +329,7 @@ export function Studio({state,memo,onClose,onSpeak,onDetail,onOpen,now=Date.now(
           <Link color={color} label="换一条" press={()=>{stopVoice();feedback('detent');twistTo((twist+1)%twisters.length);}}/></View>
       </PanelScroll>
     </View>:session?<WithAccent accent={color}>
-      <Run key={session.run} {...{session,onSpeak,onDetail,record,color}} origin={memo.source} warning={warning||error} onBack={back} onFinish={start} showTwister={bonus}/>
+      <Run key={session.run} {...{session,onSpeak,record,color}} onDetail={card=>onDetail(card.id===memo.recommendationCard?.id?{...card,id:undefined}:card)} origin={memo.source} warning={warning||error} onBack={back} onFinish={start} showTwister={bonus}/>
     </WithAccent>:<StudioStage {...{mode,groups,pool,size,choose,back,tapTitle,warning,error,hint}}
       count={preview.length} filterName={memo.filterName} deck={state.homeDeck}
       start={()=>start()} setPool={id=>{feedback('detent');setError('');setPool(memo.pool=id);}}

@@ -452,7 +452,7 @@ export function Settings({state,onDeck,onSearch,onAdd,onData,onAbout,onGoal,onLe
         <ChoiceRow t={t} label="评分模式" icon="scope" detail={state.settings.ratingMode==='detailed'?'精细':'简洁'} onPress={()=>onLearning('ratingMode')}/>
       </Section>
       <Section header={heading('声音与触感','Sound & haptics')} modifiers={[rowBackground]}>
-        <ChoiceRow t={t} label="朗读声音" icon="speaker.wave.2" detail={{alba:'Alba · 英式',us:'系统 · 美式',gb:'系统 · 英式'}[t.voice]} onPress={()=>onAbout('voice')}/>
+        <ChoiceRow t={t} label="朗读声音" icon="speaker.wave.2" detail={{alba:'Alba · 英式','alba-live':'Alba · 实时英式',us:'系统 · 美式',gb:'系统 · 英式'}[t.voice]} onPress={()=>onAbout('voice')}/>
         <Toggle isOn={t.speak} onIsOnChange={v=>t.setOption('speak',v)} modifiers={[compactRow,frame({minHeight:32})]}>
           <RowLabel t={t} title="自动朗读新单词" icon="waveform"/>
         </Toggle>

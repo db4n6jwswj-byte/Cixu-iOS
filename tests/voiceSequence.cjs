@@ -16,7 +16,7 @@ function load(file,modules){
   },false);
   return out;
 }
-function device(){
+function device({live=false}={}){
   const slots=new Map(),players=[],spoken=[],modes=[];
   let stops=0,reads=0;
   class File {
@@ -24,6 +24,7 @@ function device(){
     get exists(){return slots.has(this.uri);}
     get size(){return this.uri==='words'?6:this.uri==='lines'?4:slots.get(this.uri)?.length;}
     writeSync(bytes){slots.set(this.uri,bytes);}
+    delete(){slots.delete(this.uri);}
     open(){return {async readBytes(n){reads++;return new Uint8Array(n);},close(){}};}
   }
   const speech={speak:(text,options)=>spoken.push({text,...options}),stop:async()=>{stops++;},
@@ -40,7 +41,10 @@ function device(){
     '../assets/Alba.json':{one:[0,3],two:[3,3]},'../assets/Alba.db':'words',
     './sentenceAudio':{sentenceAudio:s=>s==='One example.'?{id:'lines',asset:'lines',size:4,start:0,length:4}:null},
     './completionWave':{completionWave},'./voiceSequence':require('../src/voiceSequence'),
-    './modelCapabilities':{warmModels:async()=>false,synthesize:async()=>null},
+    './modelCapabilities':{warmModels:async()=>live,synthesize:async(text,signal,allowGuess)=>{
+      if(!live||signal.aborted)return null;
+      const f=new File('cache','live-'+text+'-'+String(allowGuess)+'.wav');f.writeSync(new Uint8Array(48));return f;
+    }},
   });
   return {ios,active,players,spoken,modes,slots,reads:()=>reads,stops:()=>stops};
 }
@@ -120,4 +124,26 @@ test('quiet cue has silent edges and safe headroom; listening haptics do not sta
   h.play('listen');at=120;h.play('listen');at=210;h.play('listen');
   h.configure('off');at=520;h.play('listen');
   assert.equal(ticks,2);
+});
+
+test('live Alba is opt-in, prefers synthesis for a recorded word and falls back on old IPA',async()=>{
+  const newIos=device({live:true});
+  assert.equal(await newIos.ios.warmVoice('alba-live'),true);
+  const current=newIos.ios.say('one','alba-live');
+  await tick();assert.equal(newIos.players.length,1);
+  assert.equal(newIos.players[0].uri,'live-one-true.wav');
+  assert.equal(newIos.reads(),0);
+  const generated=newIos.players[0].uri;
+  newIos.players[0].fire({didJustFinish:true});assert.equal(await current,'alba');
+  assert.equal(newIos.slots.has(generated),false);
+  const oldIos=device();
+  assert.equal(await oldIos.ios.warmVoice('alba-live'),false);
+  const fallback=oldIos.ios.say('one','alba-live');
+  await tick();assert.equal(oldIos.reads(),1);
+  oldIos.players[0].fire({didJustFinish:true});assert.equal(await fallback,'alba');
+  const defaultIos=device({live:true});
+  const ordinary=defaultIos.ios.say('one','alba');
+  await tick();assert.equal(defaultIos.reads(),1);
+  assert.match(defaultIos.players[0].uri,/cixu-voice/);
+  defaultIos.players[0].fire({didJustFinish:true});assert.equal(await ordinary,'alba');
 });

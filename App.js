@@ -11,6 +11,8 @@ import {createAxisLock} from './src/gestureAxis';
 import {apple} from './src/Apple';
 import {FormSheet} from './src/Sheets';
 import {Studio,WordPractice} from './src/Studio';
+import {DailyRecommendation} from './src/DailyRecommendation';
+import {dailyPracticeCard} from './src/dailyWord';
 import {FestivalMotionContext} from './src/seasonal';
 import {DayCards} from './src/DayCards';
 import {ReviewAgenda} from './src/ReviewOutlook';
@@ -33,7 +35,7 @@ import {pickWords,pickBackup,exportBackup,exportTemplate} from './src/transfer';
 import {mark,next,previous,practiceMisses,progress} from './src/round';
 import {studyPlan,beginSession,loadSessions,saveSessions,refreshSessions,nextOption,actionTitle} from './src/studyPlan';
 import {warmup,concealedMatch} from './src/dictionary';
-import {exampleDeck} from './src/exampleWords';
+import {existingWord,exampleDeck} from './src/exampleWords';
 import {useHomeWidgets} from './src/widgetBridge';
 import {sheets,initial as noSheet,settled,leaving,backDistance,backOffset,backIntent} from './src/sheetStack';
 import {Preparation} from './src/preparation';
@@ -347,6 +349,26 @@ function AppContent() {
     silence();
     open({type:'daily',memo:{day}});
   }
+  function openRecommendation(card) {
+    if (studying||writing.current||covered()||!card)return;
+    silence();open({type:'recommendation',card,memo:{}});
+  }
+  function chooseRecommendation(card,learn) {
+    if (studying||writing.current||!card)return;
+    if(!learn){
+      const kept=dailyPracticeCard(state,card,notebookDeck);
+      const temporary=state.cards.some(c=>c.id===kept.id)?undefined:kept;
+      push({type:'studio',memo:{mode:'dictation',source:'recommendation',pool:'selection',filterName:'今日推荐',ids:[kept.id],recommendationCard:temporary}});
+      return;
+    }
+    return write({type:'recommendation',card,deck:notebookDeck,learn:true},updated=>{
+      const kept=existingWord(updated.cards,card.word,card.word,notebookDeck);
+      if(!kept)return;
+      feedback('save');
+      notify(kept.schedule||kept.familiar?'已保留原学习进度':
+        updated.homeDeck&&kept.deck!==updated.homeDeck?'已优先安排到「'+kept.deck+'」，切换词库即可学习':'已加入词库，有新词名额时优先学习');
+    });
+  }
   function libraryDrill(mode,cards,filterName) {
     if(studying||writing.current||covered()||!cards.length)return;
     if(sceneById(mode)?.action){
@@ -630,6 +652,7 @@ function AppContent() {
     if(activeSheet.type==='exercise'&&!hidden)return <WordPractice {...activeSheet} onSpeak={speak} onClose={close}/>;
     if(activeSheet.type==='atlas'&&!hidden)return <WordAtlas {...pane} card={activeSheet.card}/>;
     if(activeSheet.type==='daily')return <DayCards {...pane}/>;
+    if(activeSheet.type==='recommendation')return <DailyRecommendation {...pane} card={activeSheet.card} busy={busy} error={error} onLearn={card=>chooseRecommendation(card,true)} onPractice={card=>chooseRecommendation(card,false)} />;
     if(activeSheet.type==='models')return <ModelSettings onClose={close}/>;
     if(activeSheet.type==='agenda')return <ReviewAgenda {...pane} now={now}/>;
     if(activeSheet.type==='verdantia')return <VerdantiaWalk {...pane} active={foreground&&sheet.phase==='open'&&!hidden}/>;
@@ -659,7 +682,7 @@ function AppContent() {
   // TabView, all of its lists and their embedded views. Keep callbacks live
   // without capturing an old sheet, a suspended round or an old revision.
   const actions=useRef(null);
-  useLayoutEffect(()=>{actions.current={openSearch,begin,open,commit,detail,transfer,onPriority,dailyCards,libraryDrill};});
+  useLayoutEffect(()=>{actions.current={openSearch,begin,open,commit,detail,transfer,onPriority,dailyCards,libraryDrill,openRecommendation};});
   // The clock and tab selection should not invalidate every recycled cell.
   const pageActions=useMemo(()=>({
     onEndPractice:group=>setSessions(old=>old.filter(r=>r!==group||!r.items[r.position]?.practice)),
@@ -668,6 +691,7 @@ function AppContent() {
     onAdd:()=>actions.current.open({type:'add'}),onDetail:card=>actions.current.detail(card),
     onPriority:(card,value)=>actions.current.onPriority(card,value),
     onDaily:day=>actions.current.dailyCards(day),
+    onRecommendation:card=>actions.current.openRecommendation(card),
     onDrill:(mode,cards,filterName)=>actions.current.libraryDrill(mode,cards,filterName),
     onGoal:()=>actions.current.open({type:'goal'}),
     onLearning:type=>actions.current.open({type}),
