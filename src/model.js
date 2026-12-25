@@ -83,7 +83,10 @@ function resume(card) {
 function rate(state, card, grade, now) {
   if (card.familiar) throw new Error('请先将熟词恢复学习。');
   if (card.graduatedAt != null) throw new Error('这个词已完成练习。');
-  const time = Math.max(now,card.schedule?.lastReview ?? now);
+  // A restored backup or a device clock correction can place the last real
+  // review in the future. Never fabricate its timestamp to accept a grade.
+  if(!Number.isFinite(now)||card.schedule?.lastReview>now)throw Object.assign(Error('本机时间早于上次真实评分，请校准时间后再记录。原学习记录未更改。'),{code:'CLOCK_BEFORE_REVIEW'});
+  const time=now;
   const schedule = advance(card.schedule,grade,time,state.settings.retention,migrationRatings(state,card));
   const event = {id:identifier(),cardId:card.id,time,grade,first:!card.schedule,before:card.schedule,retention:state.settings.retention??.9};
   const answered = withSchedule(card,schedule);
@@ -440,6 +443,7 @@ function change(state, action, now) {
       if (!!card.familiar === action.value) return state;
       if (!action.value) return updateCard(state,resume(card));
       const before = pending ? withSchedule(card,pending.before) : card;
+      if(action.learning&&!pending&&before.schedule?.lastReview>now)throw Object.assign(Error('本机时间早于上次真实评分，请校准时间后再记录。'),{code:'CLOCK_BEFORE_REVIEW'});
       const marked = {...before,familiar:true,familiarMark:identifier()};
       const priorityAt = card.priorityAt ?? pending?.priorityAt;
       if (priorityAt != null) {
@@ -447,7 +451,7 @@ function change(state, action, now) {
         delete marked.priorityAt;
       }
       if (action.learning && !before.schedule) marked.familiarLearnedAt = pending?.time ?? now;
-      if (action.learning && before.schedule) marked.familiarReviewedAt = pending?.time ?? Math.max(now,before.schedule.lastReview);
+      if (action.learning && before.schedule) marked.familiarReviewedAt = pending?.time ?? now;
       const events = pending ? state.events.filter(event => event.id !== pending.id) : state.events;
       return updateCard(state,marked,events);
     }

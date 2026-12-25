@@ -1,3 +1,4 @@
+import {lastGroupFill} from './learningSettingPresentation';
 import React, {memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {
   Animated, Easing, FlatList, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View, useWindowDimensions,
@@ -329,7 +330,7 @@ export function Settings({state,onDeck,onSearch,onAdd,onData,onAbout,onGoal,onLe
         <Label style={{color:t.muted,fontSize:14,fontVariant:['tabular-nums']}}>{state.settings.goal+' 词'}</Label>
         <View pointerEvents="none" accessible={false} style={{flexDirection:'row',gap:2}}>
           {[0,1,2,3,4].map(i=><View key={i} style={{width:4,height:10,backgroundColor:t.accent,
-            opacity:i<((state.settings.goal-1)%5)+1?1:.22}}/>)}
+            opacity:i<lastGroupFill(state.settings.goal,state.settings.groupSize??10)?1:.22}}/>)}
         </View>
       </Row>
       <Row label="每组词数" icon="scope" detail={String(state.settings.groupSize??10)} onPress={()=>onLearning('groupSize')}/>

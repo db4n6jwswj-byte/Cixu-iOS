@@ -60,7 +60,7 @@ function widgetSnapshot(state,round=null,now=Date.now()) {
     if (kind!=='learning') continue;
     const stamp=effectiveDue(card.schedule);
     for (let i=times.length-1;i>=0;i--) {
-      if (stamp==null||!card.priorityAt&&stamp>times[i]) break;
+      if (stamp==null||card.schedule?.lastReview>times[i]||!card.priorityAt&&stamp>times[i]) break;
       allDue[i]++;
       if (selected) due[i]++;
     }

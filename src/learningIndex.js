@@ -25,7 +25,7 @@ function status(card) {
 }
 function readyForReview(card,now) {
   const due=effectiveDue(card.schedule);
-  return due!=null&&(card.priorityAt!=null||due<=now);
+  return due!=null&&!(card.schedule?.lastReview>now)&&(card.priorityAt!=null||due<=now);
 }
 function priorityOrder(a,b) {return (b.priorityAt??0)-(a.priorityAt??0);}
 function compareEvents(a,b) {
@@ -148,7 +148,7 @@ function getCardIndex(cards){
       scheduled.push(card);
     }
   }
-  index={byId,fresh,scheduled,marks,priorityDue:0,dueTimes:[],dueAt:new Map(),dueZone:null,
+  index={byId,fresh,scheduled,marks,priorityTimes:[],dueTimes:[],dueAt:new Map(),dueZone:null,
     freshScopes:new Map(),reviewScopes:new Map(),zone:null,buckets:null};
   cardCaches.set(cards,index);
   return index;
@@ -163,28 +163,26 @@ function familiarBuckets(index,zone){
 }
 function ensureDueIndex(index,zone){
   if(index.dueZone===zone)return;
-  const dueAt=new Map(),dueTimes=[];
-  let priorityDue=0;
+  const dueAt=new Map(),dueTimes=[],priorityTimes=[];
   for(const card of index.scheduled){
     let cached=scheduleDueCache.get(card.schedule);
     if(!cached||cached.zone!==zone){cached={zone,due:effectiveDue(card.schedule)};scheduleDueCache.set(card.schedule,cached);}
     const due=cached.due;
     if(due==null)continue;
     dueAt.set(card.id,due);
-    if(card.priorityAt!=null)priorityDue++;else dueTimes.push(due);
+    if(card.priorityAt!=null)priorityTimes.push(card.schedule.lastReview??-Infinity);else dueTimes.push(Math.max(due,card.schedule.lastReview??-Infinity));
   }
-  index.dueZone=zone;index.dueAt=dueAt;index.priorityDue=priorityDue;
+  index.dueZone=zone;index.dueAt=dueAt;index.priorityTimes=priorityTimes.sort((a,b)=>a-b);
   index.dueTimes=dueTimes.sort((a,b)=>a-b);index.reviewScopes.clear();
+}
+function countAt(times,now){
+  let lo=0,hi=times.length;
+  while(lo<hi){const mid=(lo+hi)>>>1;if(times[mid]<=now)lo=mid+1;else hi=mid;}
+  return lo;
 }
 function dueCount(index,now,zone){
   ensureDueIndex(index,zone);
-  let lo=0,hi=index.dueTimes.length;
-  while(lo<hi){
-    const mid=(lo+hi)>>>1;
-    if(index.dueTimes[mid]<=now)lo=mid+1;
-    else hi=mid;
-  }
-  return lo+index.priorityDue;
+  return countAt(index.dueTimes,now)+countAt(index.priorityTimes,now);
 }
 function daily(state,now=Date.now(),days=7){
   const zone=zoneKey(),events=eventBuckets(state.events,zone);
@@ -257,7 +255,7 @@ function scopeReviews(index,deck,zone){
 }
 function queue(state,mode='learn',deck='',now=Date.now()){
   const index=getCardIndex(state.cards);
-  if(mode==='review')return scopeReviews(index,deck,zoneKey()).filter(card=>index.dueAt.has(card.id)&&(card.priorityAt!=null||index.dueAt.get(card.id)<=now));
+  if(mode==='review')return scopeReviews(index,deck,zoneKey()).filter(card=>index.dueAt.has(card.id)&&!(card.schedule?.lastReview>now)&&(card.priorityAt!=null||index.dueAt.get(card.id)<=now));
   const available=daily(state,now).learn;
   return available?scopeFresh(index,deck).slice(0,available):[];
 }

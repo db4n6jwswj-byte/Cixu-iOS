@@ -53,3 +53,18 @@ test('a valid civil date skipped in the destination timezone remains importable'
   assert.ok(Number.isFinite(effectiveDue(restored.cards[0].schedule)));
  }finally{if(prior===undefined)delete process.env.TZ;else zone(prior);}
 });
+
+test('clock moved backwards never fabricates a new grade or familiar timestamp',()=>{
+ const future=new Date(2027,0,3,9).getTime(),now=future-864e5;
+ let state=m.initialState(now),id=state.cards[0].id;
+ state=m.reduce(state,{type:'rate',id,grade:1},future);
+ state=m.reduce(state,{type:'priority',id,value:true},now);
+ const previous=JSON.stringify(state);
+ assert.throws(()=>m.reduce(state,{type:'rate',id,grade:3},now),e=>e.code==='CLOCK_BEFORE_REVIEW');
+ assert.throws(()=>m.reduce(state,{type:'familiar',id,value:true,learning:true},now),e=>e.code==='CLOCK_BEFORE_REVIEW');
+ assert.equal(JSON.stringify(state),previous);
+ assert.ok(!m.queue(state,'review','',now).some(c=>c.id===id));assert.equal(m.daily(state,now).due,0);
+ assert.ok(m.queue(state,'review','',future).some(c=>c.id===id));
+ const next=m.reduce(state,{type:'rate',id,grade:4},future+864e5);
+ assert.equal(next.events.at(-1).time,future+864e5);assert.equal(next.events.length,2);
+});
