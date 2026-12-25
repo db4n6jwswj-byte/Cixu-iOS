@@ -18,7 +18,7 @@ test('model transition invalidates prior lane results and serializes activation,
   const second=runtime.transition(async()=>{events.push('second');return true;});
   await tick();assert.deepEqual(events,['first']);
   assert.deepEqual(await runtime.run('meaning',()=>['unexpected'],[]),[]);
-  inference.resolve('old.wav');assert.equal(await old,null);
+  inference.resolve('old.wav');assert.equal(await old,null);await tick();
   assert.deepEqual(discarded,['old.wav']);
   changing.resolve();await expected;assert.equal(await second,true);
   assert.deepEqual(events,['first','second']);
@@ -41,7 +41,7 @@ test('cancelled or timed out native resources cannot publish and clean late file
   assert.equal(disposed.length,2);
 });
 
-function fixture(){
+function fixture(options={}){
   const data=new Map(),writes=[],progress=[],tasks=[],verified=new Set(),activations=[];
   const hooks={};
   const manager={
@@ -57,18 +57,19 @@ function fixture(){
     writeAsStringAsync:async(path,text)=>{if(hooks.write)await hooks.write.promise;writes.push([path,text]);data.set(path,text);},
     makeDirectoryAsync:async path=>{if(hooks.mkdir)await hooks.mkdir.promise;},
     getFreeDiskStorageAsync:async()=>1e9,
-    deleteAsync:async path=>data.delete(path),
+    deleteAsync:async path=>{if(hooks.delete)await hooks.delete(path);data.delete(path);},
     createDownloadResumable(url,dest,opts,callback,partial){
       const transfer=defer(),paused=defer();
-      const task={url,dest,partial,callback,transfer,paused,
-        downloadAsync:()=>transfer.promise,resumeAsync:()=>transfer.promise,pauseAsync:()=>paused.promise,savable:()=>({})};
+      const task={url,dest,partial,callback,transfer,paused,cancelled:0,
+        downloadAsync:()=>transfer.promise,resumeAsync:()=>transfer.promise,pauseAsync:()=>paused.promise,savable:()=>({resumeData:partial}),
+        cancelAsync:async()=>{task.cancelled++;transfer.resolve(undefined);}};
       tasks.push(task);return task;
     }
   };
-  const service=createModelDownloadService({manager,fs,transition:fn=>fn()});
+  const service=createModelDownloadService({manager,fs,transition:fn=>fn(),...options});
   const file={path:'Text.mlmodelc/coremldata.bin',url:'https://models.example.org/file',size:1024,sha256:'a'.repeat(64)};
   const json=JSON.stringify({kind:'voice',version:'v1',apiVersion:1,files:[file]});
-  return {service,manager,fs,file,json,writes,progress,tasks,verified,activations,hooks};
+  return {service,manager,fs,file,json,writes,progress,tasks,verified,activations,hooks,data};
 }
 test('pause holds ownership until resume metadata saved; stale progress suppressed and retry resumes exact signed job',async()=>{
   const f=fixture(),s=f.service;
@@ -112,4 +113,67 @@ test('atomic commit cannot be cancelled or overlapped; a verification failure do
   assert.equal(await s.select('voice','other'),false);
   f.hooks.activate.resolve(true);assert.equal(await good,true);
   assert.deepEqual(f.activations,['install']);
+});
+
+
+test('a warm lane cannot discard the newest interactive query, superseded query stays cancelled',async()=>{
+  const runtime=createModelRuntime(),warm=defer(),first=defer(),seen=[],disposed=[];
+  const loading=runtime.run('meaning',()=>warm.promise,false);
+  await tick();
+  const a=runtime.run('meaning',async()=>{seen.push('A');return ['A'];},[],undefined,{mode:'latest'});
+  const b=runtime.run('meaning',async()=>{seen.push('B');return first.promise;},[],value=>disposed.push(value),{mode:'latest'});
+  assert.deepEqual(await a,[]);assert.deepEqual(seen,[]);
+  warm.resolve(true);assert.equal(await loading,true);await tick();
+  assert.deepEqual(seen,['B']);
+  const newest=runtime.run('meaning',async()=>{seen.push('C');return ['C'];},[],undefined,{mode:'latest'});
+  assert.deepEqual(await b,[]);first.resolve(['B']);
+  assert.deepEqual(await newest,['C']);
+  assert.deepEqual(seen,['B','C']);assert.deepEqual(disposed,[['B']]);
+  const busy=defer(),controller=new AbortController();
+  const warming=runtime.run('voice',()=>busy.promise,false);
+  const waiting=runtime.run('voice',()=>{throw Error('must not run after abort');},null,undefined,{mode:'latest',signal:controller.signal});
+  controller.abort();assert.equal(await waiting,null);busy.resolve(true);await warming;
+  assert.equal(await runtime.run('voice',()=>1,null),1);
+});
+
+
+test('failed stale resume performs one fresh transfer; success survives cleanup failure',async()=>{
+  const f=fixture(),path='cache:///CixuResume-voice-v1.json';
+  f.data.set(path,JSON.stringify({json:f.json,signature:'sig',path:f.file.path,resumeData:'expired'}));
+  const task=f.service.install(f.json,'sig');await tick();
+  assert.equal(f.tasks[0].partial,'expired');f.tasks[0].transfer.reject(Error('expired token'));await tick();
+  assert.equal(f.tasks.length,2);assert.equal(f.tasks[1].partial,undefined);
+  f.verified.add(f.file.path);f.hooks.delete=async()=>{if(f.activations.length)throw Error('cache cleanup denied');};
+  f.tasks[1].transfer.resolve({status:200});assert.equal(await task,true);
+  assert.deepEqual(f.activations,['install']);assert.ok(f.tasks.every(t=>t.cancelled>=1));
+});
+
+test('oversize and idle downloads cancel with no activation or stale progress',async()=>{
+  const f=fixture(),bad=f.service.install(f.json,'sig');
+  const rejected=assert.rejects(bad,/超过签名清单大小/);await tick();
+  f.tasks[0].callback({totalBytesWritten:f.file.size+1,totalBytesExpectedToWrite:f.file.size+1});
+  await rejected;assert.deepEqual(f.activations,[]);assert.ok(f.tasks[0].cancelled>=1);
+  const idle=fixture({idleTimeout:10});
+  await assert.rejects(idle.service.install(idle.json,'sig'),/长时间无进度/);
+  assert.deepEqual(idle.activations,[]);assert.ok(idle.tasks[0].cancelled>=1);
+});
+
+
+test('resource produced immediately before transition or abort is disposed before lane reuse',async()=>{
+  for(const type of ['switch','abort']){
+    const runtime=createModelRuntime(),deferred=defer(),disposed=[],controller=new AbortController();
+    const job=runtime.run('voice',()=>deferred.promise,null,value=>disposed.push(value),{mode:'latest',signal:controller.signal});
+    await tick();deferred.resolve('late.wav');await Promise.resolve();
+    if(type==='switch')await runtime.transition(async()=>{});else controller.abort();
+    await tick();assert.equal(await job,null);assert.deepEqual(disposed,['late.wav']);
+    assert.equal(await runtime.run('voice',()=>1,null),1);
+  }
+});
+
+
+test('native pause failure cancels the transfer, then frees download ownership',async()=>{
+  const f=fixture({idleTimeout:10}),running=f.service.install(f.json,'sig');await tick();
+  f.tasks[0].paused.reject(Error('native pause failed'));
+  assert.equal(await f.service.pause(),true);assert.equal(await running,false);
+  assert.ok(f.tasks[0].cancelled>=1);assert.equal(await f.service.select('voice','prior'),true);
 });

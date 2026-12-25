@@ -24,7 +24,7 @@ public final class CixuMeaningModule: Module {
                 try CixuModelIntegrity.checked(folder)
                 let loaded=try MeaningSearch(folder:folder)
                 let words=try JSONDecoder().decode(MeaningWordMap.self,from:Data(contentsOf:folder.appendingPathComponent("rank-words.json")))
-                guard loaded.edition==words.edition else { continue }
+                guard loaded.edition==words.edition, loaded.validWordMap(words.words) else { continue }
                 rankWords=words.words;cachedSearch=loaded;return loaded
             } catch { log.error("Model unavailable: \(error, privacy: .public)") }
         }
@@ -51,7 +51,7 @@ public final class CixuMeaningModule: Module {
             let start = Date()
             guard let search = self.loadSearch() else { return 0 }
             let opened = Date()
-            guard let _ = try? search.nearest(to: "好", limit: 1, others: []) else { return 0 }
+            guard let result = try? search.nearest(to: "好", limit: 1, others: []),!result.isEmpty else { return 0 }
             self.log.notice("Edition \(search.edition) opened in \(Int(opened.timeIntervalSince(start) * 1000)) ms, first search \(Int(Date().timeIntervalSince(opened) * 1000)) ms")
             return search.edition
         }.runOnQueue(queue)

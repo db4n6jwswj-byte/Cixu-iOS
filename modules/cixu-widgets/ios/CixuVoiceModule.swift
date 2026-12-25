@@ -94,8 +94,10 @@ final class Voice {
         let noise = try Self.array([1, 2, count]) { _ in chance.next() * 0.1 }
         let first = try text.prediction(from: MLDictionaryFeatureProvider(dictionary: ["signs": input, "noise": noise]))
         guard let mean = first.featureValue(for: "mean")?.multiArrayValue, let spread = first.featureValue(for: "spread")?.multiArrayValue,
-              let length = first.featureValue(for: "length")?.multiArrayValue else { return [] }
+              let length = first.featureValue(for: "length")?.multiArrayValue,
+              mean.count==width*count,spread.count==width*count,length.count==count else { return [] }
         let (means, spreads) = (Self.numbers(mean), Self.numbers(spread))
+        guard means.count==width*count, spreads.count==width*count, means.allSatisfy({$0.isFinite}),spreads.allSatisfy({$0.isFinite}) else { return [] }
         // A sign for a pause between two sounds lasts no longer than a third of a second.
         var steps: [Int] = []
         for (i, value) in Self.numbers(length).enumerated() {
@@ -107,7 +109,8 @@ final class Voice {
             return means[from] + spreads[from] * chance.next() * 0.4
         }
         let second = try sound.prediction(from: MLDictionaryFeatureProvider(dictionary: ["columns": columns]))
-        return second.featureValue(for: "samples")?.multiArrayValue.map(Self.numbers) ?? []
+        guard let samples=second.featureValue(for: "samples")?.multiArrayValue, samples.count<=6000*256 else { return [] }
+        return Self.numbers(samples)
     }
 
     /// As loud as the recordings, and without the silence around it.
@@ -142,7 +145,9 @@ final class Voice {
 
     /// The numbers one after the other. A model may leave gaps between its rows.
     private static func numbers(_ array: MLMultiArray) -> [Float] {
+        guard array.dataType == .float32,array.count>0,array.count<=6000*256 else { return [] }
         let shape = array.shape.map(\.intValue), strides = array.strides.map(\.intValue)
+        guard !shape.isEmpty,shape.count==strides.count,shape.allSatisfy({$0>0}),strides.allSatisfy({$0>=0}) else { return [] }
         let row = shape.last ?? 0, step = strides.last ?? 1, rows = row == 0 ? 0 : array.count / row
         return array.withUnsafeBufferPointer(ofType: Float.self) { buffer in
             var out: [Float] = []
@@ -153,6 +158,7 @@ final class Voice {
                     start += rest % shape[axis] * strides[axis]
                     rest /= shape[axis]
                 }
+                guard start>=0,start<buffer.count,step>=0, row==1 || step<=(buffer.count-1-start)/(row-1) else { return [] }
                 for i in 0..<row { out.append(buffer[start + i * step]) }
             }
             return out

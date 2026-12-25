@@ -62,13 +62,13 @@ export function warmModels(){
 export function warmMeaning(){
   return runtime.run('meaning',async current=>current()&&!!await meaning?.prepare?.(),false);
 }
-export function semanticWords(text,limit=10){
+export function semanticWords(text,limit=10,signal=undefined){
   if(typeof meaning?.headwords!=='function'||!text||text.length>120)return Promise.resolve([]);
   return runtime.run('meaning',async current=>{
     if(!current())return [];
     const words=await meaning.headwords(text,Math.max(1,Math.min(30,limit)));
     return Array.isArray(words)?[...new Set(words.filter(w=>typeof w==='string'&&w.length<=150))]:[];
-  },[]);
+  },[],undefined,{mode:'latest',signal});
 }
 const discard=file=>{try{if(file?.exists)file.delete();}catch{}};
 export function synthesize(text,signal,guessUnknown=false){
@@ -95,5 +95,5 @@ export function synthesize(text,signal,guessUnknown=false){
       if(!ok||signal.aborted||!current()||!file.exists||file.size<=44)return null;
       kept=true;return file;
     }finally{if(!kept)discard(file);}
-  },null,discard);
+  },null,discard,{mode:'latest',signal});
 }

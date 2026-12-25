@@ -373,7 +373,9 @@ async function otherPhrases(db,term,personal) {
   return [];
 }
 
-async function search(value, cards = [], limit = 30) {
+async function search(value, cards = [], limit = 30, options={signal:undefined}) {
+  const signal=options.signal;
+  if(signal?.aborted)return [];
   const term = searchTerm(value,cards);
   if (!term || limit <= 0) return [];
   const buckets = localBuckets(term, cards);
@@ -411,12 +413,20 @@ async function search(value, cards = [], limit = 30) {
         suggested,phrases,local,primary.filter(foreign),more.filter(foreign)],limit);
       // Preserve exact matching and all present results. The legacy semantic
       // index is mapped to headwords, then re-resolved against the current DB.
+      // A previous input may have spent longer loading ordinary reverse
+      // dictionary pages. It must not supersede a newer model query.
+      if(signal?.aborted)return [];
       if(ordinary.length>=limit||term.length<2)return ordinary;
       try{
         const {semanticWords}=require('./modelCapabilities');
+        const controller=new AbortController();
+        const abort=()=>controller.abort();
+        signal?.addEventListener('abort',abort,{once:true});
+        if(signal?.aborted)abort();
         let timer;
-        const headwords=await Promise.race([semanticWords(term,Math.min(30,limit*2)),
-          new Promise(resolve=>{timer=setTimeout(()=>resolve([]),1800);})]).finally(()=>clearTimeout(timer));
+        const headwords=await Promise.race([semanticWords(term,Math.min(30,limit*2),controller.signal),
+          new Promise(resolve=>{timer=setTimeout(()=>{controller.abort();resolve([]);},1800);})]).finally(()=>{clearTimeout(timer);signal?.removeEventListener('abort',abort);});
+        if(signal?.aborted)return [];
         const hits=await Promise.all(headwords.map(async word=>personal.get(normalize(word))||await exact(db,normalize(word))));
         return mergeMatches([ordinary,hits.filter(Boolean)],limit);
       }catch{return ordinary;}

@@ -111,13 +111,16 @@ enum CixuModels {
     private static func smoke(_ kind: String, _ folder: URL) throws {
         if kind == "voice" {
             let voice=try Voice(folder:folder)
-            guard !(try voice.samples(for:[1,0,120,0,59,0,10,0,2])).isEmpty else { throw bad() }
+            let samples=Voice.levelled(try voice.samples(for:[1,0,120,0,59,0,10,0,2]))
+            guard !samples.isEmpty,samples.allSatisfy({$0.isFinite}),samples.contains(where:{abs($0)>0.01}) else { throw bad() }
         } else {
             struct WordMap: Decodable { let edition:Int; let words:[String:String] }
             let model=try MeaningSearch(folder:folder)
             let words=try JSONDecoder().decode(WordMap.self,from:Data(contentsOf:folder.appendingPathComponent("rank-words.json")))
-            guard model.edition==words.edition,!words.words.isEmpty else { throw bad() }
-            _=try model.nearest(to:"好",limit:1,others:[])
+            guard model.edition==words.edition,model.validWordMap(words.words) else { throw bad() }
+            let result=try model.nearest(to:"好",limit:1,others:[])
+            guard result.count>=3,result[0].isFinite,result[0]>=0,result[0]<Double(Int32.max),result[2].isFinite,
+                  words.words[String(Int(result[0]))] != nil else { throw bad() }
         }
     }
     static func selectedVersion(_ kind: String) -> String? {
@@ -143,14 +146,32 @@ enum CixuModels {
     static func install(_ json: String, _ signature: String) throws {
         let m=try validate(json,signature)
         let source=try stage(m), destination=try root(m.kind).appendingPathComponent(m.version,isDirectory:true)
-        try checkFiles(source,m,installed:false)
-        try smoke(m.kind,source)
-        // An installed version is immutable. A different package must use a new version.
-        guard !fm.fileExists(atPath:destination.path) else {
+        // A crash after the directory move (before selecting) is recoverable:
+        // validate the already-installed immutable version before touching the stage.
+        if fm.fileExists(atPath:destination.path) {
             let existing=try checkedVersion(m.kind,m.version)
             guard try String(contentsOf:existing.appendingPathComponent("signed.json"),encoding:.utf8)==json else { throw bad() }
             try select(m.kind,m.version); return
         }
+        // A crash before the move may leave one or both metadata files in the
+        // stage directory. Only remove exact matching regular files; never
+        // broaden checkFiles to accept arbitrary unsigned stage content.
+        let sourceProps=try source.resourceValues(forKeys:[.isSymbolicLinkKey,.isDirectoryKey])
+        guard sourceProps.isSymbolicLink != true,sourceProps.isDirectory == true else { throw bad() }
+        let metadata=[("signed.json",json),("signed.sig",signature)]
+        var leftovers=[URL]()
+        for (name,expected) in metadata {
+            let url=source.appendingPathComponent(name)
+            let props=try? url.resourceValues(forKeys:[.isSymbolicLinkKey,.isRegularFileKey])
+            if fm.fileExists(atPath:url.path) || props?.isSymbolicLink == true {
+                guard props?.isSymbolicLink != true,props?.isRegularFile == true,
+                      try String(contentsOf:url,encoding:.utf8)==expected else { throw bad() }
+                leftovers.append(url)
+            }
+        }
+        for url in leftovers { try fm.removeItem(at:url) }
+        try checkFiles(source,m,installed:false)
+        try smoke(m.kind,source)
         try Data(json.utf8).write(to:source.appendingPathComponent("signed.json"),options:.atomic)
         try Data(signature.utf8).write(to:source.appendingPathComponent("signed.sig"),options:.atomic)
         do { try fm.moveItem(at:source,to:destination) }

@@ -52,11 +52,14 @@ final class MeaningSearch {
         edition = head[1]
         width = head[2] / 2
         let weights = try read(Float.self, 2)
+        guard weights.allSatisfy({ $0.isFinite }) else { throw Damaged() }
         (share, laterMeaning) = (weights[0], weights[1])
         ranks = try read(Int32.self, words)
         starts = try read(Int32.self, words + 1)
         links = try read(Int32.self, pairs)
         costs = try read(Float.self, words)
+        guard ranks.allSatisfy({ $0 > 0 && $0 < Int32.max }),zip(ranks,ranks.dropFirst()).allSatisfy({ $0.0 < $0.1 }),
+              costs.allSatisfy({ $0.isFinite }) else { throw Damaged() }
         guard count <= (file.count-at)/width, words <= (file.count-at-count*width)/width else { throw Damaged() }
         meanings = at..<at + count * width
         entries = meanings.upperBound..<meanings.upperBound + words * width
@@ -75,6 +78,15 @@ final class MeaningSearch {
             }
         }
         self.file = file
+    }
+
+    // The rank lookup must cover every actual indexed headword, not simply
+    // declare the same edition. An invalid external index is never activated.
+    func validWordMap(_ words: [String:String]) -> Bool {
+        words.count == ranks.count && ranks.allSatisfy { rank in
+            guard let word=words[String(rank)] else { return false }
+            return !word.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && word.count <= 150
+        }
     }
 
     /// The row of numbers for a text, of length 1.

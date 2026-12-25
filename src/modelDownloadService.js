@@ -2,7 +2,7 @@
 const {parseManifest}=require('./modelDownloadPolicy');
 // One shared coordinator belongs to the iOS adapter, regardless of how many
 // settings screens exist. Each owner has its own task/context/manifest.
-function createModelDownloadService({manager,fs,transition=fn=>fn()}){
+function createModelDownloadService({manager,fs,transition=fn=>fn(),idleTimeout=90000}){
   let owner=null;
   const exists=async path=>(await fs.getInfoAsync(path)).exists;
   const deleteSafe=path=>fs.deleteAsync(path,{idempotent:true});
@@ -45,25 +45,52 @@ function createModelDownloadService({manager,fs,transition=fn=>fn()}){
         const dest=stage+f.path;
         await fs.makeDirectoryAsync(dest.slice(0,dest.lastIndexOf('/')),{intermediates:true});
         if(!alive(job))return false;
-        const partial=saved?.json===json&&saved?.signature===signature&&saved?.path===f.path&&typeof saved?.resumeData==='string'?saved.resumeData:undefined;
-        if(!partial)await deleteSafe(dest);
-        if(!alive(job))return false;
-        job.phase='downloading';
-        const progress=p=>{
-          if(job.phase==='downloading'&&job.context?.path===f.path)
-            report({received:completed+Math.min(p.totalBytesWritten,f.size),total:m.total,path:f.path});
-        };
-        job.context={json,signature,path:f.path};
-        const task=job.task=fs.createDownloadResumable(f.url,dest,{},progress,partial);
+        let partial=saved?.json===json&&saved?.signature===signature&&saved?.path===f.path&&typeof saved?.resumeData==='string'?saved.resumeData:undefined;
         let result;
-        try{result=partial?await task.resumeAsync():await task.downloadAsync();}
-        catch(error){
-          if(job.paused)return false;
-          const data=task.savable()?.resumeData;
-          if(data)await fs.writeAsStringAsync(resumePath,JSON.stringify({...job.context,resumeData:data}));
-          else await deleteSafe(resumePath);
-          throw error;
-        }finally{job.task=null;job.phase='verifying';}
+        // A resume token may have expired or become unusable across an OS
+        // restart. At most one bounded fallback starts a clean transfer.
+        for(let attempt=0;attempt<2;attempt++){
+          if(!partial)await deleteSafe(dest);
+          if(!alive(job))return false;
+          job.phase='downloading';
+          let failure=null,timer,cancelling=null;
+          const stop=error=>{
+            if(failure||job.paused)return;
+            failure=error;
+            cancelling=Promise.resolve().then(()=>task?.cancelAsync?.()).catch(()=>{});
+          };
+          const resetTimer=()=>{clearTimeout(timer);timer=setTimeout(()=>stop(Error('模型下载长时间无进度')),idleTimeout);};
+          const progress=p=>{
+            if(job.task!==task||job.phase!=='downloading'||job.context?.path!==f.path||failure||!alive(job))return;
+            if(p.totalBytesWritten>f.size||p.totalBytesExpectedToWrite>f.size){stop(Error('模型下载超过签名清单大小'));return;}
+            resetTimer();
+            report({received:completed+Math.min(p.totalBytesWritten,f.size),total:m.total,path:f.path});
+          };
+          job.context={json,signature,path:f.path};
+          const task=job.task=fs.createDownloadResumable(f.url,dest,{},progress,partial);
+          resetTimer();
+          try{
+            result=partial?await task.resumeAsync():await task.downloadAsync();
+            if(failure)throw failure;
+            // A failed resume may resolve undefined, not just reject.
+            if(!result&&partial&&!job.paused)throw Error('模型断点失效');
+            break;
+          }catch(error){
+            if(job.paused)return false;
+            await deleteSafe(resumePath);
+            if(failure){await deleteSafe(dest);throw failure;}
+            if(partial&&attempt===0){partial=undefined;continue;}
+            throw error;
+          }finally{
+            clearTimeout(timer);
+            if(job.pausePromise)await job.pausePromise.catch(()=>{});
+            if(cancelling)await cancelling;
+            // Expo's resumable tasks retain subscriptions on the normal
+            // completion path; their cancel API removes the listener.
+            try{await task.cancelAsync?.();}catch{}
+            job.task=null;job.phase='verifying';
+          }
+        }
         if(!alive(job))return false;
         if(!result)throw Error('模型下载未完成');
         if(result.status<200||result.status>=300||!await manager.checkFile(json,signature,f.path)){
@@ -79,7 +106,9 @@ function createModelDownloadService({manager,fs,transition=fn=>fn()}){
       // validates again, atomically selects only the installed complete pack.
       job.phase='committing';
       const done=await transition(()=>manager.install(json,signature));
-      await deleteSafe(resumePath);
+      // Cleanup cannot turn an already-successful native activation into a
+      // reported failure. Any stale resume is reverified on the next install.
+      try{await deleteSafe(resumePath);}catch{}
       return !!done;
     }finally{await release(job);}
   }
@@ -96,7 +125,13 @@ function createModelDownloadService({manager,fs,transition=fn=>fn()}){
       try{
         const saved=await active.pauseAsync();
         if(owner===job&&saved?.resumeData&&context)await fs.writeAsStringAsync(path,JSON.stringify({...context,resumeData:saved.resumeData}));
-      }catch{/* A partial download that cannot pause will stop before commit. */}
+      }catch{
+        // A native pause failure does not imply the transfer has stopped.
+        // Force cancellation, retaining the ownership barrier until the
+        // transfer promise settles. Never report a saved resume token.
+        try{await active.cancelAsync?.();}catch{return false;}
+        try{await deleteSafe(path);}catch{}
+      }
       return true;
     })();
     return job.pausePromise;
