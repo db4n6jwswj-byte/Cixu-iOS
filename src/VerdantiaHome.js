@@ -1,3 +1,4 @@
+import {themeMotion} from './themeMotion';
 import React,{useContext} from 'react';
 import {Animated,Platform,Pressable,StyleSheet,View,useWindowDimensions} from 'react-native';
 import Svg,{Path} from 'react-native-svg';
@@ -91,7 +92,7 @@ export function VerdantiaHome(p){
   return <View style={s.page}>
     <View style={{paddingTop:compact?0:6,paddingBottom:compact?0:6}}>
       <SceneResponse id="verdantia" event={p.learn} enabled={motion}><RouteLine {...{t,learn:p.learn,goal:p.goal,due:p.due,onRoute:p.onRoute}}/></SceneResponse>
-      <Animated.View style={{marginTop:compact?0:small?4:9,transform:[{translateX:Animated.multiply(shift,10)}],
+      <Animated.View style={{marginTop:compact?0:small?4:9,transform:[{translateX:Animated.multiply(shift,themeMotion(t).shift)}],
         opacity:shift.interpolate({inputRange:[-1,0,1],outputRange:[.4,1,.4]})}}>
         <View style={{minHeight:target*1.13,justifyContent:'center'}}>
           <Label accessibilityRole="header" adjustsFontSizeToFit minimumFontScale={.32} numberOfLines={1} maxFontSizeMultiplier={1.1}

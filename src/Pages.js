@@ -1,3 +1,4 @@
+import {themeMotion} from './themeMotion';
 import {lastGroupFill} from './learningSettingPresentation';
 import React, {memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {
@@ -176,7 +177,7 @@ export function Home({state,plan,onStart,onEndPractice,onSearch,onDeck,onBook,on
           <Label style={{fontSize:13,color:t.muted}}>待复习 {plan.review.left}</Label>
         </Pressable>}
       <Animated.View style={{minHeight:!first||compact?0:mini?150:186,justifyContent:'center',
-        transform:[{translateX:Animated.multiply(shift,13)}],
+        transform:[{translateX:Animated.multiply(shift,themeMotion(t).shift)}],
         opacity:shift.interpolate({inputRange:[-1,0,1],outputRange:[.4,1,.4]})}}>
       <View style={[styles.heroWord,{minHeight:compact?42:mini?52:64}]}>
         <Label numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.16} minimumFontScale={.38} style={{fontFamily:first?t.serif:t.body,

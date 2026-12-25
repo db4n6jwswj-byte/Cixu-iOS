@@ -1,3 +1,4 @@
+import {themeMotion} from './themeMotion';
 import React from 'react';
 import {Animated,Platform,Pressable,StyleSheet,View,useWindowDimensions} from 'react-native';
 import Svg,{Circle,Ellipse,G,Path,Rect} from 'react-native-svg';
@@ -207,7 +208,7 @@ export function InteractiveHome(props){
   const p={...props,t,inset,width,small,motion,compact:room<425||fontScale>1.4,content:Math.min(520,width-2*inset),progress:Math.min(1,learn/goal),
     stats:{accessibilityRole:'button',accessibilityLabel:'查看今天的统计',accessibilityValue:{text:'新词 '+learn+' / '+goal+'，待复习 '+due},onPress:()=>onRoute(2)},
     play:{accessibilityRole:'button',accessibilityLabel:t.scene.action,onPress:()=>onAbout(t.scene.id)},
-    transition:{transform:[{translateX:Animated.multiply(shift,13)}],opacity:shift.interpolate({inputRange:[-1,0,1],outputRange:[.4,1,.4]})}};
+    transition:{transform:[{translateX:Animated.multiply(shift,themeMotion(t).shift)}],opacity:shift.interpolate({inputRange:[-1,0,1],outputRange:[.4,1,.4]})}};
   return <View style={{width:'100%',maxWidth:520,alignSelf:'center',flex:1,paddingBottom:5}}>
     <Layout p={p}/>
     {practice&&<Pressable accessibilityRole="button" onPress={()=>onEndPractice(practice)} style={({pressed})=>[s.center,pressed&&pressedText]}>

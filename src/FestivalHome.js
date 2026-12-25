@@ -222,7 +222,7 @@ export function FestivalHome({state,onThemeLearn,onPractice,practicePosition,fir
     <View style={{height:Math.max(0,scene.y+scene.unitY*(winter?141:144)-header),flexShrink:1}}/>
     <View style={[s.flexible,{justifyContent:'center',paddingVertical:compact?2:7,gap:compact?8:18}]}>
       {open?<Animated.View style={stampCue.style}><Letter {...{id,t,state,onSpeak}} onLearn={onThemeLearn} close={toggle}/></Animated.View>:<Animated.View style={{
-        paddingHorizontal:gutter,transform:[{translateX:Animated.multiply(shift,13)}],
+        paddingHorizontal:gutter,transform:[{translateX:Animated.multiply(shift,recipe.shift)}],
         opacity:shift.interpolate({inputRange:[-1,0,1],outputRange:[.4,1,.4]})}}>{body}</Animated.View>}
     <View style={{gap:compact?7:12}}>
       <PracticeAdjacent onPractice={onPractice} placement={practicePosition} theme={t}>
