@@ -5,6 +5,7 @@ import {PixelMark,StudyTrack} from './StudyPixels';
 import {FestivalStamp} from './FestivalStamp';
 import {gradeLabel} from './gradePresentation';
 import {cardById} from './learningIndex';
+import {finishRowMotion} from './finishMotion';
 import {missedItems} from './round';
 import {feedback} from './feedback';
 import {commonMeaning} from './meaningGuide';
@@ -164,8 +165,8 @@ export function Finish({round,state,onHome,onMore,onUndo,onDetail,onSpeak,busy,m
           </Label>
           <View style={{marginTop:roomy?25:compact?6:14}}>
             {cards.map((c,i)=><Animated.View key={c.id} style={{
-              opacity:arrival.interpolate({inputRange:[0,.025+.085*i,1],outputRange:[.28,.28,1]}),
-              transform:[{translateY:arrival.interpolate({inputRange:[0,1],outputRange:[7+i*2,0]})}],
+              opacity:arrival.interpolate({inputRange:[0,finishRowMotion(i,cards.length).start,1],outputRange:[.28,.28,1]}),
+              transform:[{translateY:arrival.interpolate({inputRange:[0,1],outputRange:[finishRowMotion(i,cards.length).offset,0]})}],
             }}><Pressable style={({pressed})=>[styles.result,roomy&&styles.roomy,compact&&styles.compact,pressed&&pressedText]}
               onPress={steady(()=>onDetail(c))} accessibilityRole="button">
               <View style={styles.entry}>

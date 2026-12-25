@@ -1,6 +1,7 @@
-import React,{useEffect,useRef} from 'react';
-import {Animated,Easing,Platform,StyleSheet,View} from 'react-native';
+import React,{useEffect,useRef,useState} from 'react';
+import {Animated,Easing,Platform,StyleSheet,View,useWindowDimensions} from 'react-native';
 import Svg,{Path} from 'react-native-svg';
+import {progressSegments} from './studyProgress';
 
 // Each sprite uses a 12 × 12 grid. The second path is the reflection, so
 // a monochrome mark also works on the reverse of a paper postcard.
@@ -27,6 +28,11 @@ export function PixelMark({name,color,size=18}){
 // two halves, and undoing the answer reverses the same transition.
 export function StudyTrack({index,completed,total,reduced,color,label='本轮进度'}){
   const value=useRef(new Animated.Value(completed)).current;
+  const {width}=useWindowDimensions();
+  const [measured,setMeasured]=useState(0);
+  const trackWidth=measured||Math.max(1,width-48);
+  const segments=progressSegments(total,trackWidth);
+  const marker=Math.max(1,Math.min(12,Math.floor((trackWidth-6*(segments.length-1))/Math.max(1,segments.length))));
   useEffect(()=>{
     if(reduced){value.setValue(completed);return;}
     const tween=Animated.timing(value,{toValue:completed,duration:198,easing:Easing.out(Easing.cubic),
@@ -36,23 +42,23 @@ export function StudyTrack({index,completed,total,reduced,color,label='本轮进
   },[completed,reduced,value]);
   return <View accessible accessibilityRole="progressbar" accessibilityLabel={label}
     accessibilityValue={{min:0,max:total,now:completed,text:'第 '+(index+1)+' 个，共 '+total+' 个，已答 '+completed+' 个'}}
-    style={s.slots}>
-    {Array.from({length:total},(_,n)=>{
-      const current=n===index&&n>=completed;
-      const range=[n,n+1];
+    onLayout={event=>{const next=Math.floor(event.nativeEvent.layout.width);if(next>0&&next!==measured)setMeasured(next);}} style={s.slots}>
+    {segments.map((range,n)=>{
+      const [from,to]=range;
+      const current=index>=from&&index<to&&index>=completed;
       return <View key={n} style={s.slot}>
         <View style={[s.line,{backgroundColor:color,opacity:.18}]}/>
         <Animated.View style={[s.line,{backgroundColor:color,
           opacity:value.interpolate({inputRange:range,outputRange:[0,1],extrapolate:'clamp'}),
           transform:[{scaleX:value.interpolate({inputRange:range,outputRange:[.1,1],extrapolate:'clamp'})}]}]}/>
-        {current?<PixelMark name="spark" color={color} size={12}/>:
-          <View style={{height:6,width:6,backgroundColor:color,opacity:n<completed?1:.28}}/>}
+        {current?<PixelMark name="spark" color={color} size={marker}/>:
+          <View style={{height:Math.min(6,marker),width:Math.min(6,marker),backgroundColor:color,opacity:completed>=to?1:completed>from?.65:.28}}/>}
       </View>;
     })}
   </View>;
 }
 const s=StyleSheet.create({
   slots:{height:12,flexDirection:'row',alignItems:'center',gap:6},
-  slot:{flex:1,height:12,alignItems:'center',justifyContent:'center'},
+  slot:{flex:1,minWidth:0,height:12,alignItems:'center',justifyContent:'center'},
   line:{position:'absolute',height:3,left:0,right:0,top:4.5},
 });
