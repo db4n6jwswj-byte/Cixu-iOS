@@ -33,6 +33,8 @@ import {replaceActive,rateCurrent,undoCurrent} from './src/workspaceSessions';
 import {getLatest,canUndoSearchAdd} from './src/model';
 import {pickWords,pickBackup,exportBackup,exportTemplate} from './src/transfer';
 import {next,practiceMisses,progress,fitRound} from './src/round';
+import {mayMarkFamiliar} from './src/gradePresentation';
+import {cardById} from './src/learningIndex';
 import {studyPlan,beginSession,nextOption,actionTitle} from './src/studyPlan';
 import {concealedMatch} from './src/dictionary';
 import {existingWord,exampleDeck} from './src/exampleWords';
@@ -223,8 +225,9 @@ function AppContent() {
   const {state,sessions,writing,busy,loadError,initialize,writeAction,saveGroups}=
     useLearnerWorkspace({notify,report,setNow,setError,onRecovered});
   const round=sessions[0]||null;
+  useEffect(()=>{if(studying&&!round)setStudying(false);},[studying,round]);
   const item=studying?round?.items[round.position]:null;
-  const current=item?state?.cards.find(c=>c.id===item.id):null;
+  const current=item&&state?cardById(state,item.id):null;
   const plan=useMemo(()=>state&&(!studying||!current)?studyPlan(state,sessions,now):null,
     [state,sessions,studying,current,now]);
   const more=studying&&round&&!current?nextOption(plan,round):null;
@@ -512,7 +515,7 @@ function AppContent() {
     setRoute(link.type==='stats'?2:1);
   }});
   function leave() {
-    const finished=round?.position===round?.items.length;
+    const finished=!!round&&round.position===round.items.length;
     // On the last card 返回首页 appears where 继续 was.
     if (writing.current||finished&&performance.now()<blockedUntil.current) return;
     const closeStudy=()=>{silence();setStudying(false);setRoute(0);};
@@ -531,7 +534,7 @@ function AppContent() {
   }
   function respond(grade) {
     if (!current||writing.current||performance.now()<blockedUntil.current||search||covered()) return;
-    if (grade===0&&performance.now()<familiarAfter.current) return;
+    if(grade===0&&(!mayMarkFamiliar(item)||performance.now()<familiarAfter.current))return;
     if (move({type:'close'})) silence(); // Nothing can be in front of this card.
     const pending=round.pending;
     if(!pending&&!item.practice){
@@ -653,15 +656,15 @@ function AppContent() {
         {pages.current}
       </FestivalMotionContext.Provider>
     </Animated.View>}
-    {state&&<StudyLayer visible={studying} cover={cover}><View style={styles.root} {...studyPull.panHandlers}>
+    {state&&<StudyLayer visible={studying&&!!round} cover={cover}><View style={styles.root} {...studyPull.panHandlers}>
       <Scene/>
       <View style={styles.study}>
         {current?<Study {...{state,busy,notebookDeck,addFromExample,onPriority}} card={current} {...progress(round)}
           exampleIndex={item.context??(item.retry?1:0)} revealed={!!round.pending} lastGrade={round.pending?.grade}
           onBack={leave} onUndo={undo} onSpeak={speak} onDetail={detail} onKnow={()=>respond(3)} onForgot={()=>respond(1)}
-          onFamiliar={()=>respond(0)} onRate={respond} onContinue={continueStudy}/>:
-          <Finish {...{round,state,busy}} onDaily={dailyCards} onHome={leave} onMore={()=>begin(more.mode)} moreTitle={more?actionTitle(more):''}
-            onPractice={()=>{if (writing.current) return;setRound(practiceMisses(round),()=>{feedback('start');blockedUntil.current=performance.now()+doubleTap;});}} onUndo={undo} onDetail={detail} onSpeak={speak}/>}
+          onFamiliar={mayMarkFamiliar(item)?()=>respond(0):undefined} onRate={respond} onContinue={continueStudy}/>:
+          round?<Finish {...{round,state,busy}} onDaily={dailyCards} onHome={leave} onMore={()=>begin(more.mode)} moreTitle={more?actionTitle(more):''}
+            onPractice={()=>{if (writing.current) return;setRound(practiceMisses(round),()=>{feedback('start');blockedUntil.current=performance.now()+doubleTap;});}} onUndo={undo} onDetail={detail} onSpeak={speak}/>:null}
       </View>
     </View></StudyLayer>}
     {floatingSearch&&state&&<SearchSheet panel={panel} open={search} {...{state,busy,notebookDeck,addFromSearch,undoSearchAdd,onPriority}} onSpeak={speak}

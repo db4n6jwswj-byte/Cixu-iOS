@@ -3,6 +3,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Glass, Glyph, useTheme } from './ui';
 import { StudyTrack } from './StudyPixels';
+import {gradeOptions as optionsForGrade} from './gradePresentation';
 
 export function Header({ card, index, total, title, completed, revealed, onBack, onUndo, canUndo, onFamiliar, busy, reduced }) {
   const { body, mono, pixel, ink, muted, accent } = useTheme();
@@ -39,7 +40,7 @@ export function Header({ card, index, total, title, completed, revealed, onBack,
           <Glyph name="arrow.uturn.backward" size={15} color={accent} />
           <Text style={[styles.link, { color: accent, fontFamily: body }]} maxFontSizeMultiplier={1.2}>{revealed?'撤回':'上一个'}</Text>
         </Pressable>
-        <Pressable
+        {onFamiliar?<Pressable
           accessibilityLabel={'将 ' + card.word + ' 标为熟词，以后不再复习'}
           accessibilityRole="button"
           disabled={busy}
@@ -49,7 +50,7 @@ export function Header({ card, index, total, title, completed, revealed, onBack,
           <Glass radius={15} tone="lens" style={styles.known}>
             <Text style={[styles.knownLabel, { color: accent, fontFamily: body }]} maxFontSizeMultiplier={1.2}>熟词</Text>
           </Glass>
-        </Pressable>
+        </Pressable>:<View style={styles.icon}/>}
       </View>
       <StudyTrack {...{ index, completed, total, reduced }} color={accent} />
     </View>
@@ -72,14 +73,14 @@ export function TextButton({ title, onPress, disabled, color = undefined, access
   );
 }
 
-export function GradeChoice({ selectedGrade, hasRating, busy, onRegrade }) {
+export function GradeChoice({ selectedGrade, hasRating, busy, onRegrade,detailed=false }) {
+  const options=optionsForGrade(detailed,selectedGrade);
   const { ink, accent, subtle, body } = useTheme();
   return (
     <Glass tone="control" radius={18} style={styles.choice}>
-      <View style={styles.choiceRow}>
-        {[1, 3].map(grade => {
+      {(options.length===4?[options.slice(0,2),options.slice(2)]:[options]).map(row=><View key={row[0].id} style={styles.choiceRow}>
+        {row.map(({id:grade,title:label}) => {
           const selected = selectedGrade === grade;
-          const label = grade === 1 ? '不认识' : '认识';
           return (
             <Pressable
               key={grade}
@@ -97,7 +98,7 @@ export function GradeChoice({ selectedGrade, hasRating, busy, onRegrade }) {
             </Pressable>
           );
         })}
-      </View>
+      </View>)}
     </Glass>
   );
 }

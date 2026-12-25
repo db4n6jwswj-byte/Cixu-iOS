@@ -44,8 +44,11 @@ function preview(state,card,now=Date.now()){
 }
 function retrievability(state,card,now=Date.now()){
   if(!card.schedule)return null;
-  let memory=engineState(card.schedule);
-  if(!memory)for(const event of priorRatings(state,card.id))memory=scheduler.review(memory,event.grade,event.time,event.retention??.9);
-  return memory?scheduler.retrievability(memory,now):null;
+  try{
+    let memory=engineState(card.schedule);
+    if(!memory)for(const event of priorRatings(state,card.id))memory=scheduler.review(memory,event.grade,event.time,event.retention??.9);
+    const chance=memory?scheduler.retrievability(memory,now):null;
+    return Number.isFinite(chance)?chance:null;
+  }catch{return null;}
 }
 module.exports={advance,engineState,scheduler,migrationRatings,preview,retrievability,replayGraduation};

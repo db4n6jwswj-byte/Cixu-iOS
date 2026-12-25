@@ -12,10 +12,11 @@ import {
   opacity, shapes,
 } from '@expo/ui/swift-ui/modifiers';
 import { Action, SlidePicker, useTheme } from './ui';
+import {gradeOptions as optionsForGrade} from './gradePresentation';
 
 const supportsGlass = isLiquidGlassAvailable();
 const fitLabel = [lineLimit(1), minimumScaleFactor(.7)];
-const gradeOptions = [{ id: 1, title: '不认识' }, { id: 3, title: '认识' }];
+
 
 // The label owns the hit area. A frame outside a SwiftUI Button only affects
 // layout and would leave the space beside the title unresponsive.
@@ -120,7 +121,7 @@ export function Header({
           >
             <Group modifiers={surface}><SwiftMark t={t} name="arrow.uturn.backward" color={ink} size={18}/></Group>
           </Button>
-          <Button
+          {onFamiliar?<Button
             onPress={onFamiliar}
             modifiers={[
               buttonStyle('plain'), accessibilityLabel('将 ' + card.word + ' 标为熟词'),
@@ -131,7 +132,7 @@ export function Header({
               font(typeStyle(t,{textStyle:'subheadline',weight:'medium'})), foregroundStyle(accent),
               frame({width:44,height:44,alignment:'trailing'}),contentShape(shapes.rectangle()),
             ]}>熟词</Text>
-          </Button>
+          </Button>:<Text modifiers={[frame({width:44,height:44}),accessibilityHidden()]}> </Text>}
           </HStack>
         </HStack>
       </VStack>
@@ -170,36 +171,20 @@ export function TextButton({
   );
 }
 
-export function GradeChoice({ selectedGrade, hasRating, busy, onRegrade }) {
-  if (gradeOptions.some(option => option.id === selectedGrade)) {
-    return (
-      <SlidePicker
-        items={gradeOptions}
-        value={selectedGrade}
-        accessibilityLabel="修改上次结果"
-        tick={false}
-        disabled={busy}
-        onChange={grade => { if (!busy && grade !== selectedGrade) onRegrade(grade); }}
-      />
-    );
+export function GradeChoice({selectedGrade, hasRating, busy, onRegrade,detailed=false}) {
+  const options=optionsForGrade(detailed,selectedGrade);
+  if(options.length===2&&options.some(option=>option.id===selectedGrade)){
+    return <SlidePicker items={options} value={selectedGrade} accessibilityLabel="修改上次结果" tick={false} disabled={busy}
+      onChange={grade=>{if(!busy&&grade!==selectedGrade)onRegrade(grade);}}/>;
   }
-  // A segmented Picker always has a selection. New words must start neutral.
-  return (
-    <View style={styles.firstChoice}>
-      {gradeOptions.map(({ id, title }) => (
-        <View key={id} style={styles.option}>
-          <Action
-            title={title}
-            icon={id===1?'questionmark.circle':'checkmark.circle'}
-            style={styles.firstButton}
-            accessibilityLabel={(hasRating ? '改为' : '记录为') + title}
-            disabled={busy}
-            onPress={() => onRegrade(id)}
-          />
-        </View>
-      ))}
-    </View>
-  );
+  const rows=options.length>2?[options.slice(0,2),options.slice(2)]:[options];
+  return <View style={{gap:8}}>{rows.map(row=><View key={row[0].id} style={styles.firstChoice}>
+    {row.map(({id,title})=><View key={id} style={styles.option}>
+      <Action title={title} icon={id===1?'questionmark.circle':'checkmark.circle'} style={styles.firstButton}
+        accessibilityLabel={(selectedGrade===id?'已记录为':hasRating?'改为':'记录为')+title}
+        disabled={busy||selectedGrade===id} primary={selectedGrade===id} onPress={()=>onRegrade(id)}/>
+    </View>)}
+  </View>)}</View>;
 }
 
 const styles = StyleSheet.create({

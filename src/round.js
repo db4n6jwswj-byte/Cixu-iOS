@@ -1,6 +1,7 @@
 'use strict';
 
 const {queue, getLatest, daily, status, readyForReview} = require('./model');
+const {cardById}=require('./learningIndex');
 const groupSize=state=>state.settings.groupSize??10;
 
 // Keep "mix" readable for old shortcuts and saved rounds. Automatic starts
@@ -31,7 +32,7 @@ function fitRound(state, round, now=Date.now(), discardId=undefined, keepComplet
   const items=round.items.filter((item,index)=>{
     if (item.id===discardId) return false;
     if (index<firstOpen || item.retry) return true;
-    const card=state.cards.find(c=>c.id===item.id);
+    const card=cardById(state,item.id);
     if (!card || (round.deck && card.deck!==round.deck)) return false;
     const kind=status(card);
     if (kind==='learning') return round.mode!=='learn' && readyForReview(card,now);
@@ -67,8 +68,7 @@ function restoreRound(state, value) {
       !Number.isInteger(value.total) || value.total<1 || value.total>100 ||
       value.items.length>200 || !Array.isArray(value.answers) ||
       value.position!==value.answers.length || value.position>=value.items.length) return null;
-  const ids=new Set(state.cards.map(c=>c.id));
-  if (!value.items.every(item=>item&&ids.has(item.id)&&typeof item.retry==='boolean'&&
+  if (!value.items.every(item=>item&&cardById(state,item.id)&&typeof item.retry==='boolean'&&
       (item.context==null||Number.isSafeInteger(item.context)&&item.context>=0))) return null;
   const originals=value.items.filter(item=>!item.retry);
   if (originals.length!==value.total || new Set(originals.map(item=>item.id)).size!==value.total) return null;
@@ -78,14 +78,14 @@ function restoreRound(state, value) {
   if (value.pending) {
     if (!matches(value.pending,value.position)) return null;
     const id=value.pending.id;
-    const latest=value.pending.grade===0?state.cards.find(c=>c.id===id)?.familiarMark:getLatest(state,id)?.id;
+    const latest=value.pending.grade===0?cardById(state,id)?.familiarMark:getLatest(state,id)?.id;
     if (latest!==value.pending.eventId) return null;
   }
   return value;
 }
 function mark(round, state, grade) {
   const current=round.items[round.position];
-  const card=state.cards.find(c=>c.id===current.id);
+  const card=cardById(state,current.id);
   const eventId=grade===0?card.familiarMark:getLatest(state,card.id)?.id;
   const pending={...current,grade,eventId,deferred:grade===1};
   return {...round,revision:state.revision,pending};

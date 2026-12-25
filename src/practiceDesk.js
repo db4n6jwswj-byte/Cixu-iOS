@@ -2,6 +2,7 @@
 const {normalize,spellingKey}=require('./exampleWords');
 const {guideFor,guideExamples,studyRecord}=require('./readingGuide');
 const {dayAlbum,dayRows,localDay}=require('./dayCardsData');
+const {latestActualAnswers}=require('./learningIndex');
 const book=require('./readingBook');
 const beijing=new Set(book.paperIndex.flatMap((p,i)=>p.group==='real'&&/^\d{4}-beijing$/.test(p.id)?[i]:[]));
 const identity=c=>c.id+'\t'+normalize(c.word);
@@ -18,15 +19,7 @@ function mix(items,random=Math.random) {
 }
 // Practice mistakes have their own source. Only a formal learning or review
 // answer changes which words go first, as in the daily reader.
-function latestAnswers(state,now) {
-  const last=new Map();
-  for(const e of state.events){
-    if(!Number.isFinite(e.time)||e.time>now)continue;
-    const previous=last.get(e.cardId);
-    if(!previous||e.time>=previous.time)last.set(e.cardId,e);
-  }
-  return last;
-}
+function latestAnswers(state,now){return latestActualAnswers(state.events,now);}
 function priorityIds(state,_missed,now=Date.now()){
   const last=latestAnswers(state,now);
   return new Set(state.cards.filter(c=>(!state.homeDeck||c.deck===state.homeDeck)&&

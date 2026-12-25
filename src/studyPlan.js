@@ -1,6 +1,7 @@
 'use strict';
 
 const {queue}=require('./model');
+const {cardById}=require('./learningIndex');
 const {fitRound,restoreRound,startRound}=require('./round');
 
 function unfinished(round) {
@@ -44,7 +45,7 @@ function refreshSessions(sessions,state,action,now=Date.now()) {
     return sessions.filter(unfinished).map(round=>({...round,revision:state.revision}));
   }
   const id=action.id??action.card?.id;
-  const edited=action.type==='edit'&&state.cards.find(c=>c.id===id);
+  const edited=action.type==='edit'&&cardById(state,id);
   const result=[];
   for (const round of sessions) {
     if (!unfinished(round)) continue;
@@ -62,7 +63,7 @@ function studyPlan(state,sessions,now=Date.now()) {
     const remaining=queue(state,mode,deck,now);
     const saved=active.find(r=>lane(r)===mode);
     const item=saved?.items[saved.position];
-    const first=item?state.cards.find(c=>c.id===item.id):remaining[0];
+    const first=item?cardById(state,item.id):remaining[0];
     return {mode,saved,first,left:remaining.length,size:Math.min(state.settings.groupSize??10,remaining.length),
       context:item?.context??first?.schedule?.reps??0};
   }

@@ -1,4 +1,5 @@
 'use strict';
+const {latestActualAnswers}=require('./learningIndex');
 
 // Count a revisited spelling once, according to the latest activity.
 // A direct 熟 mark wins over an answer with the same timestamp.
@@ -9,7 +10,7 @@ function studyKinds(state,now) {
     times.set(id,time);
     kinds.set(id,first?'learn':'review');
   }
-  for(const e of state.events)note(e.cardId,e.time,e.first);
+  for(const e of latestActualAnswers(state.events,now).values())note(e.cardId,e.time,e.first);
   for(const c of state.cards)if(c.familiar){
     note(c.id,c.familiarLearnedAt,true);
     note(c.id,c.familiarReviewedAt,false);

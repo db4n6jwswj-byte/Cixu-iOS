@@ -7,7 +7,7 @@ const book=require('./readingBook');
 const {isNotebookWord}=require('./exampleWords');
 const {effectiveDue}=require('./dailyPolicy');
 const rank=new Map((book.studyOrder||[]).map((word,i)=>[word.toLowerCase(),i]));
-const eventCaches=new WeakMap(), cardCaches=new WeakMap(), historyCaches=new WeakMap(),scheduleDueCache=new WeakMap();
+const eventCaches=new WeakMap(), cardCaches=new WeakMap(), historyCaches=new WeakMap(),scheduleDueCache=new WeakMap(),latestVisibleCache=new WeakMap();
 
 function dayKey(date) {
   return [date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-');
@@ -77,6 +77,21 @@ function noteAppend(oldEvents,newEvents,event) {
     buckets.set(key,entry);
   }
   eventCaches.set(newEvents,{byCard,positions,buckets,zone:buckets?old.zone:null});
+}
+// Multiple Studio selectors consume the same latest real answer map. Cache
+// only within the unchanged time window before the next future event; a
+// restored backup or a clock moving backwards must recompute it.
+function latestActualAnswers(events,now){
+  const cached=latestVisibleCache.get(events);
+  if(cached&&cached.now<=now&&now<cached.nextTime)return cached.last;
+  const last=new Map();let nextTime=Infinity;
+  for(const row of events){
+    if(!Number.isFinite(row.time))continue;
+    if(row.time>now){nextTime=Math.min(nextTime,row.time);continue;}
+    const prior=last.get(row.cardId);
+    if(!prior||row.time>=prior.time)last.set(row.cardId,row);
+  }
+  latestVisibleCache.set(events,{last,now,nextTime});return last;
 }
 function priorRatings(state,id) {return eventRows(state.events).get(id)||[];}
 // Historical corrections rewrite only ratings belonging to one card. Maintain
@@ -266,4 +281,4 @@ function history(state){
   return result.slice(); // Consumers may splice or sort their view.
 }
 
-module.exports={status,readyForReview,compareEvents,daily,queue,getLatest,history,priorRatings,noteAppend,cardById,replaceCardEvents};
+module.exports={status,readyForReview,compareEvents,daily,queue,getLatest,history,priorRatings,latestActualAnswers,noteAppend,cardById,replaceCardEvents};

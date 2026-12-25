@@ -3,6 +3,8 @@ import {Animated, Easing, KeyboardAvoidingView, Platform, Pressable, ScrollView,
 import {Action, Appear, Glass, IconButton, Label, pressedText, useTheme} from './ui';
 import {PixelMark,StudyTrack} from './StudyPixels';
 import {FestivalStamp} from './FestivalStamp';
+import {gradeLabel} from './gradePresentation';
+import {cardById} from './learningIndex';
 import {missedItems} from './round';
 import {feedback} from './feedback';
 import {commonMeaning} from './meaningGuide';
@@ -68,7 +70,7 @@ export function Finish({round,state,onHome,onMore,onUndo,onDetail,onSpeak,busy,m
     return ()=>settle.stop();
   },[arrival,t.lessMotion]);
   const results=new Map(round.answers.map(a=>[a.id,a.grade]));
-  const cards=[...results.keys()].map(id=>state.cards.find(c=>c.id===id)).filter(Boolean);
+  const cards=[...results.keys()].map(id=>cardById(state,id)).filter(Boolean);
   const options=cards.filter(c=>results.get(c.id)!==0);
   const active=inSpelling?options[spelling]:null;
   const hasDraft=spelling>0||!!input||checked;
@@ -170,7 +172,7 @@ export function Finish({round,state,onHome,onMore,onUndo,onDetail,onSpeak,busy,m
                 <Label style={{fontFamily:t.latin,fontWeight:'500',fontSize:20}} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.7}>{c.word}</Label>
                 {roomy?<Label numberOfLines={1} style={{fontSize:14,color:t.muted}}>{commonMeaning(c).focus||commonMeaning(c).meaning}</Label>:null}
               </View>
-              <Label style={{fontSize:14,color:results.get(c.id)===1?t.accent:t.muted}}>{({0:'熟词',1:'不认识',3:'认识'})[results.get(c.id)]}</Label>
+              <Label style={{fontSize:14,color:results.get(c.id)===1?t.accent:t.muted}}>{gradeLabel(results.get(c.id))}</Label>
               <PixelMark name={results.get(c.id)===1?'flag':results.get(c.id)===0?'star':'check'}
                 color={results.get(c.id)===1?t.accent:t.muted} size={15}/>
               {i<cards.length-1 && <View pointerEvents="none" style={[styles.separator,{backgroundColor:t.ink+'20'}]}/>}

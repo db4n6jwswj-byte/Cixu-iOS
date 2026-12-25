@@ -17,8 +17,9 @@ function afterAction(groups, before, after, action, studying, transform=undefine
   }
   if(after===before)return groups;
   if(studying&&groups[0]&&notebookAction(action.type)){
-    return [{...groups[0],revision:after.revision},
-      ...refreshSessions(groups.slice(1),after,action,now)];
+    const active=action.type==='priority'&&!action.value?fitRound(after,groups[0],now,undefined,true):{...groups[0],revision:after.revision};
+    const parked=refreshSessions(groups.slice(1),after,action,now);
+    return active?[active,...parked]:parked;
   }
   return refreshSessions(groups,after,action,now);
 }

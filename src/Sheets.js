@@ -6,6 +6,7 @@ import {examDecks,deckTaken,examImport} from './examDecks';
 import {DeckInput, DeckPicker, FormButton, FormText, GoalInput, Group, SettingsForm, VoiceInput} from './FormControls';
 import {stopVoice} from './pronunciation';
 import {feedback} from './feedback';
+import {gradeLabel,gradeOptions} from './gradePresentation';
 import sources from '../assets/notices.json';
 import fonts from '../assets/fonts/licenses.json';
 const notices={...sources,...fonts};
@@ -204,10 +205,10 @@ function GoalForm({initial,setting='goal',groupSize=10,onCommit,frame,onSwipe}) 
   </SheetFrame>;
 }
 
-function HistoryForm({card,event,onCommit,onDetail,busy}) {
+function HistoryForm({card,event,onCommit,onDetail,busy,detailed=false}) {
   const {dark}=useTheme();
   const item={id:card.id,eventId:event.id};
-  const current=event.marked?'熟词':event.grade===1?'不认识':event.grade===2?'有点难':event.grade===4?'很轻松':'认识';
+  const current=event.marked?'熟词':gradeLabel(event.grade);
   const time=new Date(event.time).toLocaleString('zh-CN');
   return <>
     <Group footer={time+' · '+current}>
@@ -215,7 +216,7 @@ function HistoryForm({card,event,onCommit,onDetail,busy}) {
       <FormButton icon="book" label="查看完整词条" onPress={()=>onDetail(card)}/>
     </Group>
     <Group title="修改这次结果">
-      {[1,3].map(grade=><FormButton key={grade} icon={grade===1?'questionmark.circle':'checkmark.circle'} label={grade===1?'改为不认识':'改为认识'} disabled={busy||grade===event.grade}
+      {gradeOptions(detailed,event.grade).map(({id:grade,title})=><FormButton key={grade} icon={grade===1?'questionmark.circle':'checkmark.circle'} label={'改为'+title} disabled={busy||grade===event.grade}
         onPress={()=>onCommit({type:'regrade',...item,grade})}/>)}
     </Group>
     <Group>
@@ -306,7 +307,7 @@ export function FormSheet({sheet,state,onClose,onPush,onCommit,onData,onDetail,o
           <FormButton label="听一条例句" icon="waveform" onPress={()=>listen('The workflow is illustrated in the following chart.')}/>
         </Group>
       </>}
-      {type==='history'&&<HistoryForm card={card} event={event} onCommit={onCommit} onDetail={onDetail} busy={busy}/>}
+      {type==='history'&&<HistoryForm card={card} event={event} detailed={state.settings.ratingMode==='detailed'} onCommit={onCommit} onDetail={onDetail} busy={busy}/>}
   </SheetFrame>;
 }
 const styles=StyleSheet.create({

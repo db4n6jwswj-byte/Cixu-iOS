@@ -98,3 +98,18 @@ test('undoing yesterday’s answer refits the active group to today’s lower qu
  assert.deepEqual(loadSessions(m.hydrate(JSON.parse(JSON.stringify(state))),JSON.parse(saveSessions(groups)),day2),groups);
  assert.equal(groups[0].items.length-groups[0].position,m.daily(state,day2).learn);
 });
+
+test('unpinning an unseen future review trims only that future task while preserving the active pending answer',()=>{
+ const {beginSession,loadSessions}=require('../src/studyPlan');const {afterAction,rateCurrent}=require('../src/workspaceSessions');
+ const today=new Date(2026,11,25,10).getTime();let state=m.initialState(today),[a,b]=state.cards;
+ for(const id of [a.id,b.id])state=m.reduce(state,{type:'rate',id,grade:3},today);
+ state=m.reduce(state,{type:'priority',id:b.id,value:true},today+1);
+ state=m.reduce(state,{type:'priority',id:a.id,value:true},today+2);
+ let groups=beginSession(state,[],'review',today+3);assert.deepEqual(groups[0].items.map(i=>i.id),[a.id,b.id]);
+ const action={type:'rate',id:a.id,grade:3},before=state;state=m.reduce(state,action,today+3);
+ groups=afterAction(groups,before,state,action,true,(round,s)=>rateCurrent(round,s,3),today+3);
+ const pending=groups[0].pending.eventId,unpin={type:'priority',id:b.id,value:false},rated=state;
+ state=m.reduce(state,unpin,today+4);groups=afterAction(groups,rated,state,unpin,true,undefined,today+4);
+ assert.equal(groups[0].total,1);assert.equal(groups[0].pending.eventId,pending);
+ assert.deepEqual(loadSessions(state,JSON.parse(saveSessions(groups)),today+4),groups);
+});

@@ -273,6 +273,7 @@ function cardStatus(card) {
   if (card.priorityAt) return card.schedule?'优先复习':'优先学习';
   if (kind === 'new') return '新词';
   const due = effectiveDue(card.schedule);
+  if(due==null)return '复习日期异常 · 待重新安排';
   if (due <= Date.now()) return '待复习';
   const day = new Date(due);
   return '下次复习　' + (day.getMonth() + 1) + ' 月 ' + day.getDate() + ' 日';
@@ -291,7 +292,7 @@ function WordActions({ card, state, onFamiliar, onRegrade, onUndo, onReset, onDe
   const [confirmation, setConfirmation] = useState(null);
   const latest = getLatest(state, card.id);
   const hasRating = !!latest && !latest.marked;
-  const probability=card.schedule?.kind==='fsrs'?retrievability(state,card):null;
+  const probability=card.schedule?retrievability(state,card):null;
   const remove = confirmation === 'delete';
   const warning = dark ? '#ffd3bc' : '#9d392d';
   function confirm() {
@@ -315,7 +316,7 @@ function WordActions({ card, state, onFamiliar, onRegrade, onUndo, onReset, onDe
           <Text accessibilityLabel={hasRating ? '上次结果' : '认识这个词吗？'} style={[styles.note, { color: muted, fontFamily: serif }]}>
             {hasRating ? 'Your last answer' : 'Do you know this word?'}
           </Text>
-          <GradeChoice selectedGrade={latest?.grade} {...{ hasRating, busy, onRegrade }} />
+          <GradeChoice selectedGrade={latest?.grade} detailed={state.settings.ratingMode==='detailed'} {...{ hasRating, busy, onRegrade }} />
         </>
       )}
       {Platform.OS==='ios' ? (
