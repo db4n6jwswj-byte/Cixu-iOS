@@ -22,6 +22,9 @@ if (( ${#apps[@]} != 1 )); then echo "Expected one device app"; exit 1; fi
 app="${apps[0]}"
 plist="$app/Info.plist"
 test "$(plutil -extract CFBundleIdentifier raw "$plist")" = org.example.cixu
+# Refuse stale generated iOS trees after a runtime/API boundary change.
+test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = "$(node -p 'require("./app.json").expo.version')"
+test "$(plutil -extract CFBundleVersion raw "$plist")" = "$(node -p 'require("./app.json").expo.ios.buildNumber')"
 test "$(plutil -extract DTPlatformName raw "$plist")" = iphoneos
 binary="$(plutil -extract CFBundleExecutable raw "$plist")"
 xcrun lipo -verify_arch arm64 "$app/$binary"
@@ -32,6 +35,9 @@ updates="$app/Expo.plist"
 # Community builds use only the embedded JS bundle.
 if test -s "$updates"; then
   test "$(plutil -extract EXUpdatesEnabled raw "$updates")" = false
+  if plutil -extract EXUpdatesRuntimeVersion raw "$updates" >/dev/null 2>&1; then
+    test "$(plutil -extract EXUpdatesRuntimeVersion raw "$updates")" = "$(node -p 'require("./app.json").expo.runtimeVersion')"
+  fi
 fi
 extension="$app/PlugIns/CixuWidgets.appex"
 test "$(plutil -extract CFBundleIdentifier raw "$extension/Info.plist")" = org.example.cixu.widgets

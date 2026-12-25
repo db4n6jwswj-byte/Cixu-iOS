@@ -172,8 +172,8 @@ test('resource produced immediately before transition or abort is disposed befor
 
 
 test('native pause failure cancels the transfer, then frees download ownership',async()=>{
-  const f=fixture({idleTimeout:10}),running=f.service.install(f.json,'sig');await tick();
-  f.tasks[0].paused.reject(Error('native pause failed'));
-  assert.equal(await f.service.pause(),true);assert.equal(await running,false);
+  const f=fixture(),running=f.service.install(f.json,'sig');await tick();
+  const pause=f.service.pause();f.tasks[0].paused.reject(Error('native pause failed'));
+  assert.equal(await pause,true);assert.equal(await running,false);
   assert.ok(f.tasks[0].cancelled>=1);assert.equal(await f.service.select('voice','prior'),true);
 });
