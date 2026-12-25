@@ -93,7 +93,7 @@ function syncPracticeMistakes(read,write,group,cards){
   const relevant=group.trials.filter(trial=>{const card=byId.get(trial.card.id);return card?.word===trial.card.word&&trial.card.dailyTemporary!==true;});
   if(!relevant.length)return {...current,pending:false};
   if(current.blocked)return {...current,pending:true};
-  for(const trial of relevant)items=revisedMisses(items,byId.get(trial.card.id),trial.ok);
+  for(const trial of relevant)items=revisedMisses(items,byId.get(trial.card.id),trial.ok,cards);
   if(JSON.stringify(items)===JSON.stringify(current.items))return {...current,pending:false};
   try{write('studioErrors',JSON.stringify(items));return {items,blocked:false,pending:false};}
   catch{return {items,blocked:false,pending:true};}

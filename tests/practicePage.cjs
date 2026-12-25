@@ -124,3 +124,18 @@ test('corrupt optional mistake records are archived before an explicit repair',(
   assert.equal(read('studio-errors-invalid-v1-42'),'{bad ledger');assert.equal(read('studioErrors'),'[]');
   assert.equal(archiveInvalidMistakes(read,()=>assert.fail('should not replace valid ledger'),43),false);
 });
+
+
+test('odd imported IDs cannot alias another word’s optional mistake; ambiguous old raw marker is preserved',()=>{
+  const {sources,revisedMisses}=require('../src/practiceDesk');
+  const base=initialState(),deck=base.homeDeck;
+  const a={...base.cards[0],id:'a\tb',word:'c',deck},b={...base.cards[1],id:'a',word:'b\tc',deck};
+  const state={...base,cards:[a,b],events:[]};const ambiguous='a\tb\tc';
+  assert.deepEqual(sources(state,[ambiguous]).missed,[]);
+  let saved=revisedMisses([ambiguous],a,false,state.cards);
+  assert.ok(saved.includes(ambiguous));assert.equal(sources(state,saved).missed[0].id,a.id);
+  saved=revisedMisses(saved,b,true,state.cards);assert.equal(sources(state,saved).missed[0].id,a.id);
+  saved=revisedMisses(saved,a,true,state.cards);assert.deepEqual(saved,[ambiguous]);
+  const unique={...state,cards:[a]};assert.deepEqual(sources(unique,[ambiguous]).missed.map(c=>c.id),[a.id]);
+  assert.deepEqual(revisedMisses([ambiguous],a,true,unique.cards),[]);
+});
