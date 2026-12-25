@@ -1,8 +1,8 @@
 'use strict';
 
-// Reuse the vendored FSRS engine. Historical step schedules remain readable.
-require('../shared/scheduler');
-const scheduler=globalThis.WordScheduler;
+// Keep immutable selectors/indexes and genuine FSRS policy in pure domain modules.
+const {status,readyForReview,compareEvents,daily,queue,getLatest,history,priorRatings,noteAppend,cardById,replaceCardEvents}=require('./learningIndex');
+const {advance,engineState,scheduler,migrationRatings,preview,retrievability}=require('./learningSchedule');
 require('../shared/importer');
 const book = require('./readingBook');
 const {upgradeReading} = require('./readingUpgrade');
@@ -10,7 +10,6 @@ const {existingWord,isNotebookWord,normalize} = require('./exampleWords');
 const importer = globalThis.WordImporter;
 const defaults = {goal:20,groupSize:10,retention:.9,ratingMode:"simple",readingEdition:book.edition};
 const intervals = [1,3,7,14];
-const rank = new Map((book.studyOrder || []).map((word,index) => [word.toLowerCase(),index]));
 
 let sequence = 0;
 function identifier() {
@@ -45,159 +44,6 @@ function initialState(now = Date.now()) {
   return {revision:1,cards,events:[],settings:{...defaults},homeDeck:book.deck};
 }
 
-function dayKey(date) {
-  return [date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-');
-}
-
-function status(card) {
-  if (card.familiar) return 'familiar';
-  if (card.graduatedAt != null) return 'graduated';
-  return card.schedule ? 'learning' : 'new';
-}
-
-// A request to review early never changes the actual due date. Cancelling
-// before answering must restore the original queue without a history edit.
-function readyForReview(card, now) {
-  return card.schedule?.due != null && (card.priorityAt != null || card.schedule.due <= now);
-}
-
-function priorityOrder(a,b) {
-  return (b.priorityAt ?? 0) - (a.priorityAt ?? 0);
-}
-
-function daily(state, now = Date.now(), days = 7) {
-  const totals = new Map();
-  // Neighbouring records mostly share a day. Look the date up once per day,
-  // not once per answer of a whole year.
-  let from = 1, to = 0, today;
-  function record(time, first) {
-    if (time > now) return;
-    if (time < from || time >= to) {
-      const date = new Date(time), key = dayKey(date);
-      // Where summer time starts at midnight, a day begins at one o'clock.
-      from = date.setHours(0,0,0,0);
-      to = date.setHours(24,0,0,0);
-      today = totals.get(key);
-      if (!today) totals.set(key,today = {learn:0,review:0});
-    }
-    today[first ? 'learn' : 'review']++;
-  }
-  for (const event of state.events) record(event.time,event.first);
-  let due = 0, fresh = 0;
-  for (const card of state.cards) {
-    const kind = status(card);
-    if (kind === 'familiar' && card.familiarLearnedAt != null) record(card.familiarLearnedAt,true);
-    if (kind === 'familiar' && card.familiarReviewedAt != null) record(card.familiarReviewedAt,false);
-    if (kind === 'new') fresh++;
-    if (kind === 'learning' && readyForReview(card,now)) due++;
-  }
-  const cursor = new Date(now);
-  cursor.setHours(12,0,0,0);
-  const count = totals.get(dayKey(cursor)) || {learn:0,review:0};
-  let streak = 0;
-  if (!totals.has(dayKey(cursor))) cursor.setDate(cursor.getDate()-1);
-  while (totals.has(dayKey(cursor))) {
-    streak++;
-    cursor.setDate(cursor.getDate()-1);
-  }
-  const week = [];
-  cursor.setTime(now);
-  cursor.setHours(12,0,0,0);
-  for (let i=0; i<days; i++) {
-    const day = dayKey(cursor);
-    week.unshift({day,...(totals.get(day) || {learn:0,review:0})});
-    cursor.setDate(cursor.getDate()-1);
-  }
-  const learn = Math.min(fresh,Math.max(0,state.settings.goal-count.learn));
-  return {count, fresh, learn, due, week, streak};
-}
-
-function queue(state, mode = 'learn', deck = '', now = Date.now()) {
-  const candidates = state.cards.filter(card => (!deck || card.deck === deck) && !card.familiar && card.graduatedAt == null);
-  if (mode === 'review') {
-    return candidates.filter(card => readyForReview(card,now))
-      .sort((a,b) => priorityOrder(a,b) || a.schedule.due-b.schedule.due);
-  }
-  const available = daily(state,now).learn;
-  if (!available) return [];
-  let fresh = candidates.filter(card => !card.schedule);
-  if (deck === book.deck || fresh.every(card => card.deck === book.deck)) {
-    fresh = fresh.map(card => ({card,order:rank.get(card.word.toLowerCase()) ?? Number.MAX_SAFE_INTEGER}))
-      .sort((a,b) => a.order-b.order).map(entry => entry.card);
-  }
-  // Explicit choices take precedence over both quick-add paths, within the
-  // same deck and the same daily allowance. Stable ties keep the book order.
-  if (fresh.some(card=>card.priorityAt != null || isNotebookWord(card))) {
-    fresh.sort((a,b)=>priorityOrder(a,b) || Number(isNotebookWord(b))-Number(isNotebookWord(a)) ||
-      (isNotebookWord(a) ? a.created-b.created : 0));
-  }
-  return fresh.slice(0,available);
-}
-
-function compareEvents(a,b) {
-  return a.time-b.time || Number(b.first)-Number(a.first) ||
-    (a.before?.reps || 0)-(b.before?.reps || 0) || a.id.localeCompare(b.id);
-}
-function markedEntry(card) {
-  const time=card.familiarLearnedAt??card.familiarReviewedAt;
-  if (!card.familiar || time==null) return null;
-  return {id:card.familiarMark,cardId:card.id,time,grade:0,marked:true,first:card.familiarLearnedAt!=null};
-}
-function history(state) {
-  const entries = state.events.slice();
-  for (const card of state.cards) {
-    const marked = markedEntry(card);
-    if (marked) entries.push(marked);
-  }
-  return entries.sort((a,b) => compareEvents(b,a));
-}
-function getLatest(state, id) {
-  const card = state.cards.find(row => row.id === id);
-  if (!card) return null;
-  const mark = markedEntry(card);
-  if (mark) return mark;
-  for (let i=state.events.length-1; i>=0; i--) {
-    if (state.events[i].cardId === id) return state.events[i];
-  }
-  return null;
-}
-
-// Local calendar dates keep the next question available from the start of
-// that day, including across daylight-saving transitions.
-function nextDay(time) {
-  const d=new Date(time); d.setDate(d.getDate()+1); return d.setHours(0,0,0,0);
-}
-function engineState(schedule) {
-  if (schedule?.kind!=='fsrs') return null;
-  const {kind,fsrsDue,...rest}=schedule;
-  return {...rest,due:fsrsDue};
-}
-// Day-level policy is separate from FSRS: remember the engine's original
-// due and scheduledDays; allow a single daily session on the resulting date.
-function advance(before, grade, time, retention=.9, prior=[]) {
-  if (![1,2,3,4].includes(grade)) throw new Error('评分应为 1 至 4。');
-  let memory=engineState(before);
-  if (before&&!memory) {
-    // Lazy reconstruction only from genuine historical ratings.
-    for (const event of prior) memory=scheduler.review(memory,event.grade,event.time,event.retention??.9);
-  }
-  const calculated=scheduler.review(memory,grade,time,retention);
-  const due=Math.max(nextDay(time),new Date(calculated.due).setHours(0,0,0,0));
-  return {...calculated,kind:'fsrs',fsrsDue:calculated.due,due};
-}
-function priorRatings(state,id) {return state.events.filter(e=>e.cardId===id);}
-function preview(state, card, now = Date.now()) {
-  const time = Math.max(now,card.schedule?.lastReview ?? now);
-  const prior=priorRatings(state,card.id);
-  return Object.fromEntries([1,2,3,4].map(grade=>[grade,advance(card.schedule,grade,time,state.settings.retention,prior)]));
-}
-function retrievability(state,card,now=Date.now()) {
-  if (!card.schedule) return null;
-  let memory=engineState(card.schedule);
-  if (!memory) for (const event of priorRatings(state,card.id)) memory=scheduler.review(memory,event.grade,event.time,event.retention??.9);
-  return memory?scheduler.retrievability(memory,now):null;
-}
-
 function withSchedule(card,schedule) {
   const next = {...card,schedule};
   if (schedule && schedule.due == null) {
@@ -224,7 +70,7 @@ function rate(state, card, grade, now) {
   if (card.familiar) throw new Error('请先将熟词恢复学习。');
   if (card.graduatedAt != null) throw new Error('这个词已完成练习。');
   const time = Math.max(now,card.schedule?.lastReview ?? now);
-  const schedule = advance(card.schedule,grade,time,state.settings.retention,priorRatings(state,card.id));
+  const schedule = advance(card.schedule,grade,time,state.settings.retention,migrationRatings(state,card));
   const event = {id:identifier(),cardId:card.id,time,grade,first:!card.schedule,before:card.schedule,retention:state.settings.retention??.9};
   const answered = withSchedule(card,schedule);
   // Keep only an undo snapshot on the answer. A subsequent correction is
@@ -235,6 +81,7 @@ function rate(state, card, grade, now) {
   }
   const events = state.events.concat(event);
   if (events.length > 1 && compareEvents(events[events.length-2],event)>0) events.sort(compareEvents);
+  else noteAppend(state.events,events,event);
   return updateCard(state,answered,events);
 }
 
@@ -259,7 +106,7 @@ function correct(state, card, action) {
     }
     throw stale();
   }
-  const rows = state.events.filter(e => e.cardId === card.id);
+  const rows = priorRatings(state,card.id);
   const index = eventId == null ? rows.length-1 : rows.findIndex(e => e.id === eventId);
   if (index < 0) throw stale();
   if (!undo && rows[index].grade === grade && !rows[index].legacy) return state;
@@ -280,8 +127,7 @@ function correct(state, card, action) {
     prior.push(updated);
     replacements.set(row.id,updated);
   }
-  const events = state.events.filter(e => !(undo && e.id === rows[index].id))
-    .map(e => replacements.get(e.id) || e);
+  const events=replaceCardEvents(state.events,card.id,replacements,undo?rows[index].id:null);
   const corrected=withSchedule(card,schedule);
   // Undoing older history must not revive a request already followed by
   // another answer or overwrite one made after this answer.
@@ -545,7 +391,7 @@ function change(state, action, now) {
     return upgradeReading({cards:data.cards,events:data.events,settings:data.settings,homeDeck:data.homeDeck ?? state.homeDeck},[],now);
   }
   const id = action.id ?? action.card?.id;
-  const card = state.cards.find(c => c.id === id);
+  const card = cardById(state,id);
   if (!card) throw new Error('该词条已被删除。');
   switch (action.type) {
     case 'priority': {
