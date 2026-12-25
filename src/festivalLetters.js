@@ -63,4 +63,23 @@ function letterStudyCard(id,at=0){
   return {word:page.word,meaning:page.pos+' '+page.meaning,phonetic:'',example:page.sentence,
     examples:[{en:page.sentence,zh:page.translation,usage:'',source:{title:'词序 · '+page.title}}]};
 }
-module.exports={getLetter,letterStudyCard};
+// Recommend only from this theme's curated six words. No random fallback
+// or new tracking events. Opening freezes this choice; all pages still wrap.
+function preferredThemeLetter(id,state){
+  if(!Object.hasOwn(pages,id)||!Array.isArray(state?.cards))return 0;
+  const {existingWord,exampleDeck,spellingKey}=require('./exampleWords');
+  const {status}=require('./learningIndex');
+  const deck=exampleDeck(state.homeDeck),learned=new Set(state.cards.filter(card=>status(card)!=='new').map(card=>spellingKey(card.word)));
+  let fallback=-1,priority=-1;
+  for(let i=0;i<pages[id].length;i++){
+    const word=pages[id][i][0];if(learned.has(spellingKey(word)))continue;
+    const kept=existingWord(state.cards,word,word,deck);
+    if(!kept)return i;
+    if(status(kept)!=='new')continue;
+    if(kept.priorityAt!=null){if(priority<0)priority=i;continue;}
+    if(kept.deck===deck||!state.homeDeck)return i;
+    if(fallback<0)fallback=i;
+  }
+  return fallback>=0?fallback:priority>=0?priority:0;
+}
+module.exports={getLetter,letterStudyCard,preferredThemeLetter};

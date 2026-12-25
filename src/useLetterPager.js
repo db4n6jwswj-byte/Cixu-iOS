@@ -4,8 +4,8 @@ import {pageTouch,newSwipe,trackSwipe,distance,liftDistance} from './pageSwipe';
 
 // The letter is nested inside the home's pull-to-search responder. Only
 // claim a horizontal movement. A tap and a downward pull stay unclaimed.
-export function useLetterPager({active,reader,lessMotion},onTurn){
-  const [at,move]=useState(0);
+export function useLetterPager({active,reader,lessMotion,initialAt=0},onTurn){
+  const [at,move]=useState(initialAt);
   const [width,measure]=useState(0);
   const stride=width+12;
   const shift=useRef(new Animated.Value(0)).current;

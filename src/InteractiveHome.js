@@ -3,6 +3,7 @@ import {Animated,Platform,Pressable,StyleSheet,View,useWindowDimensions} from 'r
 import Svg,{Circle,Ellipse,G,Path,Rect} from 'react-native-svg';
 import {Glyph,Label,feedback,pressedText,useTheme,fittedHeading} from './ui';
 import {TodayLink} from './PracticeLinks';
+import {PracticeAdjacent} from './HomePractice';
 import {Airwaves,InkInitial,Planet,Record} from './HomePrints';
 import {StarArt} from './StarRoom';
 import {Wash} from './GlassField';
@@ -35,7 +36,8 @@ function Launch({p,shape,style=undefined}){
   const {t,launch,primaryTitle,small,other}=p;
   const paper=shape==='press',sky=shape==='stars',radio=shape==='radio';
   const color=t.accent;
-  return <View style={[s.row,{gap:10,justifyContent:sky?'center':'space-between'},style]}>
+  return <View style={[{gap:4},style]}>
+    <PracticeAdjacent onPractice={p.onPractice} placement={p.practicePosition} theme={t}>
     <Pressable accessibilityRole="button" accessibilityLabel={primaryTitle} onPress={launch}
       style={({pressed})=>[s.row,{gap:small?7:12,minHeight:small?48:62,flexShrink:1,flexGrow:sky?0:1,justifyContent:sky?'center':'flex-start'},pressed&&pressedText]}>
       {radio&&<Svg width={small?21:27} height={32} viewBox="0 0 27 32"><Path d="M1 0L27 16 1 32Z" fill={color}/></Svg>}
@@ -48,12 +50,13 @@ function Launch({p,shape,style=undefined}){
       {radio&&!other?<View style={{flex:1,marginLeft:9}}><Airwaves ink={color}/></View>:!radio&&
         <Glyph name="arrow.right" color={color} size={small?17:23}/>}
     </Pressable>
+    </PracticeAdjacent>
     {other&&<Pressable accessibilityRole="button" accessibilityLabel={other.title} onPress={other.launch}
-      style={({pressed})=>[s.row,{minHeight:48,maxWidth:'44%',gap:4,justifyContent:'flex-end'},pressed&&pressedText]}>
+      style={({pressed})=>[s.row,{minHeight:48,gap:4,justifyContent:'flex-end'},pressed&&pressedText]}>
       <Label numberOfLines={1} adjustsFontSizeToFit style={{fontSize:small?15:17,color:t.muted,fontWeight:'600',flexShrink:1}}>{other.title}</Label>
       <Glyph name="chevron.right" size={14} color={t.muted}/>
     </Pressable>}
-    {paper&&!other&&<Svg width={65} height={32} viewBox="0 0 65 32" accessible={false}>
+    {paper&&!other&&!small&&<Svg width={65} height={20} viewBox="0 0 65 32" accessible={false}>
       <Path fill={color} d="M2 3h2v26H2zm5 0h4v26H7zm6 0h1v26h-1zm4 0h3v26h-3zm7 0h1v26h-1zm3 0h6v26h-6zm9 0h1v26h-1zm4 0h3v26h-3zm6 0h1v26h-1zm4 0h5v26h-5zm8 0h2v26h-2zm4 0h2v26h-2z"/>
     </Svg>}
   </View>;

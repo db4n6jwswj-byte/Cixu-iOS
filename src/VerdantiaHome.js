@@ -6,6 +6,7 @@ import {Wash} from './GlassField';
 import {PixelKey} from './PixelKey';
 import {FestivalMotionContext} from './seasonal';
 import {TodayLink} from './PracticeLinks';
+import {PracticeAdjacent} from './HomePractice';
 import {VerdantiaArt,skyColor} from './VerdantiaArt';
 
 const face=Platform.OS==='ios'?'Baskerville':'Georgia, serif';
@@ -75,7 +76,7 @@ function RouteLine({t,learn,goal,due,onRoute}){
 }
 export function VerdantiaHome(p){
   const t=useTheme();
-  const {first,empty,launch,primaryTitle,other,example,bleed,practice,onEndPractice,onDaily,hasDay,onSpeak,shift,room}=p;
+  const {first,empty,launch,primaryTitle,other,example,bleed,practice,onEndPractice,onDaily,hasDay,onSpeak,shift,room,onPractice,practicePosition}=p;
   const {width,fontScale}=useWindowDimensions();
   const small=room<545||fontScale>1.16||width<365;
   const compact=room<435||fontScale>1.45;
@@ -106,9 +107,10 @@ export function VerdantiaHome(p){
         <View style={{minHeight:first?(compact?23:small?42:78):26,marginTop:compact?0:5}}>{example}</View>
       </Animated.View>
     </View>
-    <View style={[s.line,{gap:small?12:21,marginTop:compact?6:small?12:17}]}>
+    <View style={{gap:7,marginTop:compact?6:small?12:17}}>
+      <PracticeAdjacent onPractice={onPractice} placement={practicePosition} theme={t}>
       <PixelKey t={t} label={primaryTitle} onPress={launch} tint={mild} tone="action" compact={compact}
-        style={{flex:1}} faceStyle={[s.strong,{minHeight:compact?48:small?54:60},
+        style={{width:'100%'}} faceStyle={[s.strong,{minHeight:compact?48:small?54:60},
           tightActions&&{justifyContent:'center',paddingHorizontal:8}]}>
         <Label numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.65} maxFontSizeMultiplier={1.25}
           style={{fontSize:tightActions?16:small?17:19,fontWeight:'700',color:t.buttonInk,flexShrink:1}}>{primaryTitle}</Label>
@@ -116,8 +118,9 @@ export function VerdantiaHome(p){
           <Path fill={t.buttonInk} d="M0 8h20V6h-3V4h-3V2h4v2h3v2h3v2h2v3h-2v2h-3v2h-3v2h-4v-2h3v-2h3v-2H0Z"/>
         </Svg></View>}
       </PixelKey>
+      </PracticeAdjacent>
       {other&&<Pressable accessibilityRole="button" accessibilityLabel={other.title} onPress={other.launch}
-        style={({pressed})=>[s.other,tightActions&&{width:'46%',maxWidth:'46%',justifyContent:'center'},pressed&&pressedText]}>
+        style={({pressed})=>[s.other,{width:'100%',justifyContent:'center'},pressed&&pressedText]}>
         <Label adjustsFontSizeToFit numberOfLines={1} maxFontSizeMultiplier={1.25} style={{color:t.accent,flexShrink:1,fontWeight:'600',fontSize:tightActions||small?15:17}}>{other.title}</Label>
         {!tightActions&&<Glyph name="chevron.right" color={t.accent} size={14}/>}
       </Pressable>}

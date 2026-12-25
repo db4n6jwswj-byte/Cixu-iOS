@@ -5,6 +5,7 @@ import {Glyph,Label,feedback,pressedText,fittedHeading,useTheme} from './ui';
 import {PixelKey} from './PixelKey';
 import {SceneHero} from './SceneGallery';
 import {TodayLink} from './PracticeLinks';
+import {PracticeAdjacent} from './HomePractice';
 
 const serif=Platform.OS==='ios'?'Georgia':'Georgia, serif';
 const indexFont=Platform.OS==='ios'?'Menlo':'monospace';
@@ -35,7 +36,7 @@ function ReadingScale({t,folio,learn,due,goal,onRoute}){
 }
 
 export function StillHome({first,empty,onSpeak,example,hasDay,onDaily,learn,due,goal,onRoute,shift,
-  primaryTitle,launch,other,practice,onEndPractice,mini,compact}){
+  primaryTitle,launch,other,practice,onEndPractice,onPractice,practicePosition,mini,compact}){
   const t=useTheme();
   const {width,fontScale}=useWindowDimensions();
   const folio=t.scene.id==='folio';
@@ -66,7 +67,7 @@ export function StillHome({first,empty,onSpeak,example,hasDay,onDaily,learn,due,
   const hero=<SceneHero mini={mini}/>;
   const link=(title,onPress,active)=>(
     <PixelKey t={t} label={title} onPress={onPress} tone={active?'action':'control'} compact={folio||mini}
-      style={{flex:active?1.15:1}} faceStyle={[s.row,{justifyContent:'center',minHeight:mini?48:54,
+      style={{width:'100%'}} faceStyle={[s.row,{justifyContent:'center',minHeight:mini?48:54,
         paddingHorizontal:9,gap:7}]}>
         <Label adjustsFontSizeToFit numberOfLines={1} maxFontSizeMultiplier={1.18}
           style={{fontSize:tight?15:16,color:active?t.buttonInk:t.ink,fontWeight:'600',flexShrink:1}}>{title}</Label>
@@ -80,8 +81,8 @@ export function StillHome({first,empty,onSpeak,example,hasDay,onDaily,learn,due,
       <View style={{flex:1}}>{stats}</View>
       {hasDay&&<TodayLink {...{t,onDaily}}/>}
     </View>}
-    <View style={[s.row,{gap:12,marginTop:compact?3:mini?8:14}]}>
-      {link(primaryTitle,launch,true)}
+    <View style={{gap:7,marginTop:compact?3:mini?8:14}}>
+      <PracticeAdjacent onPractice={onPractice} placement={practicePosition} theme={t}>{link(primaryTitle,launch,true)}</PracticeAdjacent>
       {other&&link(other.title,other.launch,false)}
     </View>
     {practice&&<Pressable accessibilityRole="button" onPress={()=>onEndPractice(practice)}

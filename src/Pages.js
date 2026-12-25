@@ -25,7 +25,7 @@ import {StillHome} from './StillHome';
 import {FestivalBackground} from './seasonal';
 import {TodayLink,LibraryLinks} from './PracticeLinks';
 import {commonMeaning} from './meaningGuide';
-import {HomePracticeLinks,useDailyRecommendation} from './DailyRecommendation';
+import {PracticeAdjacent,practiceBeside,practicePlacement} from './HomePractice';
 
 const routes=['学习','词库','统计','设置'];
 const names={all:'全部',new:'未学',learning:'在学',graduated:'掌握',familiar:'熟词',notebook:'单词本'};
@@ -63,7 +63,7 @@ export function Home({state,plan,onStart,onEndPractice,onSearch,onDeck,onBook,on
   const t=useTheme();
   const {height,width,fontScale}=useWindowDimensions();
   const date=new Date(now);
-  const recommendation=useDailyRecommendation(now);
+  const onPractice=()=>onAbout('studio');
 
   const edition=profiles[t.festival?.id];
   const alignment=edition==='orbit'||edition==='table'?'center':edition==='current'?'right':'left';
@@ -108,7 +108,9 @@ export function Home({state,plan,onStart,onEndPractice,onSearch,onDeck,onBook,on
   const dock=bottomSpace(t);
   const bleed=Math.max(surface,(Math.min(700,width)-520)/2);
   const header=t.top+(apple?46:56);
-  const room=height-header-dock-76-(practice?44:0);
+  const practicePosition=practicePlacement(t.festival?'festival':t.scene?.walk?'verdantia':t.scene?.action?'interactive':t.scene?'still':'default',t.festival?edition:t.scene?.id);
+  const practiceInline=practiceBeside(width,fontScale)&&['leading','trailing'].includes(practicePosition);
+  const room=height-header-dock-(practiceInline?0:64)-(practice?44:0)-(other&&(t.scene||t.festival)?50:0);
   const mini=room<545||fontScale>1.16||width<365;
   const compact=room<420||fontScale>1.45;
   const lines=room<360||fontScale>1.6?1:mini?2:3;
@@ -137,7 +139,7 @@ export function Home({state,plan,onStart,onEndPractice,onSearch,onDeck,onBook,on
       </View>
     </View>
     {t.festival?<FestivalHome key={t.festival.id}
-      {...{state,onThemeLearn,first,empty,goal,onRoute,onDaily,onSpeak,hasDay,shortDate,primaryTitle,launch,shift,practice,onEndPractice,room,header}}
+      {...{onPractice,practicePosition,state,onThemeLearn,first,empty,goal,onRoute,onDaily,onSpeak,hasDay,shortDate,primaryTitle,launch,shift,practice,onEndPractice,room,header}}
       learn={data.count.learn} due={plan.review.left}
       other={other?{title:actionTitle(other),launch:()=>onStart(other.mode)}:null}
       example={sentence?<PreviewLine text={sentence.en} word={first.word} t={t} mini={mini} lines={lines}
@@ -145,20 +147,20 @@ export function Home({state,plan,onStart,onEndPractice,onSearch,onDeck,onBook,on
           fontFamily:['post','orbit','desk'].includes(edition)?t.serif:t.latin,
           fontSize:mini?15:t.festival.id==='christmas'?19:17,lineHeight:mini?20:25}}/>:
         !first?<Label style={[styles.preview,{color:t.ink,textAlign:alignment}]}>{hint}</Label>:null}/>:t.scene?.walk?<VerdantiaHome
-      {...{first,empty,goal,onRoute,onDaily,onSpeak,hasDay,onAbout,primaryTitle,launch,shift,practice,onEndPractice,room,bleed}}
+      {...{onPractice,practicePosition,first,empty,goal,onRoute,onDaily,onSpeak,hasDay,onAbout,primaryTitle,launch,shift,practice,onEndPractice,room,bleed}}
       learn={data.count.learn} due={plan.review.left}
       other={other?{title:actionTitle(other),launch:()=>onStart(other.mode)}:null}
       example={sentence?<PreviewLine text={sentence.en} word={first.word} t={t} mini={mini} lines={lines}
         style={{fontFamily:t.latin,fontSize:mini?16:19,lineHeight:mini?21:26}}/>:
         !first?<Label style={[styles.preview,{color:t.muted}]}>{hint}</Label>:null}/>:t.scene?.action?<InteractiveHome
-      {...{first,empty,goal,onRoute,onDaily,onSpeak,hasDay,shortDate,onAbout,primaryTitle,launch,shift,practice,onEndPractice,room}}
+      {...{onPractice,practicePosition,first,empty,goal,onRoute,onDaily,onSpeak,hasDay,shortDate,onAbout,primaryTitle,launch,shift,practice,onEndPractice,room}}
       learn={data.count.learn} due={plan.review.left}
       other={other?{title:actionTitle(other),launch:()=>onStart(other.mode)}:null}
       example={sentence?<PreviewLine text={sentence.en} word={first.word} t={t} mini={mini} lines={lines}
         style={t.scene.id==='stars'?{textAlign:'center',paddingHorizontal:9}:
           t.scene.id==='press'?{fontFamily:t.latin,fontSize:mini?17:20,lineHeight:mini?22:28}:undefined}/>:
         !first?<Label style={[styles.preview,{color:t.muted,textAlign:t.scene.id==='stars'?'center':'left'}]}>{hint}</Label>:null}/>:t.scene?<StillHome
-      {...{first,empty,goal,onRoute,onDaily,onSpeak,hasDay,primaryTitle,launch,shift,practice,onEndPractice,mini,compact}}
+      {...{onPractice,practicePosition,first,empty,goal,onRoute,onDaily,onSpeak,hasDay,primaryTitle,launch,shift,practice,onEndPractice,mini,compact}}
       learn={data.count.learn} due={plan.review.left}
       other={other?{title:actionTitle(other),launch:()=>onStart(other.mode)}:null}
       example={sentence?<PreviewLine text={sentence.en} word={first.word} t={t} mini={mini} lines={lines}
@@ -193,8 +195,10 @@ export function Home({state,plan,onStart,onEndPractice,onSearch,onDeck,onBook,on
       {!first&&<Label style={[styles.preview,{color:t.muted}]}>{hint}</Label>}
       </Animated.View>
       <View style={{height:compact?6:mini?12:22}}/>
-      <Action title={primaryTitle} onPress={launch} primary
+      <PracticeAdjacent onPractice={onPractice} placement={practicePosition} theme={t}>
+        <Action title={primaryTitle} onPress={launch} primary
           icon={first?(apple?'play.fill':'arrow.right'):emptyDeck?'plus':switchDeck?'books.vertical':'chart.bar'}/>
+      </PracticeAdjacent>
       {other&&<Action title={actionTitle(other)} style={{marginTop:compact?6:10}} onPress={()=>onStart(other.mode)}/>}
       {practice&&
         <Pressable style={({pressed})=>[styles.resume,pressed&&pressedText]} accessibilityRole="button" onPress={()=>onEndPractice(practice)}>
@@ -202,7 +206,6 @@ export function Home({state,plan,onStart,onEndPractice,onSearch,onDeck,onBook,on
         </Pressable>}
     </View>
     </>}
-    <HomePracticeLinks card={recommendation} onPractice={()=>onAbout('studio')} onRecommendation={onRecommendation}/>
   </View>;
 }
 

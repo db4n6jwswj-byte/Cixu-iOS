@@ -11,7 +11,7 @@ import {PixelSurface} from './PixelSurface';
 import {PixelKey} from './PixelKey';
 import {Glass,Glyph,IconButton,Label,useTheme,feedback,pressedText} from './ui';
 
-import {getLetter,letterStudyCard} from './festivalLetters';
+import {getLetter,letterStudyCard,preferredThemeLetter} from './festivalLetters';
 import {exampleDeck,existingWord} from './exampleWords';
 import {status} from './model';
 import {useLetterPager} from './useLetterPager';
@@ -52,8 +52,10 @@ export function Letter({id,t,state,onLearn,onSpeak,close}){
   const [zh,showZh]=useState(true);
   const [playing,play]=useState(false);
   const owner=useRef(null);
+  const initial=useRef(null);
+  if(initial.current==null)initial.current=preferredThemeLetter(id,state);
   const {at,width:span,stride,shift,turn,handlers,measure,tap}=useLetterPager(
-    {active,reader:t.reader,lessMotion:t.lessMotion},()=>{stop();play(false);feedback('detent');});
+    {active,reader:t.reader,lessMotion:t.lessMotion,initialAt:initial.current},()=>{stop();play(false);feedback('detent');});
   const page=getLetter(id,at,false,zh);
   const card=letterStudyCard(id,at);
   const deck=exampleDeck(state?.homeDeck);

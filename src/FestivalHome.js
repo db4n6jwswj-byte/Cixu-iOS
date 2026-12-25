@@ -8,6 +8,7 @@ import {profiles} from './festivalEditions';
 import {FestivalStamp} from './FestivalStamp';
 import {FestivalAction,Letter} from './FestivalPicker';
 import {TodayLink} from './PracticeLinks';
+import {PracticeAdjacent} from './HomePractice';
 
 // Strengthen small foreground lettering instead of whitening the entire
 // scene. The primary action still uses the normal theme accent.
@@ -38,7 +39,7 @@ function Trail({id,t,learn,goal}){
   </Svg>;
 }
 
-export function FestivalHome({state,onThemeLearn,first,empty,example,goal,learn,due,onRoute,onDaily,hasDay,onSpeak,
+export function FestivalHome({state,onThemeLearn,onPractice,practicePosition,first,empty,example,goal,learn,due,onRoute,onDaily,hasDay,onSpeak,
   shortDate,primaryTitle,launch,other,practice,onEndPractice,shift,room,header}){
   const theme=useTheme();
   const {id,subtitle}=theme.festival;
@@ -183,13 +184,12 @@ export function FestivalHome({state,onThemeLearn,first,empty,example,goal,learn,
         paddingHorizontal:gutter,transform:[{translateX:Animated.multiply(shift,13)}],
         opacity:shift.interpolate({inputRange:[-1,0,1],outputRange:[.4,1,.4]})}}>{body}</Animated.View>}
     </View>
-    <View style={[{gap:compact?7:12,flexDirection:split?river||desk?'row-reverse':'row':'column'},
-      !other&&!tiny&&{width:moon?'75%':river?'76%':winter||desk?'85%':'100%',alignSelf:moon?'center':river||desk?'flex-end':'flex-start'}]}>
-      <View style={split?{flex:1.17}:null}>
-        <FestivalAction title={primaryTitle} onPress={launch} split={split} tiny={tiny||compact}/>
-      </View>
+    <View style={{gap:compact?7:12}}>
+      <PracticeAdjacent onPractice={onPractice} placement={practicePosition} theme={t}>
+        <FestivalAction title={primaryTitle} onPress={launch} split tiny={tiny||compact}/>
+      </PracticeAdjacent>
       {other&&<PixelKey t={t} label={other.title} onPress={other.launch} compact={tiny||compact}
-        style={split&&s.flex} faceStyle={{minHeight:tiny||compact?48:56,justifyContent:'center',paddingHorizontal:6}}>
+        faceStyle={{minHeight:tiny||compact?48:54,justifyContent:'center',paddingHorizontal:6}}>
           <Label numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.15}
             style={{fontSize:tiny?15:16,textAlign:'center',fontWeight:'600'}}>{other.title}</Label>
       </PixelKey>}

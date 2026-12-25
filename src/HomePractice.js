@@ -1,0 +1,32 @@
+import React from 'react';
+import {View,useWindowDimensions} from 'react-native';
+import {Glyph,Label,useTheme} from './ui';
+import {PixelKey} from './PixelKey';
+
+// Match the fork's main-action adjacency (122pt at normal widths), but use a
+// larger 27pt grid glyph. Compact/large-text layouts stack instead of clipping.
+export function practiceBeside(width,fontScale=1){return width>=360&&fontScale<=1.2;}
+export function practicePlacement(kind,profile){
+  if(kind==='festival')return ({orbit:'center',current:'leading',scroll:'leading',post:'edge',desk:'trailing',table:'trailing',ticker:'trailing'})[profile]||'trailing';
+  if(kind==='interactive')return profile==='stars'?'center':profile==='radio'?'leading':'edge';
+  if(kind==='still')return profile==='folio'?'leading':'center';
+  if(kind==='verdantia')return 'edge';
+  return 'trailing';
+}
+export function PracticeAdjacent({children,onPractice,placement='trailing',stack=false,theme}){
+  const {width,fontScale}=useWindowDimensions(),base=useTheme(),t=theme||base;
+  const roomy=practiceBeside(width,fontScale);
+  const beside=!stack&&roomy&&(placement==='leading'||placement==='trailing');
+  const standalone=roomy&&!stack&& !beside;
+  return <View style={{width:'100%',flexDirection:beside?(placement==='leading'?'row-reverse':'row'):'column',alignItems:'stretch',gap:10}}>
+
+    <View style={{minWidth:0,...(beside?{flex:1}:{width:'100%'})}}>{children}</View>
+    {onPractice&&<PixelKey t={t} label="打开练习室" onPress={onPractice} compact={false}
+      style={beside?{width:122,flexShrink:0}:standalone?{width:122,alignSelf:placement==='center'?'center':'flex-end'}:{width:'100%'}}
+      faceStyle={{minHeight:54,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:9,paddingHorizontal:8}}>
+      <Glyph name="square.grid.2x2" size={27} color={t.accent}/>
+      <Label numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.4}
+        style={{fontSize:17,fontWeight:'600',color:t.ink}}>练习</Label>
+    </PixelKey>}
+  </View>;
+}
