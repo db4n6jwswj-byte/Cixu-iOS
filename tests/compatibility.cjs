@@ -10,6 +10,9 @@ test('public runtime, JS binary/DB/model matrix and package versions agree',()=>
   assert.deepEqual(config.extra.cixuCompatibility,matrix);
   assert.equal(config.version,require('../package.json').version);
   assert.equal(config.version,require('../package-lock.json').version);
+  const bridge=require('node:fs').readFileSync(require.resolve('../modules/cixu-widgets/ios/CixuModelManagerModule.swift'),'utf8');
+  assert.ok(bridge.includes('"runtime":"'+RUNTIME+'"'));
+  for(const [key,version] of Object.entries(matrix))assert.ok(bridge.includes('"'+key+'":"'+version+'"'));
   assert.deepEqual(config.updates,{enabled:false});
   for(const value of [0,1,2,3])assert.doesNotThrow(()=>checkSchema(value));
   for(const value of [4,-1,undefined,NaN,3.5])assert.throws(()=>checkSchema(value),error=>error.code==='SCHEMA_INCOMPATIBLE');

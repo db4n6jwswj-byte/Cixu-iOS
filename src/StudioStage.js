@@ -16,16 +16,17 @@ import {CardReading} from './detailTouch';
 import {Wash} from './GlassField';
 import {feedback} from './feedback';
 import {newDrag,trackDrag} from './pickerDrag';
+import {familyFor,formatFor} from './practiceFormats';
 import {modes,sizes,sources,wheelTouch,newSwipe,trackSwipe,previewSwipe,previewRail,settleTime,finishSwipe,liftDistance,distance} from './studioWheel';
 
 const native=Platform.OS!=='web';
 const art=[require('../assets/studio-book.webp'),require('../assets/studio-pairs.webp'),
   require('../assets/studio-disc.webp'),require('../assets/studio-mic.webp')];
 export function studioInk(mode,t){
-  return studioColors(t,Math.max(0,modes.findIndex(item=>item.id===mode))).letter;
+  return studioColors(t,Math.max(0,modes.findIndex(item=>item.id===familyFor(mode)))).letter;
 }
 export function StudioObject({mode,size}){
-  return <Image source={art[modes.findIndex(m=>m.id===mode)]} style={{width:size,height:size}}
+  return <Image source={art[modes.findIndex(m=>m.id===familyFor(mode))]} style={{width:size,height:size}}
     accessible={false} transition={0} contentFit="contain"/>;
 }
 function layerAt(value,i,jump){
@@ -279,7 +280,7 @@ function Selector({wheel,index,compact,ink}){
       {modes.map(({id,name,short},i)=>{
         const active=current===i;
         const color=active?ink:t.muted;
-        return <Pressable accessibilityRole="button" accessibilityLabel={name} accessibilityState={{selected:i===index}}
+        return <Pressable accessibilityRole="button" accessibilityLabel={name} accessibilityState={{selected:i===index}} aria-selected={i===index}
           key={id} onPress={wheel.tap(()=>settle(i))} style={({pressed})=>[s.fill,s.center,s.line,{minHeight:compact?44:49,gap:compact?4:6},pressed&&s.down]}>
           {step>65&&<Mark id={id} ink={color} size={compact?17:20}/>}
           <Label maxFontSizeMultiplier={1.26} style={{color,fontSize:compact?14:15,fontWeight:active?'700':'500'}}>{short}</Label>
@@ -289,14 +290,14 @@ function Selector({wheel,index,compact,ink}){
   </View>;
 }
 
-function StartButton({color,onPress,disabled,small,count}){
+function StartButton({color,onPress,disabled,small,count,alternative}){
   const t=useTheme();
   const fg=disabled?t.muted:t.buttonInk;
-  return <PixelKey t={t} label="开始练习" disabled={disabled} onPress={onPress} ownFeedback
+  return <PixelKey t={t} label={alternative||'开始练习'} disabled={disabled} onPress={onPress} ownFeedback
     tone={disabled?'control':'action'} tint={color}
     faceStyle={[s.line,s.center,{gap:10,minHeight:small?51:58,paddingTop:10,paddingBottom:12}]}>
-      <PixelGlyph name="play" size={19} color={fg}/>
-      <Label style={{fontSize:18,color:fg,fontWeight:'600'}}>{disabled?'暂无可练单词':'开始练习 · '+count+' 词'}</Label>
+      {!alternative&&<PixelGlyph name="play" size={19} color={fg}/>}
+      <Label adjustsFontSizeToFit numberOfLines={1} style={{fontSize:18,color:fg,fontWeight:'600'}}>{alternative||(disabled?'暂无可练单词':'开始练习 · '+count+' 词')}</Label>
   </PixelKey>;
 }
 
@@ -318,14 +319,14 @@ function SourceMenu({deck,groups,pool,select,close,ink,size,labels}){
           const checked=id===pool,count=groups[id].length;
           const color=checked?ink:count?t.ink:t.muted;
           return <Pressable key={id} accessibilityRole="radio" accessibilityLabel={name} accessibilityValue={{text:count+' 词'}}
-            accessibilityState={{checked,disabled:!count}} disabled={!count} onPress={()=>select(id)}
+            accessibilityState={{checked,disabled:!count}} aria-checked={checked} disabled={!count} onPress={()=>select(id)}
             style={({pressed})=>[s.source,s.line,{backgroundColor:checked?t.soft:'transparent'},pressed&&s.down]}>
             <Label style={[s.fill,{color,fontWeight:checked?'700':'400'}]}>{name}</Label>
             <Label style={{color,fontVariant:['tabular-nums']}}>{count}</Label>
             <View style={{width:18}}>{checked&&<Glyph name="checkmark" size={16} color={ink}/>}</View>
           </Pressable>;
         })}
-        <Label style={[s.note,{color:t.muted,marginHorizontal:7,marginTop:10}]}>近几天都含今天，重复的词按最后一次学习计算。先练上次选了「不认识」的词。错词还包括练习中答错的词。每轮最多 {size} 词。</Label>
+        <Label style={[s.note,{color:t.muted,marginHorizontal:7,marginTop:10}]}>近几天含今天，每轮最多 {size} 词。练习错词在独立答对后移出。薄弱词还包括正式学习时上次选了「不认识」的词，这些词先练。</Label>
       </ScrollView>
     </Glass>
   </View>;
@@ -357,9 +358,39 @@ function Carousel({wheel,index,diameter,compact}){
     </Pressable>)}
   </View>;
 }
-function Shortcuts({open,compact,tap}){
+function FormatSwitch({mode,wheel,ink,choose,compact,hint}){
   const t=useTheme();
+  const family=formatFor(familyFor(mode));
+  return <View style={{paddingHorizontal:controlEdge,alignItems:'center'}}>
+    <View style={[s.line,{gap:compact?9:16,justifyContent:'center'}]}>
+      {[family,family.variant].map(({id,name})=>{
+        const active=id===mode;
+        return <Pressable key={id} accessibilityRole="radio" accessibilityLabel={name}
+          accessibilityState={{checked:active}} aria-checked={active} onPress={wheel.tap(()=>{if(!active){feedback('detent');choose(id);}})}
+          style={({pressed})=>[s.center,{minHeight:46,paddingHorizontal:5,flexShrink:1,paddingBottom:6},pressed&&s.down]}>
+          <Label maxFontSizeMultiplier={1.35} adjustsFontSizeToFit numberOfLines={1}
+            style={{color:active?t.ink:t.muted,fontWeight:active?'700':'500',fontSize:compact?21:25}}>{name}</Label>
+          {active&&<View pointerEvents="none" style={[s.line,{position:'absolute',bottom:1,gap:3}]}>
+            {[3,19,3].map((width,i)=><View key={i} style={{width,height:3,backgroundColor:ink}}/>)}
+          </View>}
+        </Pressable>;
+      })}
+    </View>
+    {hint&&<Label accessibilityLiveRegion="polite" style={{color:t.muted,fontSize:compact?14:16,textAlign:'center',marginTop:8}}>{formatFor(mode).hint}</Label>}
+  </View>;
+}
+function Shortcuts({open,compact,tap,missed,pool,setPool}){
+  const t=useTheme();
+  const previous=useRef('today');
+  if(pool!=='practiceMissed')previous.current=pool;
+  const returning=pool==='practiceMissed';
+  const label=returning?'返回原范围':'练习错词';
   return <View style={[s.line,{flexWrap:'wrap',justifyContent:'space-evenly',minHeight:compact?48:60}]}>
+    {(missed>0||returning)&&<Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{selected:returning}}
+      onPress={tap(()=>setPool(returning?previous.current:'practiceMissed'))}
+      style={({pressed})=>[s.line,s.center,{gap:5,minHeight:44,paddingHorizontal:5},pressed&&s.down]}>
+      <Label style={{color:returning?t.accent:t.ink,fontSize:compact?14:15,fontWeight:'600'}}>{returning?'原范围':'错词 '+missed}</Label>
+    </Pressable>}
     {['daily','atlas'].map((id,i)=><Pressable key={id} accessibilityRole="button"
       accessibilityLabel={i?'词汇星图':'今日随手刷'} onPress={tap(()=>open(id))}
       style={({pressed})=>[s.line,s.center,{gap:7,minHeight:44,paddingHorizontal:5},pressed&&s.down]}>
@@ -394,20 +425,28 @@ export function StudioStage({mode,deck,groups,pool,size,choose,setPool,setSize,s
   const win=useWindowDimensions();
   const [box,measure]=useState({width:win.width,height:win.height-t.top});
   const [menu,toggle]=useState(false);
-  const index=modes.findIndex(m=>m.id===mode);
-  const wheel=useWheel(index,choose,t.lessMotion);
+  const index=modes.findIndex(m=>m.id===familyFor(mode));
+  const lastModes=useRef({});
+  lastModes.current[familyFor(mode)]=mode;
+  const wheel=useWheel(index,id=>choose(lastModes.current[id]||id),t.lessMotion);
   const {letter:ink,action}=studioColors(t,index);
   const {width,height}=box;
   const free=height-t.bottom,short=free<670;
   const compact=short||width<366||win.fontScale>1.1;
   const wideType=width/win.fontScale<300;
-  const diameter=Math.min(width*.68,296,Math.max(64,Math.min(free*(short?.32:.35),free-(short?401:448))-(win.fontScale-1)*86));
+  const diameter=Math.min(width*.68,296,Math.max(56,Math.min(free*(short?.32:.35),free-(short?443:462))-(win.fontScale-1)*86));
   const inset=controlEdge;
   const labels=groups.selection?{selection:'词库筛选',...sources}:sources;
   const label=labels[pool];
   const available=groups[pool].length;
+  // Never silently fill an empty daily selection with unstudied words.
+  // Stage another range, show its exact draw, and wait for a second tap.
+  const alternate=!available&&pool==='today'&&['days3','days7','days30','all'].find(id=>groups[id].length);
   const origin=(deck||'全部词库')+' · '+(pool==='selection'&&filterName?filterName:label)+' '+available+' 词';
-  const reason=available?mode==='pairs'?'没有可练的搭配，请换一种练习。':'没有合适的双语例句，试试听写。':
+  const reason=available?({
+    inflect:'暂无有变形的例句，可切回语境选词。',particle:'没有能填小词的搭配，试试搭配补全。',
+    pairs:'没有可练的搭配，请换一种练习。',recall:'需要带中文释义的英文词，可切回听音拼写。',
+  }[mode]||'没有合适的双语例句，试试听写。'):
     pool==='today'?'今天还没在本词库学习，可以换个范围。':'这个范围暂时没有词，点上方词源切换。';
   const warn=warning||error;
   return <View style={s.fill} onLayout={({nativeEvent:{layout}})=>{
@@ -427,10 +466,7 @@ export function StudioStage({mode,deck,groups,pool,size,choose,setPool,setSize,s
       <WheelSurface wheel={wheel} bottom={Math.max(8,t.bottom+6)} hero={
         <View collapsable={false} style={[s.center,{flexGrow:1,paddingBottom:short?8:16},Platform.OS==='web'&&{touchAction:'none'}]}>
           {free>376&&<Carousel {...{wheel,index,diameter,compact}}/>}
-          <View accessible accessibilityLiveRegion="polite" style={{paddingHorizontal:inset,alignItems:'center'}}>
-            <Label accessibilityRole="header" style={{fontWeight:'700',fontSize:short?28:34,letterSpacing:.5}}>{modes[index].name}</Label>
-            {free>425&&<Label style={{color:t.muted,fontSize:compact?14:16,textAlign:'center',marginTop:short?5:9}}>{modes[index].hint}</Label>}
-          </View>
+          <FormatSwitch {...{mode,wheel,ink,choose,compact}} hint={free>565&&width/win.fontScale>328}/>
         </View>
       }>
         <View style={{paddingHorizontal:inset}}>
@@ -458,9 +494,11 @@ export function StudioStage({mode,deck,groups,pool,size,choose,setPool,setSize,s
             <Label numberOfLines={2} style={[s.note,{textAlign:'center',color:t.muted}]}>{origin}</Label>
             <Label style={{color:count?ink:t.ink,fontSize:compact?13:15,lineHeight:20,textAlign:'center',fontWeight:'500'}}>{count?hint:reason}</Label>
           </View>
-          <StartButton color={action} onPress={wheel.tap(start)} disabled={!count} small={short} count={count}/>
+          <StartButton color={action} onPress={wheel.tap(alternate?()=>setPool(alternate):start)}
+            alternative={alternate?'查看'+labels[alternate]+' · '+groups[alternate].length+' 词':''}
+            disabled={!count&&!alternate} small={short} count={count}/>
           <Label style={[s.note,{textAlign:'center',color:t.muted,marginTop:short?5:9}]} accessibilityLabel="练习不改变复习计划">练习不改变复习计划</Label>
-          <Shortcuts tap={wheel.tap} open={choose} compact={compact}/>
+          <Shortcuts tap={wheel.tap} open={choose} compact={compact} missed={groups.selection?0:groups.practiceMissed.length} {...{pool,setPool}}/>
         </View>
       </WheelSurface>
     </View>

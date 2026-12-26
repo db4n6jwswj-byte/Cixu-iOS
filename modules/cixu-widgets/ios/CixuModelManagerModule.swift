@@ -205,8 +205,8 @@ public final class CixuModelManagerModule: Module {
             let info=Bundle.main.infoDictionary ?? [:]
             return ["installed":info["CFBundleShortVersionString"] as? String ?? "",
                 "build":info["CFBundleVersion"] as? String ?? "",
-                "nativeApi":"3","learnerSchema":"3","modelContract":"1",
-                "runtime":"cixu-ios-n3-db3-m1"]
+                "nativeApi":"4","learnerSchema":"3","modelContract":"1",
+                "runtime":"cixu-ios-n4-db3-m1"]
         }.runOnQueue(queue)
         AsyncFunction("enabled") { CixuModels.enabled }.runOnQueue(queue)
         AsyncFunction("validate") { (json:String,signature:String) throws -> Bool in

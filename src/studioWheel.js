@@ -1,13 +1,8 @@
 'use strict';
 // Stable IDs are also used by the stored, partially answered exercise.
-const modes=[
-  {id:'context',short:'选词',name:'语境选词',hint:'Choose the missing word.'},
-  {id:'pairs',short:'搭配',name:'搭配补全',hint:'Complete the phrase using the clue.'},
-  {id:'dictation',short:'听写',name:'听音拼写',hint:'Spell the word you hear.'},
-  {id:'repeat',short:'跟读',name:'影子跟读',hint:'Listen twice, then read along.'},
-];
+const {families:modes}=require('./practiceFormats');
 const sources={today:'今天学过',days3:'近 3 天',days7:'近 7 天',days30:'近 30 天',
-  missed:'错词',learned:'已接触',priority:'优先词',paper:'北京真题正文',all:'当前词库'};
+  practiceMissed:'练习错词',missed:'薄弱词',learned:'已接触',priority:'优先词',paper:'北京真题正文',all:'当前词库'};
 const sizes=[5,10,20];
 const limit=value=>Math.min(modes.length-1,Math.max(0,value));
 const {pageTouch,distance,newSwipe,trackSwipe,liftDistance}=require('./pageSwipe');

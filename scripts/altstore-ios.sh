@@ -58,7 +58,7 @@ for lib in "$app"/Frameworks/*.framework "$app"/Frameworks/*.dylib "$extension"/
 done
 # A second payload from the same device archive needs only the existing
 # app identifier. No extension or application group on this variant.
-for icon in CixuPlush CixuCeladon CixuChrome CixuWoodcut CixuMidnight; do
+for icon in CixuPlush CixuCeladon CixuChrome CixuWoodcut CixuMidnight CixuModern; do
   plutil -extract "CFBundleIcons.CFBundleAlternateIcons.$icon" xml1 -o - "$plist" > /dev/null
 done
 single="$stage/standalone/Payload/$(basename "$app")"

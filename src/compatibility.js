@@ -1,7 +1,7 @@
 'use strict';
 // A binary/API or persisted schema change requires a new runtime. A JS-only
 // release may change the feature version while keeping all three boundaries.
-const NATIVE_API=3, LEARNER_SCHEMA=3, MODEL_CONTRACT=1;
+const NATIVE_API=4, LEARNER_SCHEMA=3, MODEL_CONTRACT=1;
 const RUNTIME=`cixu-ios-n${NATIVE_API}-db${LEARNER_SCHEMA}-m${MODEL_CONTRACT}`;
 const matrix=Object.freeze({nativeApi:NATIVE_API,learnerSchema:LEARNER_SCHEMA,modelContract:MODEL_CONTRACT});
 function acceptsManifest(manifest,runtime){

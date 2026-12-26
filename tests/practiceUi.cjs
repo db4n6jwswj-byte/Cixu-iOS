@@ -87,3 +87,27 @@ test('a closing practice page cannot be reopened before its native dismissal cal
  all(tree,'action').find(el=>el.props.title==='继续本轮').props.onPress();assert.equal(all(studio(),'page')[0].props.visible,false);
  all(studio(),'page')[0].props.onDismiss();tree=studio();all(tree,'action').find(el=>el.props.title==='继续本轮').props.onPress();assert.equal(all(studio(),'page')[0].props.visible,true);
 });
+
+test('a touch-end bubbling from a nested exercise cannot dismiss the sheet with a stale touch origin',()=>{
+  const js=ts.transpileModule(fs.readFileSync('src/CardReading.js','utf8'),{compilerOptions:{
+    jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true,
+  }}).outputText;
+  const mock={...mocks,react:{...hook,useLayoutEffect:noop},'expo-blur':{},
+    'react-native':{...mocks['react-native'],Platform:{OS:'web'},Animated:{View:'animated',Value:class{setValue(){}}},
+      PanResponder:{create:panHandlers=>({panHandlers})}}};
+  const loaded={};new Function('require','exports',js)(n=>mock[n]||require(n.startsWith('./')?path.resolve('src',n):n),loaded);
+  slots=[];ix=0;
+  let left=0;
+  const el=loaded.CardPanel({inline:true,type:'studio',t:{lessMotion:true,top:0},open:true,locked:false,onLeave:()=>left++});
+  const touch=(pageY,timestamp,end=false)=>{
+    const point={pageX:160,pageY,identifier:1};
+    return {nativeEvent:{...point,timestamp,touches:end?[]:[point],changedTouches:[point]}};
+  };
+  const begin=(y,t)=>el.props.onStartShouldSetPanResponderCapture(touch(y,t),{numberActiveTouches:1});
+  const end=(y,t)=>el.props.onTouchEnd(touch(y,t,true));
+  begin(310,50);end(310,120);
+  end(580,700); // tapping submit in the presented full-screen modal
+  assert.equal(left,0);
+  begin(340,750);el.props.onTouchCancel();end(540,850);assert.equal(left,0);
+  begin(340,920);end(526,1070);assert.equal(left,1); // genuine coalesced downward flick
+});

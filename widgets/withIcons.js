@@ -6,7 +6,7 @@ const {generateImageAsync}=require('@expo/image-utils');
 // The primary AppIcon remains Expo's assets/icon.png. UIKit restores it with nil.
 const icons={
   plush:'CixuPlush',celadon:'CixuCeladon',chrome:'CixuChrome',
-  woodcut:'CixuWoodcut',midnight:'CixuMidnight',
+  woodcut:'CixuWoodcut',midnight:'CixuMidnight',modern:'CixuModern',
 };
 
 async function installIcons(project,{projectRoot,platformProjectRoot,projectName}) {

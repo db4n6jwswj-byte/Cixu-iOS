@@ -34,6 +34,10 @@ export function CardPanel({t,open,locked,type,depth=1,onLeave,onStepBack=undefin
   const releaseReader=()=>snapshot()?.release();
   const pull=useMemo(()=>{
     let origin,axis,initial,skip,startDepth,startType,lastMove,last,peak,started,claimed,side,shown;
+    // A nested Modal can bubble a raw touch-end through a React portal
+    // without delivering a matching responder start to the sheet below it.
+    // Each captured start may complete at most one fallback gesture.
+    let pendingEnd=false;
     const stamp=e=>e.nativeEvent.timestamp??e.timeStamp??performance.now();
     const samePage=()=>latest.current.depth===startDepth&&latest.current.type===startType;
     function restore(){
@@ -84,6 +88,8 @@ export function CardPanel({t,open,locked,type,depth=1,onLeave,onStepBack=undefin
       if(inline||nested||cfg.onStepBack)restore();
     }
     function finishTouch(e){
+      if(!pendingEnd)return;
+      pendingEnd=false;
       const cfg=latest.current;
       const sample=e?.nativeEvent;
       // A fast fling may only report touch-down and lift. Respect the
@@ -105,6 +111,7 @@ export function CardPanel({t,open,locked,type,depth=1,onLeave,onStepBack=undefin
     const responder=PanResponder.create({
       onStartShouldSetPanResponderCapture:(e,g)=>{
         const current=latest.current;
+        pendingEnd=true;
         if(!single(e.nativeEvent,g)){skip=true;return false;}
         // RN Web delivers raw touch-start before responder capture. Preserve
         // the snapshot recorded by the reader in that same dispatch.
@@ -183,7 +190,7 @@ export function CardPanel({t,open,locked,type,depth=1,onLeave,onStepBack=undefin
       onPanResponderReject:()=>{skip=true;releaseReader();restore();},
     });
     return {...responder.panHandlers,onTouchEnd:finishTouch,onTouchCancel:()=>{
-      skip=true;releaseReader();if(inline)reading.current=false;
+      pendingEnd=false;skip=true;releaseReader();if(inline)reading.current=false;
     }};
   },[nested,inline,x,y,reading]);
   if(inline&&!isReader(type))return children;
