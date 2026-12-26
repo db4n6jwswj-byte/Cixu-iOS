@@ -15,3 +15,19 @@ SQLite `user_version` 接受 0–3，检查后在事务内添加会话表并标�
 社区版继续 `updates.enabled:false`，未加入生产 URL、EAS projectId 或密钥。当前无权验证生产服务器/签名，未实际发布 OTA，也未进行 Xcode / iOS 真机测试。所有 npm 测试为本地 JS / SQLite / 构建配置验证。
 
 Web 自动回归使用固定版本 `fake-indexeddb@6.2.9`（Apache-2.0，零运行时依赖，仅 devDependency）实际执行本项目 IndexedDB 适配器的内存模拟，覆盖旧连接阻塞/升级、并发同版本写入只成功一项、失败回滚、未知旧游标、真实历史恢复、16种无效备份拒绝与重导入幂等。它不模拟 Safari 页面渲染，也不是实际浏览器或 iOS 验证。
+
+## 语义查询桥接 v1
+
+新 IPA 内的 CixuMeaning 模块在原来的串行队列里管理查询缓存。JS 端从 src/modelCapabilities 导入以下可选方法。先探测能力，旧 IPA 没有接口时沿用原查询流程。
+
+- meaningRuntimeInfo() 返回 api、capacity、maxCapacity、entries、hits、misses、edition 和 warmed 整数字段。未支持、版本未知或返回值异常时为 null。不会触发模型加载，不返回查询文本。
+- setMeaningCacheSize(n) 调整本次进程的条目上限。默认 12，支持 0 至 32 的整数，0 立即清空并停用。缩容时淘汰最久未使用的查询。返回布尔值。
+- clearMeaningCache() 清除查询结果和计数器，保留已预热的模型和容量。与用户保存的查词历史无关。返回布尔值。
+
+相同模型、输入与结果数量才复用缓存。无结果和失败的请求不缓存。释放模型时清空结果并重置预热状态。热更新可调用已存在的接口，无法替换 Swift 或添加原生模块。
+
+真机回归步骤
+
+1. 选择已验证的语义模型，清缓存，重复一次有结果的相同查询，确认 misses 和 hits 各增加 1。
+2. 容量设为 0，确认 entries 为 0，再次查询应正常返回且不命中缓存。
+3. 恢复容量 12，切换模型或退到后台，确认上次查询缓存不会复用。用旧版 IPA 检查接口缺失时查询仍正常。

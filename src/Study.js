@@ -197,6 +197,8 @@ function Continue({ lastGrade, onContinue, onRate, busy }) {
 }
 
 function DockTransition({ reduced, children }) {
+  const {accent,reader}=useTheme();
+  reduced=reduced||reader;
   const stage = useRef(new Animated.Value(reduced ? 1 : 0)).current;
   useEffect(() => {
     if (reduced) { stage.setValue(1); return; }
@@ -209,7 +211,14 @@ function DockTransition({ reduced, children }) {
   return <Animated.View style={{
     opacity: stage.interpolate({ inputRange: [0, 1], outputRange: [.74, 1] }),
     transform: [{ translateY: stage.interpolate({ inputRange: [0, 1], outputRange: [4, 0] }) }],
-  }}>{children}</Animated.View>;
+  }}>
+    {!reduced&&<Animated.View pointerEvents="none" accessible={false} style={{position:'absolute',top:-4,alignSelf:'center',
+      flexDirection:'row',opacity:stage.interpolate({inputRange:[0,.4,1],outputRange:[0,.85,0]})}}>
+      {[-1,0,1].map(i=><Animated.View key={i} style={{width:3,height:3,backgroundColor:accent,
+        transform:[{translateX:stage.interpolate({inputRange:[0,.4,.41,.78,.79,1],outputRange:[0,0,i*5,i*5,i*10,i*10]})},
+          {translateY:stage.interpolate({inputRange:[0,1],outputRange:[0,i===0?-8:-4]})}]}}/>)}
+    </Animated.View>}
+    {children}</Animated.View>;
 }
 
 export function Study({

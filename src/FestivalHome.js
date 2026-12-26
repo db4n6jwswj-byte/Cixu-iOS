@@ -71,7 +71,7 @@ function Trail({id,t,learn,goal}){
   </Svg>;
 }
 
-export function FestivalHome({state,onThemeLearn,onPractice,practicePosition,first,empty,example,goal,learn,due,onRoute,onDaily,hasDay,onSpeak,
+export function FestivalHome({onViewArt=undefined,state,onThemeLearn,onPractice,practicePosition,first,empty,example,goal,learn,due,onRoute,onDaily,hasDay,onSpeak,
   shortDate,primaryTitle,launch,other,practice,onEndPractice,shift,room,header}){
   const theme=useTheme();
   const {id,subtitle}=theme.festival;
@@ -80,6 +80,7 @@ export function FestivalHome({state,onThemeLearn,onPractice,practicePosition,fir
     muted:readingInk(theme.muted,theme.ink,sunlit||id==='christmas'?.7:.52)};
   const screen=useWindowDimensions();
   const {width,fontScale}=screen;
+  const [expanded,setExpanded]=useState(false);
   const [open,show]=useState(false);
   const profile=profiles[id];
   const visible=useContext(FestivalMotionContext);
@@ -144,10 +145,18 @@ export function FestivalHome({state,onThemeLearn,onPractice,practicePosition,fir
       color:t.muted,fontFamily:first.phonetic?t.system:t.body,flexShrink:1}}>{first.phonetic||'朗读'}</Label>
     <Animated.View pointerEvents="none" style={voiceCue.style}><Glyph name="speaker.wave.2.fill" size={17} color={t.accent}/></Animated.View>
   </Pressable>;
-  const word=<Label numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.32} maxFontSizeMultiplier={1.1}
+  const title=<Label numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.32} maxFontSizeMultiplier={1.1}
     style={{fontSize:fit,fontFamily:first?family:t.body,fontWeight:moon?'500':river||ticker?'800':'600',
       fontStyle:first&&river?'italic':'normal',letterSpacing:first?-1.2:.2,paddingRight:river?5:0,
       textAlign:moon||table?'center':river?'right':'left'}}>{first?.word||empty}</Label>;
+  const fold=!!first&&!!example&&!t.reader;
+  const word=fold?<Pressable accessibilityRole="button" accessibilityState={{expanded}}
+    accessibilityLabel={first.word+(expanded?'，收起例句':'，展开例句')} onPress={()=>setExpanded(v=>!v)}
+    style={({pressed})=>[s.row,{minHeight:44,gap:6,justifyContent:moon||table?'center':river?'flex-end':'flex-start'},pressed&&pressedText]}>
+    <View style={{flexShrink:1}}>{title}</View>
+    <View style={{transform:[{rotate:expanded?'180deg':'0deg'}]}}><Glyph name="chevron.down" size={12} color={t.muted}/></View>
+  </Pressable>:title;
+  const line=example&&<View style={fold&&!expanded?{display:'none'}:undefined}>{example}</View>;
   const heading=<View style={[s.row,{justifyContent:'space-between',columnGap:9}]}>
     {river&&daily}{listen}{!river&&daily}
   </View>;
@@ -177,12 +186,12 @@ export function FestivalHome({state,onThemeLearn,onPractice,practicePosition,fir
   </Pressable>;
   const body=id==='valentine'||id==='mother'?<View style={{gap}}>
     <View style={[s.row,pair]}>{date}{daily}</View>
-    <View>{word}{listen}{example}</View>
+    <View>{word}{listen}{line}</View>
     <View style={[s.row,pair]}>{ledger}{sign}</View>
   </View>:id==='labor'||id==='women'||id==='newyear'?<View style={{gap}}>
     {!tiny?counters:<View style={s.row}>{stats}</View>}
     <View>{word}{heading}</View>
-    {example}
+    {line}
     <View style={[s.row,pair]}>{sign}{dots}{date}</View>
   </View>:id==='national'||id==='kitchen'?<View style={{gap}}>
     <View style={[s.row,{gap:14}]}>
@@ -190,7 +199,7 @@ export function FestivalHome({state,onThemeLearn,onPractice,practicePosition,fir
         {!rail&&name}{word}{listen}
       </View>
     </View>
-    {example}{metrics}
+    {line}{metrics}
   </View>:spring?<View style={{gap}}>
     <View style={[s.row,{alignItems:'flex-start',gap:14}]}>
       <View style={s.flex}>
@@ -199,42 +208,42 @@ export function FestivalHome({state,onThemeLearn,onPractice,practicePosition,fir
       </View>
       {rail&&stamp}
     </View>
-    {example}{metrics}
+    {line}{metrics}
   </View>:river?<View style={{gap}}>
     <View style={[s.row,{gap:12}]}>{stamp}<View style={{flex:1,alignItems:'flex-end'}}>
       {name}
       <View style={{alignSelf:'stretch'}}>{word}</View>
     </View></View>
     {heading}
-    <View style={{paddingLeft:tiny?0:26}}>{example}</View>
+    <View style={{paddingLeft:tiny?0:26}}>{line}</View>
     <View style={s.row}>{stats}</View>
   </View>:id==='moon'?<View style={{gap}}>
     <View style={[s.row,{gap:10}]}>{dots}{sign}{dots}</View>
     <View>{word}<View style={{alignItems:'center'}}>{listen}</View></View>
-    {example}{metrics}
+    {line}{metrics}
   </View>:winter?<View style={{gap}}>
     <View style={[s.row,pair]}>
       <View>{name}{!compact&&date}</View>{dots}{stamp}
     </View>
     <View>{word}{listen}</View>
-    {example}
+    {line}
     <View style={[s.row,pair]}>{ledger}{daily}</View>
   </View>:desk?<View style={{gap}}>
     <View style={[s.row,pair]}>{sign}{daily}</View>
     <View style={{paddingLeft:17}}>
       <View pointerEvents="none" style={{position:'absolute',left:0,top:7,bottom:3,width:3,backgroundColor:t.accent,opacity:.55}}/>
-      {word}{listen}{example}
+      {word}{listen}{line}
     </View>
     <View style={s.row}>{stats}</View>
   </View>:ticker?<View style={{gap}}>
     <View style={[s.row,pair]}>{sign}{!tiny&&date}</View>
     <View style={s.row}>{stats}</View>
     <View>{word}{heading}</View>
-    {example}
+    {line}
   </View>:<View style={{gap}}>
     <View style={[s.row,{gap:10,flexDirection:id==='qixi'?'row-reverse':'row'}]}>{stats}{stamp}</View>
     <View>{word}<View style={{alignItems:'center'}}>{listen}</View></View>
-    {example}
+    {line}
     <View style={[s.row,pair]}>{name}{dots}{daily}</View>
   </View>;
   // A feathered, full-bleed reading light follows the actual typeset block,
@@ -252,8 +261,8 @@ export function FestivalHome({state,onThemeLearn,onPractice,practicePosition,fir
             style={{fontSize:tiny?15:16,textAlign:'center',fontWeight:'600'}}>{other.title}</Label>
       </PixelKey>;
   return <View style={[s.content,{paddingBottom:inset}]}>
-    <View style={{height:Math.max(0,scene.y+scene.unitY*(winter?157:river?155:148)-header),flexShrink:1}}/>
-    <View style={[s.flexible,{justifyContent:'center',paddingVertical:compact?2:6,gap:compact?8:15}]}>
+    <Pressable accessible={false} onPress={onViewArt} style={{height:Math.max(0,scene.y+scene.unitY*(winter?157:river?155:148)-header),flexShrink:1}}/>
+    <View style={[s.flexible,{justifyContent:fold&&!expanded&&!open?'flex-end':'center',paddingVertical:compact?2:6,gap:compact?8:15}]}>
       <View>
       {!!light&&<View accessible={false} pointerEvents="none" style={light}/>}
       {open?<Animated.View style={stampCue.style}><Letter {...{id,t,state,onSpeak}} onLearn={onThemeLearn} close={toggle}/></Animated.View>:<Animated.View style={{

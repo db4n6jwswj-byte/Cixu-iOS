@@ -91,8 +91,8 @@ export function PixelKey({t,label,hint,disabled=false,onPress,tone='control',tin
   const reflection=facet==='center'?/** @type {const} */({left:'50%',marginLeft:-9,top:2}):facet==='leading'?{top:2,left:12}:
     facet==='flow'?{top:2,right:16}:{top:2,right:12};
   const shift=facet==='leading'?-2:facet==='flow'?3:facet==='center'?0:2;
-  const glint=amount.interpolate({inputRange:[0,1],outputRange:[0,.40]});
-  const glintShift=amount.interpolate({inputRange:[0,1],outputRange:[0,shift]});
+  const glint=amount.interpolate({inputRange:[0,1],outputRange:[0,.52]});
+  const glintShift=amount.interpolate({inputRange:[0,.33,.34,.67,.68,1],outputRange:[0,0,shift,shift,shift*2,shift*2]});
   return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityHint={hint}
     accessibilityState={{disabled}} disabled={disabled} style={style}
     onPressIn={contact} onPressOut={leave} onPress={commit}>
@@ -103,8 +103,9 @@ export function PixelKey({t,label,hint,disabled=false,onPress,tone='control',tin
       {typeof children==='function'?children(reduced?null:amount):children}
       {!reduced&&!disabled&&<Animated.View pointerEvents="none" accessible={false}
         style={[{position:'absolute',width:18,height:5,opacity:glint,transform:[{translateX:glintShift}]},reflection]}>
-        <Animated.View style={{height:1,width:10,marginLeft:facet==='flow'?3:0,backgroundColor:'#ffffff'}}/>
-        <Animated.View style={{height:1,width:6,marginLeft:facet==='leading'?1:7,backgroundColor:'#ffffff'}}/>
+        {[0,1,2].map(i=><Animated.View key={i} style={{position:'absolute',width:2,height:2,
+          left:3+i*5,top:i===1?0:2,backgroundColor:'#fff',opacity:i===1?1:.62}}/>)}
+        <Animated.View style={{position:'absolute',width:2,height:2,left:8,top:2,backgroundColor:'#fff'}}/>
       </Animated.View>}
     </Animated.View>
   </Pressable>;

@@ -1,5 +1,5 @@
 import React,{memo} from 'react';
-import {StyleSheet,useWindowDimensions,View} from 'react-native';
+import {Animated,StyleSheet,useWindowDimensions,View} from 'react-native';
 import {Image} from 'expo-image';
 import {festivals} from './festivalPolicy';
 import {sceneFrame} from './festivalFrame';
@@ -42,8 +42,8 @@ const clean={
   christmas:[require('../assets/festivals/live/winter-day.png'),require('../assets/festivals/live/winter-night.png')],
 };
 
-/** @param {{id:string,dark:boolean,preview?:boolean,top?:number,quiet?:boolean,solid?:boolean,full?:boolean,live?:boolean}} props */
-function Scene({id,dark,preview=false,top=0,quiet=false,solid=false,full=false,live=false}) {
+/** @param {{id:string,dark:boolean,preview?:boolean,top?:number,quiet?:boolean,solid?:boolean,full?:boolean,live?:boolean,chrome?:Animated.Value}} props */
+function Scene({id,dark,preview=false,top=0,quiet=false,solid=false,full=false,live=false,chrome=undefined}) {
   const window=useWindowDimensions();
   const festival=festivals.find(f=>f.id===id);
   if(!festival)return null;
@@ -86,7 +86,9 @@ function Scene({id,dark,preview=false,top=0,quiet=false,solid=false,full=false,l
     importantForAccessibility="no-hide-descendants" style={[StyleSheet.absoluteFill,{backgroundColor:paper,overflow:'hidden'}]}>
     <View style={{position:'absolute',left:x,top:y,width,height}}>
       <Image source={source} contentFit="fill" accessible={false} transition={0} style={StyleSheet.absoluteFill}/>
-      <Wash colors={tones.map(a=>paper+a)} locations={stops}/>
+      <Animated.View style={[StyleSheet.absoluteFill,{opacity:chrome??1}]}>
+        <Wash colors={tones.map(a=>paper+a)} locations={stops}/>
+      </Animated.View>
       {x>.1&&<Wash angle={90} colors={[paper,clear,clear,paper]} locations={[0,.12,.88,1]}/>}
     </View>
   </View>;

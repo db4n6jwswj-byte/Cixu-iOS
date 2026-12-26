@@ -157,6 +157,10 @@ function particlesFor(id,window,top=0) {
   } else if(id!=='christmas'){
     editionMotion(id,emit);
   } else {
+    // Brief powder behind the hind paws, on the same clock as the two runs.
+    for(const [x,phase] of [[143,15],[103,27],[53,57]]){
+      emit('frost',3,3,x,358,phase,7,1,.77,t=>[7*t,-18*t*(1-t)],true);
+    }
     // Foreground flakes fall faster than the distant flecks. One pulse
     // runs down the tree from the star through four garlands of bulbs.
     for(const [x,phase,life,dx,size] of [[9,3,63,9,5],[28,55,78,-6,3],[65,80,58,11,5],

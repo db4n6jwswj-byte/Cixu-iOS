@@ -145,7 +145,7 @@ function actorStyle(clock,inputRange,{kind,frames,width,height,count}){
   // discrete cells. There is no image source swap or per-frame JS work.
   /** @type {any[]} */
   const transform=[{translateX:field('x')},{translateY:field('y')}];
-  if(kind==='carp')transform.push({rotate:field('angle','deg')});
+  if(frames.some(f=>f.angle!==0))transform.push({rotate:field('angle','deg')});
   const shift=pixelField(clock,frames.map(f=>({u:-f.cell*width})),'u');
   return {kind,box:{width,height,opacity:field('opacity'),transform},
     strip:{width:width*count,height,transform:[{translateX:shift}]}};

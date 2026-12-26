@@ -61,7 +61,7 @@ function PreviewLine({text,word,t,mini,lines,style=undefined}) {
   return <Label accessibilityLabel={text} maxFontSizeMultiplier={1.35} numberOfLines={lines} style={[styles.preview,{color:t.muted,fontFamily:t.latin},mini&&{fontSize:15,lineHeight:20},style]}>{pieces}</Label>;
 }
 
-export function Home({state,plan,onStart,onEndPractice,onSearch,onDeck,onBook,onAdd,onSpeak,onRoute,now,onAbout,onDaily,onRecommendation,onThemeLearn}) {
+export function Home({artOnly=false,chrome=1,onViewArt=undefined,state,plan,onStart,onEndPractice,onSearch,onDeck,onBook,onAdd,onSpeak,onRoute,now,onAbout,onDaily,onRecommendation,onThemeLearn}) {
   const t=useTheme();
   const {height,width,fontScale}=useWindowDimensions();
   const date=new Date(now);
@@ -122,9 +122,11 @@ export function Home({state,plan,onStart,onEndPractice,onSearch,onDeck,onBook,on
   const primaryTitle=first?actionTitle(option):alternative;
   const launch=()=>first?onStart(mode):emptyDeck?onAdd():switchDeck?onDeck():onRoute(2);
   return <View style={[styles.home,{paddingHorizontal:surface,paddingBottom:dock}]}>
-    {t.festival&&<FestivalBackground t={t} home/>}
+    {t.festival&&<FestivalBackground t={t} home chrome={chrome}/>}
+    <Animated.View style={{flex:1,opacity:chrome}} pointerEvents={artOnly?'none':'auto'}
+      accessibilityElementsHidden={artOnly} importantForAccessibility={artOnly?'no-hide-descendants':'auto'}>
     <View style={[styles.heroTop,apple?{paddingTop:t.top-2}:{paddingTop:t.top+12}]}>
-      {apple?<apple.DeckButton {...{t,state,onDeck,onBook,onAdd}}/>:t.scene?
+      {apple?<apple.DeckButton {...{t,state,onDeck,onBook,onAdd}}/>:t.scene||t.festival?
         <Pressable onPress={onDeck} accessibilityLabel="选择学习词库" accessibilityRole="button"
           style={({pressed})=>[styles.deck,{paddingHorizontal:0,flex:1},pressed&&pressedText]}>
           <Glyph name="book" size={17}/><Label numberOfLines={1} style={{flexShrink:1,fontSize:15,fontWeight:'600'}}>{deck||'全部词库'}</Label>
@@ -135,12 +137,20 @@ export function Home({state,plan,onStart,onEndPractice,onSearch,onDeck,onBook,on
           <Glyph name="chevron.down" size={12}/>
         </Pressable>
       </Glass>}
-      <View style={{flexDirection:'row',alignItems:'center',gap:6}}>
-        <IconButton name="paintpalette" label="主题画廊" glass onPress={()=>onAbout('festivals')}/>
-        <IconButton name="magnifyingglass" label="查单词" glass onPress={onSearch}/>
+      <View style={{flexDirection:'row',alignItems:'center',gap:t.festival?0:6}}>
+        {t.festival&&<Pressable accessibilityRole="button" accessibilityLabel="欣赏像素动画"
+          accessibilityHint="轻点画面返回学习" onPress={onViewArt} style={({pressed})=>[{width:44,height:44,alignItems:'center',justifyContent:'center'},pressed&&pressedText]}>
+          <View style={{width:18,height:16}}>
+            {[0,1,2,3].map(i=><View key={i} style={{position:'absolute',width:7,height:7,
+              left:i%2?11:0,top:i>1?9:0,borderColor:t.ink,borderTopWidth:2,borderLeftWidth:2,
+              transform:[{rotate:[0,90,270,180][i]+'deg'}]}}/>)}
+          </View>
+        </Pressable>}
+        <IconButton name="paintpalette" label="主题画廊" glass={!t.festival} onPress={()=>onAbout('festivals')}/>
+        <IconButton name="magnifyingglass" label="查单词" glass={!t.festival} onPress={onSearch}/>
       </View>
     </View>
-    {t.festival?<FestivalHome key={t.festival.id}
+    {t.festival?<FestivalHome onViewArt={onViewArt} key={t.festival.id}
       {...{onPractice,practicePosition,state,onThemeLearn,first,empty,goal,onRoute,onDaily,onSpeak,hasDay,shortDate,primaryTitle,launch,shift,practice,onEndPractice,room,header}}
       learn={data.count.learn} due={plan.review.left}
       other={other?{title:actionTitle(other),launch:()=>onStart(other.mode)}:null}
@@ -209,6 +219,9 @@ export function Home({state,plan,onStart,onEndPractice,onSearch,onDeck,onBook,on
     </View>
     <View pointerEvents="none" style={{flexGrow:1,minHeight:mini?0:12}}/>
     </>}
+    </Animated.View>
+    {artOnly&&<Pressable style={StyleSheet.absoluteFill} onPress={onViewArt} onAccessibilityEscape={onViewArt}
+      accessibilityLabel="返回学习首页" accessibilityRole="button"/>}
   </View>;
 }
 

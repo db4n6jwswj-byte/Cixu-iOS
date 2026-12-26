@@ -17,6 +17,20 @@ function Dock({route,onChoose}) {
   const step=width/tabs.length;
   const lens=useRef(new Animated.Value(0)).current;
   const active=hover??route;
+  // A drag only previews the lens. Animate the glyph once on commit.
+  const tick=useRef(new Animated.Value(0)).current;
+  const last=useRef(route);
+  React.useEffect(()=>{
+    const changed=last.current!==route;
+    last.current=route;
+    tick.setValue(0);
+    if(!changed||t.lessMotion||t.reader)return;
+    const hop=Animated.timing(tick,{toValue:1,duration:260,easing:Easing.linear,useNativeDriver:driver,isInteraction:false});
+    hop.start();
+    return ()=>hop.stop();
+  },[route,t.lessMotion,t.reader,tick]);
+  const bounce=useMemo(()=>tick.interpolate({inputRange:[0,.15,.16,.34,.35,.53,.54,.74,.75,1],
+    outputRange:[0,0,-2,-2,-4,-4,-2,-2,0,0]}),[tick]);
   const info=useRef(null);
   info.current={onChoose,route,step,left:(screen-width)/2};
   function at(x) {
@@ -47,7 +61,7 @@ function Dock({route,onChoose}) {
           transform:[{translateX:lens}]}]}/>}
         {tabs.map(([title,name],i)=><Pressable key={name} accessibilityRole="tab" accessibilityState={{selected:route===i}}
           accessibilityLabel={title} onPress={()=>onChoose(i)} style={styles.tab}>
-          <Glyph name={name} size={21} weight={i===active?'semibold':'regular'} color={i===active?t.accent:t.muted}/>
+          <Animated.View pointerEvents="none" style={i===route?{transform:[{translateY:bounce}]}:undefined}><Glyph name={name} size={21} weight={i===active?'semibold':'regular'} color={i===active?t.accent:t.muted}/></Animated.View>
           <Label style={{fontSize:11,fontWeight:i===active?'600':'400',color:i===active?t.accent:t.muted}}>{title}</Label>
         </Pressable>)}
       </View>
@@ -59,6 +73,18 @@ export function MainPages({route,setRoute,onSearch,...props}) {
   const t=useTheme();
   const {width,height}=useWindowDimensions();
   const offset=useRef(new Animated.Value(0)).current;
+  // Fade the controls and reading wash together. The artwork and live
+  // particle layer stay mounted, including during a reversed transition.
+  const [viewing,setViewing]=useState(null);
+  const artOnly=!!t.festival&&route===0&&viewing===t.festival.id;
+  const chrome=useRef(new Animated.Value(1)).current;
+  React.useEffect(()=>{
+    if(!artOnly)setViewing(null);
+    const fade=Animated.timing(chrome,{toValue:artOnly?0:1,duration:t.lessMotion?0:artOnly?320:190,
+      easing:Easing.out(Easing.cubic),useNativeDriver:driver,isInteraction:false});
+    fade.start();
+    return ()=>fade.stop();
+  },[artOnly,chrome,t.lessMotion]);
   const [peek,setPeek]=useState(null);
   const [visited,remember]=useState([route]);
   const scroll=useRef([0,0,0,0]);
@@ -208,7 +234,7 @@ export function MainPages({route,setRoute,onSearch,...props}) {
             {transform:[{translateX:position}]}]}>
           {(i!==0||!t.festival)&&<Scene home={i===0} readingList={i===1||i===2} route={i}/>}
           <View style={styles.width}>
-            <Page {...props} scrollEnabled={frozen!==i} onSearch={onSearch} onRoute={choose}
+            <Page {...props} {...i===0?{artOnly,chrome,onViewArt:()=>setViewing(artOnly?null:t.festival?.id)}:{}} scrollEnabled={frozen!==i} onSearch={onSearch} onRoute={choose}
               {...i===0?{}:{onScroll:e=>{scroll.current[i]=Math.max(0,e.nativeEvent.contentOffset.y);}}}/>
           </View>
         </Animated.View>;
@@ -218,7 +244,10 @@ export function MainPages({route,setRoute,onSearch,...props}) {
         <Glass tone="lens" radius={24} style={styles.indicator}><Glyph name="magnifyingglass" color={t.accent} size={21}/></Glass>
       </Animated.View>
     </View>
-    <Dock route={route} onChoose={choose}/>
+    <Animated.View style={[StyleSheet.absoluteFill,{opacity:chrome}]} pointerEvents={artOnly?'none':'box-none'}
+      accessibilityElementsHidden={artOnly} importantForAccessibility={artOnly?'no-hide-descendants':'auto'}>
+      <Dock route={route} onChoose={choose}/>
+    </Animated.View>
   </View>;
 }
 const styles=StyleSheet.create({

@@ -34,13 +34,13 @@ export function useFestival(dark) {
     festivalName:(scene?.title||festival?.title||'常规外观')+(state.auto?' · 自动':''),
     ...(colors?{...colors,panel:colors.paper,line:colors.ink+'22',pressed:colors.accent+'18'}:{})};
 }
-export function FestivalBackground({t,home}) {
+export function FestivalBackground({t,home,chrome=undefined}) {
   const visible=React.useContext(FestivalMotionContext);
   const live=!!home&&!t.lessMotion&&!t.reader&&!t.reduceGlass;
   const id=t.festival.id;
   return <View pointerEvents="none" accessible={false} style={[StyleSheet.absoluteFill,{backgroundColor:t.paper}]}>
     <View style={[StyleSheet.absoluteFill,{opacity:home?1:t.reduceGlass?.08:.41}]}>
-      <FestivalScene id={id} dark={t.dark} top={t.top} quiet={!home} solid={t.reduceGlass} live={live}/>
+      <FestivalScene chrome={chrome} id={id} dark={t.dark} top={t.top} quiet={!home} solid={t.reduceGlass} live={live}/>
       {live&&<FestivalParticles key={id} id={id} dark={t.dark} top={t.top} active={visible}/>}
     </View>
   </View>;

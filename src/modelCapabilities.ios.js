@@ -62,8 +62,29 @@ export function warmModels(){
 export function warmMeaning(){
   return runtime.run('meaning',async current=>current()&&!!await meaning?.prepare?.(),false);
 }
+// Optional bridge v1. Older IPAs continue to search without these methods.
+export async function meaningRuntimeInfo(){
+  try{
+    const info=await meaning?.runtimeInfo?.();
+    if(info?.api!==1)return null;
+    const result={};
+    for(const key of ['api','capacity','maxCapacity','entries','hits','misses','edition','warmed']){
+      if(!Number.isSafeInteger(info[key])||info[key]<0)return null;
+      result[key]=info[key];
+    }
+    return result;
+  }catch{return null;}
+}
+export async function setMeaningCacheSize(size){
+  if(!Number.isSafeInteger(size)||size<0||size>32)return false;
+  try{return await meaning?.setQueryCapacity?.(size)===size;}catch{return false;}
+}
+export async function clearMeaningCache(){
+  if(typeof meaning?.clearQueries!=='function')return false;
+  try{await meaning.clearQueries();return true;}catch{return false;}
+}
 export function semanticWords(text,limit=10,signal=undefined){
-  if(typeof meaning?.headwords!=='function'||!text||text.length>120)return Promise.resolve([]);
+  if(typeof meaning?.headwords!=='function'||typeof text!=='string'||!text.trim()||text.length>120||!Number.isSafeInteger(limit)||limit<1)return Promise.resolve([]);
   return runtime.run('meaning',async current=>{
     if(!current())return [];
     const words=await meaning.headwords(text,Math.max(1,Math.min(30,limit)));

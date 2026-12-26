@@ -26,3 +26,25 @@ test('actual adapter handles cancellation during native capability without trans
 test('positive native voice adapter hands an existing temporary file to the caller with valid signs',async()=>{
   let f,input;const native={capability:async()=>true,speak:async(signs,uri)=>{input=signs;f.files.get(uri).created=true;return true;}};f=fixture({CixuVoice:native});const result=await f.out.synthesize('hello world',signal());assert(result.exists);assert(input.every(Number.isInteger));assert(input.length>=4);assert(input.every(n=>n>=0&&n<=255));assert.equal(f.counts.lookup,2);assert.equal(f.counts.files,1);result.delete();assert.equal(f.counts.deleted,1);
 });
+
+test('meaning cache bridge accepts only bounded settings, hides query data and degrades on old builds',async()=>{
+  const sizes=[],queries=[];
+  let clears=0;
+  const info={api:1,capacity:12,maxCapacity:32,entries:0,hits:0,misses:0,edition:1,warmed:1};
+  const {out}=fixture({CixuMeaning:{
+    runtimeInfo:async()=>({...info,text:'private'}),setQueryCapacity:async n=>{sizes.push(n);return n;},
+    clearQueries:async()=>{clears++;},headwords:async q=>{queries.push(q);return [];}
+  }});
+  assert.deepEqual(await out.meaningRuntimeInfo(),info);
+  for(const n of [-1,33,1.2,NaN,Infinity,'12'])assert.equal(await out.setMeaningCacheSize(n),false);
+  for(const n of [0,12,32])assert.equal(await out.setMeaningCacheSize(n),true);
+  assert.deepEqual(sizes,[0,12,32]);
+  assert.equal(await out.clearMeaningCache(),true);assert.equal(clears,1);
+  await out.semanticWords('   ');await out.semanticWords('word',NaN);assert.deepEqual(queries,[]);
+  for(const mod of [{},{runtimeInfo:async()=>({api:2}),clearQueries:async()=>{throw Error();}}]){
+    const old=fixture({CixuMeaning:mod}).out;
+    assert.equal(await old.meaningRuntimeInfo(),null);
+    assert.equal(await old.setMeaningCacheSize(12),false);
+    assert.equal(await old.clearMeaningCache(),false);
+  }
+});

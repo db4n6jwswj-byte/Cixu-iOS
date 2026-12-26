@@ -154,7 +154,7 @@ test('scene, picker and quiet backgrounds use the correct image and stay aligned
   const {sceneFrame}=require('../src/festivalFrame');
   const viewport={height:852,width:393,fontScale:1};
   const drawn=[];
-  const mocks={'react-native':{StyleSheet:{absoluteFill:{}},View:({children})=>children,useWindowDimensions:()=>viewport},
+  const mocks={'react-native':{Animated:{View:({children})=>children},StyleSheet:{absoluteFill:{}},View:({children})=>children,useWindowDimensions:()=>viewport},
     'expo-image':{Image:props=>{drawn.push(props);return null;}},
     './festivalPolicy':{festivals},'./festivalFrame':{sceneFrame},'./GlassField':{Wash:()=>null}};
   const plates=festivals.map(({id})=>({dragon:'river',christmas:'winter'})[id]||id);
