@@ -1,5 +1,6 @@
 'use strict';
 const {queue}=require('./model');
+const {effectiveDue}=require('./dailyPolicy');
 const {localDay}=require('./dayCardsData');
 
 // Add calendar days, not 24-hour intervals across a DST boundary.
@@ -14,10 +15,10 @@ function reviewAgenda(state,now=Date.now()){
   const days=new Map([[today,ready.slice()]]);
   const future=state.cards.filter(card=>!card.familiar&&card.graduatedAt==null&&
     (!state.homeDeck||card.deck===state.homeDeck)&&card.priorityAt==null&&
-    Number.isFinite(card.schedule?.due)&&card.schedule.due>now)
-    .sort((a,b)=>a.schedule.due-b.schedule.due);
+    Number.isFinite(effectiveDue(card.schedule))&&effectiveDue(card.schedule)>now)
+    .sort((a,b)=>effectiveDue(a.schedule)-effectiveDue(b.schedule));
   for(const card of future){
-    const date=localDay(card.schedule.due);
+    const date=localDay(effectiveDue(card.schedule));
     if(!days.has(date))days.set(date,[]);
     days.get(date).push(card);
   }

@@ -1,3 +1,4 @@
+import {controlEdge} from './controlSpacing';
 import React, {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {Animated, AppState, Easing, PanResponder, Platform, Pressable, ScrollView, StyleSheet,
   Text, View, useWindowDimensions} from 'react-native';
@@ -709,7 +710,7 @@ export function DayCards({state,onSpeak,onDetail,onClose,memo:bookmark=undefined
     <View onLayout={e=>setMeasured(e.nativeEvent.layout.width)} style={s.root}>
       <View style={[s.flex,{paddingTop:compact?12:20,paddingBottom:Math.max(8,t.bottom)}]}
         accessibilityElementsHidden={menu} importantForAccessibility={menu?'no-hide-descendants':'auto'}>
-      <View style={[s.top,{paddingLeft:margin,paddingRight:margin-13}]}>
+      <View style={[s.top,{paddingLeft:margin,paddingRight:Math.max(controlEdge,margin-13)}]}>
         {piles.all.size?<Pressable accessibilityRole="button" accessibilityLabel="筛选随手刷"
           accessibilityValue={{text:pileNames[pile]+'，'+rows.size+' 词'}} accessibilityState={{expanded:menu}}
           onPress={()=>{stopVoice();feedback('select');showMenu(true);}}

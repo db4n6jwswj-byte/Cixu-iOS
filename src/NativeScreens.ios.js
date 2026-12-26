@@ -1,7 +1,10 @@
 import React,{memo,useCallback,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {Alert,Platform,View,useWindowDimensions} from 'react-native';
+import {StudyPlanStrip} from './StudyPlanStrip';
 import * as Updates from 'expo-updates';
 import {checkManually,runningVersion,updateStatus,resourceChanges,appliedDiff} from './updatePolicy';
+import {nativeCompatibility} from './modelCapabilities';
+import {RUNTIME} from './compatibility';
 import {waitForWrites} from './storage';
 import {modes as hapticModes} from './feedbackPolicy';
 import {feedback,getCompletionSound,setCompletionSound} from './feedback';
@@ -433,10 +436,13 @@ function UpdateRow({t}) {
 
 const versionLine=[font({textStyle:'footnote'}),digit,lineLimit(),fixedSize({horizontal:false,vertical:true})];
 
-export function Settings({state,onDeck,onSearch,onAdd,onData,onAbout,onGoal}) {
+export function Settings({state,onDeck,onSearch,onAdd,onData,onAbout,onGoal,onLearning}) {
   const t=useTheme();
   const [chime,setChime]=useState(getCompletionSound);
-  const version=useMemo(()=>runningVersion(Updates,__DEV__,require('../app.json').expo.version),[]);
+  const [nativeInfo,setNativeInfo]=useState(null);
+  const featureVersion=require('../app.json').expo.version;
+  useLayoutEffect(()=>{let active=true;nativeCompatibility().then(info=>{if(active)setNativeInfo(info);});return()=>{active=false;};},[]);
+  const version=useMemo(()=>runningVersion(Updates,__DEV__,featureVersion,nativeInfo),[featureVersion,nativeInfo]);
   const {height,fontScale}=useWindowDimensions();
   const compact=height-t.top-t.bottom<842 || fontScale>1.05;
   // One translucent fill per section. The pressed state adds only a highlight.
@@ -444,12 +450,21 @@ export function Settings({state,onDeck,onSearch,onAdd,onData,onAbout,onGoal}) {
   const heading=(title,english)=><SectionHeading {...{t,title,english}}/>;
   return <Page title="设置" route={3} onSearch={onSearch}>
     <Form modifiers={[scrollContentBackground('hidden'),listSectionSpacing(compact?'compact':'default'),tint(t.accent),...viewport]}>
-      <Section header={heading('学习','Study plan')} modifiers={[rowBackground]}>
+      <Section modifiers={clearRows}>
+        <VStack modifiers={[stretch,listRowInsets({top:0,bottom:0,leading:0,trailing:0})]}>
+          <RNHostView matchContents={{vertical:true}}>
+            <StudyPlanStrip t={t} settings={state.settings} onGoal={onGoal} onLearning={onLearning}/>
+          </RNHostView>
+        </VStack>
+      </Section>
+      <Section modifiers={[rowBackground]}>
         <ChoiceRow t={t} label="当前词库" icon="book" detail={state.homeDeck||'全部词库'} onPress={onDeck}/>
-        <ChoiceRow t={t} label="每日新词" icon="scope" detail={state.settings.goal+' 词'} onPress={onGoal}/>
+        <ChoiceRow t={t} label="评分模式" icon="scope" detail={state.settings.ratingMode==='detailed'?'精细':'简洁'} onPress={()=>onLearning('ratingMode')}/>
+        <ChoiceRow t={t} label="背词通知" icon="bell" onPress={()=>onAbout('reminders')}/>
+        <ChoiceRow t={t} label="桌面小组件" icon="square.grid.2x2" onPress={()=>onAbout('widgets')}/>
       </Section>
       <Section header={heading('声音与触感','Sound & haptics')} modifiers={[rowBackground]}>
-        <ChoiceRow t={t} label="朗读声音" icon="speaker.wave.2" detail={{alba:'Alba · 英式',us:'系统 · 美式',gb:'系统 · 英式'}[t.voice]} onPress={()=>onAbout('voice')}/>
+        <ChoiceRow t={t} label="朗读声音" icon="speaker.wave.2" detail={{alba:'Alba · 英式','alba-live':'Alba · 实时英式',us:'系统 · 美式',gb:'系统 · 英式'}[t.voice]} onPress={()=>onAbout('voice')}/>
         <Toggle isOn={t.speak} onIsOnChange={v=>t.setOption('speak',v)} modifiers={[compactRow,frame({minHeight:32})]}>
           <RowLabel t={t} title="自动朗读新单词" icon="waveform"/>
         </Toggle>
@@ -472,14 +487,17 @@ export function Settings({state,onDeck,onSearch,onAdd,onData,onAbout,onGoal}) {
       <Section header={heading('词库与数据','Library & backups')} modifiers={[rowBackground]}>
         <ChoiceRow t={t} label="添加或导入单词" icon="plus" onPress={onAdd}/>
         <ChoiceRow t={t} label="导出备份" icon="square.and.arrow.up" disclosure={false} onPress={()=>onData('export')}/>
+        <ChoiceRow t={t} label="导出升级前备份" icon="square.and.arrow.up" disclosure={false} onPress={()=>onData('exportUpgrade')}/>
         <ChoiceRow t={t} label="从备份恢复" icon="arrow.counterclockwise" disclosure={false} onPress={()=>onData('restore')}/>
       </Section>
       <Section header={heading('关于词序','About Cixu')} modifiers={[rowBackground]} footer={
         <VStack alignment="leading" spacing={4} modifiers={[stretch,foregroundStyle(t.muted),padding({bottom:8})]}>
           <Text modifiers={versionLine}>{'版本 '+version.installed+(!__DEV__&&Updates.isEnabled?'（'+version.update+'）':'')}</Text>
+          <Text modifiers={[...versionLine,font(typeStyle(t,{textStyle:'footnote'}))]}>{'功能 '+featureVersion+(nativeInfo?.build?' · 构建 '+nativeInfo.build:'')+' · '+(nativeInfo?.runtime||Updates.runtimeVersion||(__DEV__?RUNTIME:'原生兼容信息不可用'))}</Text>
           {!__DEV__&&Updates.isEnabled&&<Text modifiers={[...versionLine,font(typeStyle(t,{textStyle:'footnote'}))]}>相同资源可复用，有可用补丁时只下载代码差异。</Text>}
         </VStack>}>
         <ChoiceRow t={t} label="来源与鸣谢" icon="info.circle" onPress={()=>onAbout('credits')}/>
+        <ChoiceRow t={t} label="本地模型" icon="cpu" onPress={()=>onAbout('models')}/>
         {!__DEV__&&Updates.isEnabled?<UpdateRow t={t}/>:null}
       </Section>
     </Form>

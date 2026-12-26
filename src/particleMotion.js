@@ -1,7 +1,7 @@
 'use strict';
 
 const {sceneFrame}=require('./festivalFrame');
-const {foregroundFor}=require('./festivalActors');
+const {foregroundFor,fox}=require('./festivalActors');
 
 // Pixel sprites share the 200 x 424 grid of the painted scene. Samples are
 // evaluated once per layout, never on the JS thread during an animation.
@@ -109,7 +109,8 @@ function particlesFor(id,window,top=0) {
       const upper=frame.y+Math.round(y-(h-1)/2+dy)*unitY;
       const visible=foreground ? left>=0&&left+width<=window.width&&upper+height<=window.height :
         upper>=top+48&&upper+height<=Math.min(window.height,frame.cutoff)+.001;
-      const envelope=path?ramp(Math.min(t,1-t)*6):ramp(t*4)*ramp((1-t)*1.6);
+      const envelope=kind==='paw'?ramp(age)*ramp((1-t)*1.7):
+        path?ramp(Math.min(t,1-t)*6):ramp(t*4)*ramp((1-t)*1.6);
       return {x:left,y:upper,opacity:visible?brightness*envelope:0};
     });
     if(frames.some(f=>f.opacity>0))(foreground?near:tracks).push({kind,width,height,frames});
@@ -157,6 +158,22 @@ function particlesFor(id,window,top=0) {
   } else if(id!=='christmas'){
     editionMotion(id,emit);
   } else {
+    // Leave a small impression on contact. These are world coordinates:
+    // when the fox stops to sniff, the marks stay put and gradually fill in.
+    for(const phase of [9,15,23,31,51,57,65,84,90]){
+      const [x,y,cell]=fox(phase);
+      const land=x+(cell===0?-9:8);
+      emit('paw',7,3,land,359,phase,28,1,.86,null,true);
+      if(cell===6)emit('frost',3,3,land+2,y+5,phase,7,1,.85,t=>[6*t,-19*t*(1-t)],true);
+    }
+    for(const phase of [0,45]){
+      const [x,y]=fox(phase);
+      emit('breath',7,4,x-16,y-1,phase,10,1,.56,t=>[-9*t,-7*t*t],true);
+    }
+    // Distant flurries share a single path per depth plane. Keep the
+    // centre of the reading line clear even at the smallest text scale.
+    for(const [x,phase,dy] of [[33,8,60],[152,37,46],[95,67,54]])
+      emit('flurry',56,42,x,151,phase,84,1,.72,t=>[7*wave(t)+6*t,dy*t],true);
     // Foreground flakes fall faster than the distant flecks. One pulse
     // runs down the tree from the star through four garlands of bulbs.
     for(const [x,phase,life,dx,size] of [[9,3,63,9,5],[28,55,78,-6,3],[65,80,58,11,5],
@@ -181,11 +198,23 @@ function pixelField(clock,frames,key) {
   for(let i=1;i<frames.length;i++) {
     const v=frames[i][key];
     if(ys[ys.length-1]===v)continue;
-    xs.push((i-.001)/ticks,i/ticks);
+    xs.push((i-.0001)/ticks,i/ticks);
     ys.push(frames[i-1][key],v);
   }
   if(xs.length===1)return ys[0];
   return clock.interpolate({inputRange:xs,outputRange:ys,extrapolate:'clamp'});
 }
 
-module.exports={particlesFor,pixelField};
+// Both axes must advance on the same tick, including a row wrap. Each
+// frame carries a transparent gutter to isolate adjacent cells at 3x.
+function filmLayout({x,y,w,h,count,repeats,cols},window,top){
+  const grid=sceneFrame(window,top);
+  const width=w*grid.unit,height=h*grid.unitY;
+  const frames=inputRange.map((_,i)=>{
+    const cell=Math.floor(i*count*repeats/ticks)%count;
+    return {x:-(cell%cols)*width,y:-Math.floor(cell/cols)*height};
+  });
+  return {box:{left:x*grid.unit,top:y*grid.unitY,width,height},frames,
+    sheet:{width:width*cols,height:height*Math.ceil(count/cols)}};
+}
+module.exports={particlesFor,pixelField,filmLayout};

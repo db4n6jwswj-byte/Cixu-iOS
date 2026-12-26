@@ -2,11 +2,9 @@
   "expo": {
     "name": "词序",
     "slug": "cixu-community",
-    "version": "2.16.0",
+    "version": "2.19.0",
     "scheme": "cixu-community",
-    "runtimeVersion": {
-      "policy": "appVersion"
-    },
+    "runtimeVersion": "cixu-ios-n4-db3-m1",
     "updates": {
       "enabled": false
     },
@@ -21,7 +19,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "org.example.cixu",
-      "buildNumber": "4",
+      "buildNumber": "8",
       "entitlements": {
         "com.apple.security.application-groups": [
           "group.org.example.cixu"
@@ -42,6 +40,13 @@
     ],
     "web": {
       "bundler": "metro"
+    },
+    "extra": {
+      "cixuCompatibility": {
+        "nativeApi": 4,
+        "learnerSchema": 3,
+        "modelContract": 1
+      }
     }
   }
 }

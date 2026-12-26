@@ -1,0 +1,15 @@
+{
+  "source": "de66304a3359e422c5397a6aa694246cd8991d56",
+  "files": {
+    "Sound.mlmodelc/analytics/coremldata.bin": "da33cc3944ee9f24483fd19bbf165312cbad4878ddf0e3210cc1be4461768ec0",
+    "Sound.mlmodelc/coremldata.bin": "69daf4ae27e87bb033ff3da4193d1782c7a010a88d7a010e8f84222cf0eb134d",
+    "Sound.mlmodelc/metadata.json": "fabba96f85250de55232d79608ed17812cf9259a86ace2bad21e476994facb61",
+    "Sound.mlmodelc/model.mil": "a88697a7297e8627ff378e1ed500a37f72b71f170a1346c8d133f8e6bd6e7483",
+    "Sound.mlmodelc/weights/weight.bin": "cf55612b800afe7c98cc90092385e35bb7c3791be2f279dcdf8ae1fc55c433f2",
+    "Text.mlmodelc/analytics/coremldata.bin": "6d5421edf32a1d034bacf49f051863b14829dffba5b7635018b79cde41dedbe8",
+    "Text.mlmodelc/coremldata.bin": "11692537ba3ff27d9bb1797ceca96ac69d1044b1033558b5e926281f64d4822d",
+    "Text.mlmodelc/metadata.json": "b4f3dd4958bea64e7e4d7b22769ff667dfb8d6b89b4a8a72099d039a41f44318",
+    "Text.mlmodelc/model.mil": "247f9b0a145e1f83db35e061625700d863b4232a4bb31491d6ccedc67c88c5b5",
+    "Text.mlmodelc/weights/weight.bin": "080a018c5ca6e3ba51ef87b484a5613e83a70538c6dfedcb94a2008c21500c3b"
+  }
+}

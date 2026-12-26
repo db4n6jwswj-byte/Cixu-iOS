@@ -4,7 +4,7 @@
 // the deck, alter a grade, or submit an answer.
 function widgetLink(url) {
   if(typeof url!=='string'||url.length>4096) return null;
-  const route=/^cixu-community:\/\/widget\/(study|stats|library)$/.exec(url);
+  const route=/^cixu-community:\/\/widget\/(study|stats|library|learn|review|daily|missed)$/.exec(url);
   if(route) return {type:route[1]};
   const word=/^cixu-community:\/\/widget\/word\?id=([^&#\s]+)$/.exec(url);
   if(!word) return null;

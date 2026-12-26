@@ -11,14 +11,18 @@ import {formDisclosure} from './rowStyle.ios';
 import {Appear,Tile} from './ui';
 import {iconKey,selectIcon} from './iconPolicy';
 
-const desktopIcons = {
-  classic: {title:'现代', art:require('../assets/launcher/classic.webp')},
+// The empty UIKit name always restores the primary asset of the installed
+// binary. Older binaries still have the original line book in that slot.
+const lineBook = {title:'现代', art:require('../assets/launcher/classic.webp')};
+const alternates = {
   plush: {title:'软绒', art:require('../assets/launcher/plush.webp')},
   celadon: {title:'瓷釉', art:require('../assets/launcher/celadon.webp')},
   chrome: {title:'拉丝', art:require('../assets/launcher/chrome.webp')},
   woodcut: {title:'刻印', art:require('../assets/launcher/woodcut.webp')},
   midnight: {title:'夜光', art:require('../assets/launcher/midnight.webp')},
 };
+const pixelIcons = {classic:{title:'新芽',art:require('../assets/icon.png')},modern:lineBook,...alternates};
+const previousIcons = {classic:lineBook,...alternates};
 
 const native=requireOptionalNativeModule('CixuAppIcons');
 export const hasIconAssets=!!native;
@@ -47,6 +51,8 @@ export function DesktopIcons({t,modifiers,label}) {
   },[refresh]);
   const current=iconKey(status?.current);
   const available=status?.supported==='yes';
+  const pixel=status?.primary==='pixel';
+  const desktopIcons=pixel?pixelIcons:previousIcons;
   async function select(key) {
     if (lock.current||!available||current===key) return;
     lock.current=true;
@@ -75,15 +81,15 @@ export function DesktopIcons({t,modifiers,label}) {
     </HStack></DisclosureGroup.Label>
     <VStack modifiers={[listRowInsets({top:2,bottom:10,leading:12,trailing:12}),listRowSeparator('hidden','top')]}>
     <RNHostView matchContents={{vertical:true}}>
-      <View collapsable={false} style={{width:'100%',flexDirection:'row',flexWrap:'wrap',paddingVertical:3,rowGap:8}}
-        onLayout={event=>setNarrow(event.nativeEvent.layout.width<270)}>
+      <View collapsable={false} style={{width:'100%',flexDirection:'row',flexWrap:'wrap',justifyContent:'center',paddingVertical:3,rowGap:12}}
+        onLayout={event=>setNarrow(event.nativeEvent.layout.width<(pixel?385:302))}>
         {Object.entries(desktopIcons).map(([id,{title,art}])=>{
           const checked=id===current;
           const busy=pending===id;
           const off=!available||!!pending;
           return <Tile key={id} accessibilityLabel={title+'桌面图标'} accessibilityRole="radio"
             accessibilityState={{checked,busy,disabled:off}} disabled={off}
-            onPress={()=>select(id)} style={{width:narrow?'33.33%':'16.66%',alignItems:'center',
+            onPress={()=>select(id)} style={{width:pixel?(narrow?'25%':'14.28%'):(narrow?'33.33%':'16.66%'),alignItems:'center',
               minHeight:44,justifyContent:'center',gap:5}}>
             <View pointerEvents="none" style={{width:'82%',maxWidth:49,aspectRatio:1}}>
               <Image source={art} contentFit="cover" style={{width:'100%',height:'100%',borderRadius:10,borderCurve:'continuous'}}/>

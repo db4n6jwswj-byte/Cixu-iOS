@@ -33,8 +33,20 @@ module.exports=function qingming(p,dark){
   }
   arc(111,100,47,17,pi,2*pi,ink);arc(111,100,48,18,pi,2*pi,white);
   // The sole vermilion umbrella.
-  rect(106,70,3,6,'#4a4342');rect(107,65,1,8,ink);
-  poly([[98,68],[102,65],[106,64],[110,65],[115,68]],'#b0453c');rect(101,67,9,1,'#e2764a');
+  if(p.cue==='crossing'){
+    // Disappear behind the willows at either bank before the loop wraps.
+    const x=Math.round(p.time*226)-13,pace=Math.sin(p.time*24*Math.PI);
+    const foot=Math.round(95-18*Math.max(0,1-((x-110)/78)**2));
+    const y=foot-9-Math.round(Math.abs(pace));
+    line(x,foot-4,x+2*pace,foot-1,ink);line(x+1,foot-4,x-2*pace,foot-1,ink);
+    rect(x-1,y+2,3,5,'#4a4342');rect(x,y-3,1,8,ink);
+    poly([[x-9,y],[x-5,y-3],[x-1,y-4],[x+3,y-3],[x+8,y]],'#b0453c');
+    rect(x-6,y-1,9,1,'#e2764a');dot(x-1,y-5,ink);
+    if(pace>0)dot(x-9,y+1+pace*3,white);
+  }else{
+    rect(106,70,3,6,'#4a4342');rect(107,65,1,8,ink);
+    poly([[98,68],[102,65],[106,64],[110,65],[115,68]],'#b0453c');rect(101,67,9,1,'#e2764a');
+  }
   path([[30,111],[40,114],[65,114],[72,110]],ink);rect(38,112,29,2,ink);
   ellipse(52,109,10,4,stone);rect(43,109,20,3,ink);line(42,104,34,115,ink);
   // A pair of bowed limbs continue up behind the toolbar. Each tendril
@@ -56,7 +68,8 @@ module.exports=function qingming(p,dark){
     // Keep the generator's stream independent of the added canopy detail.
     sum(w,i=>{
       const k=rand()*h, y=branch(i),x=at(i);
-      const bend=j=>x+Math.sin((j-y)*.12+i)*1.45-(j-y)*.065;
+      const bend=j=>x+Math.sin((j-y)*.12+i)*1.45-(j-y)*.065+
+        (p.cue==='crossing'?Math.max(0,j-46)*.096*Math.sin(p.time*4*pi+.06*i-.12*j):0);
       const tail=44+Math.floor(5*Math.sin(i*.39)+3*Math.cos(i*1.18));
       if(i%6!==3)for(let j=y;j<tail;j++){
         const a=bend(j);

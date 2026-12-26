@@ -1,16 +1,17 @@
 'use strict';
 
 const {queue, getLatest, daily, status, readyForReview} = require('./model');
-const groupSize=5;
+const {cardById}=require('./learningIndex');
+const groupSize=state=>state.settings.groupSize??10;
 
 // Keep "mix" readable for old shortcuts and saved rounds. Automatic starts
 // take one kind of word only, even when just one review is due.
 function candidates(state, mode='auto', deck=state.homeDeck, now=Date.now()) {
   if (mode!=='learn') {
     const due=queue(state,'review',deck,now);
-    if (due.length || mode==='review') return due.slice(0,groupSize);
+    if (due.length || mode==='review') return due.slice(0,groupSize(state));
   }
-  return queue(state,'learn',deck,now).slice(0,groupSize);
+  return queue(state,'learn',deck,now).slice(0,groupSize(state));
 }
 
 function startRound(state, mode='auto', deck=state.homeDeck, now=Date.now()) {
@@ -23,7 +24,7 @@ function startRound(state, mode='auto', deck=state.homeDeck, now=Date.now()) {
 // Keep revealed answers and retries even though their schedule has moved on.
 // A change elsewhere can invalidate one word (including its own retry) but
 // must not erase unrelated progress in a suspended group.
-function fitRound(state, round, now=Date.now(), discardId=undefined) {
+function fitRound(state, round, now=Date.now(), discardId=undefined, keepCompleted=false) {
   if (!round) return null;
   const updated={...round,revision:state.revision};
   const firstOpen=round.position+Number(!!round.pending);
@@ -31,7 +32,7 @@ function fitRound(state, round, now=Date.now(), discardId=undefined) {
   const items=round.items.filter((item,index)=>{
     if (item.id===discardId) return false;
     if (index<firstOpen || item.retry) return true;
-    const card=state.cards.find(c=>c.id===item.id);
+    const card=cardById(state,item.id);
     if (!card || (round.deck && card.deck!==round.deck)) return false;
     const kind=status(card);
     if (kind==='learning') return round.mode!=='learn' && readyForReview(card,now);
@@ -44,7 +45,7 @@ function fitRound(state, round, now=Date.now(), discardId=undefined) {
   if (items.length===round.items.length) return updated;
   const answers=round.answers.filter(answer=>answer.id!==discardId);
   const position=answers.length;
-  if (!items[position]) return null;
+  if (!items.length||!items[position]&&!keepCompleted) return null;
   const pending=round.pending?.id===discardId?null:round.pending;
   const total=items.filter(item=>!item.retry).length;
 
@@ -64,28 +65,27 @@ function fitRound(state, round, now=Date.now(), discardId=undefined) {
 function restoreRound(state, value) {
   if (!value || value.revision!==state.revision || !Array.isArray(value.items) ||
       !['mix','learn','review'].includes(value.mode) || typeof value.deck!=='string' ||
-      !Number.isInteger(value.total) || value.total<1 || value.total>groupSize ||
-      value.items.length>groupSize*2 || !Array.isArray(value.answers) ||
+      !Number.isInteger(value.total) || value.total<1 || value.total>100 ||
+      value.items.length>200 || !Array.isArray(value.answers) ||
       value.position!==value.answers.length || value.position>=value.items.length) return null;
-  const ids=new Set(state.cards.map(c=>c.id));
-  if (!value.items.every(item=>item&&ids.has(item.id)&&typeof item.retry==='boolean'&&
+  if (!value.items.every(item=>item&&cardById(state,item.id)&&typeof item.retry==='boolean'&&
       (item.context==null||Number.isSafeInteger(item.context)&&item.context>=0))) return null;
   const originals=value.items.filter(item=>!item.retry);
   if (originals.length!==value.total || new Set(originals.map(item=>item.id)).size!==value.total) return null;
-  const matches=(answer,i)=>answer&&answer.id===value.items[i].id&&[0,1,3].includes(answer.grade)&&
+  const matches=(answer,i)=>answer&&answer.id===value.items[i].id&&[0,1,2,3,4].includes(answer.grade)&&
     typeof answer.eventId==='string'&&answer.eventId.length>0;
   if (!value.answers.every(matches)) return null;
   if (value.pending) {
     if (!matches(value.pending,value.position)) return null;
     const id=value.pending.id;
-    const latest=value.pending.grade===0?state.cards.find(c=>c.id===id)?.familiarMark:getLatest(state,id)?.id;
+    const latest=value.pending.grade===0?cardById(state,id)?.familiarMark:getLatest(state,id)?.id;
     if (latest!==value.pending.eventId) return null;
   }
   return value;
 }
 function mark(round, state, grade) {
   const current=round.items[round.position];
-  const card=state.cards.find(c=>c.id===current.id);
+  const card=cardById(state,current.id);
   const eventId=grade===0?card.familiarMark:getLatest(state,card.id)?.id;
   const pending={...current,grade,eventId,deferred:grade===1};
   return {...round,revision:state.revision,pending};

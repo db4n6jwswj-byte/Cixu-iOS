@@ -84,7 +84,7 @@ const shapes={
     r(5,5,6,6,0);l(5,9,9,5,2);},
   disc:(r,l,d)=>{d(7.5,7.5,7.5,6);d(7.5,7.5,4.8,3.9,2);d(7.5,7.5,2);l(4,6,6,4);l(9,11,11,9);},
 };
-const aliases={'checkmark.circle':'checkmark','xmark.circle':'xmark','plus.circle':'plus',
+const aliases={'square.grid.2x2':'app','checkmark.circle':'checkmark','xmark.circle':'xmark','plus.circle':'plus',
   'arrow.down.circle':'arrow.down.doc','arrow.clockwise':'arrow.counterclockwise',
   'arrow.triangle.2.circlepath':'arrow.counterclockwise','square.and.arrow.down':'arrow.down.doc',
   'square.and.pencil':'pencil','point.3.connected.trianglepath.dotted':'stars','chart.xyaxis.line':'waveform'};

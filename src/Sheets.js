@@ -1,16 +1,20 @@
+import {controlEdge} from './controlSpacing';
 import React, {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {Alert, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, TextInput, View} from 'react-native';
 import {Glyph, IconButton, Label, Row, SectionTitle, useTheme} from './ui';
 import {readingExamples} from './dictionary';
+import {readPreference} from './preferences';
 import {examDecks,deckTaken,examImport} from './examDecks';
 import {DeckInput, DeckPicker, FormButton, FormText, GoalInput, Group, SettingsForm, VoiceInput} from './FormControls';
 import {stopVoice} from './pronunciation';
 import {feedback} from './feedback';
+import {gradeLabel,gradeOptions} from './gradePresentation';
+import {learningSettingSpec,settingInputLabel} from './learningSettingPresentation';
 import sources from '../assets/notices.json';
 import fonts from '../assets/fonts/licenses.json';
 const notices={...sources,...fonts};
 
-const titles={deck:'选择词库',add:'添加到词库',import:'导入词库',restore:'恢复备份',goal:'每日新词',
+const titles={deck:'选择词库',add:'添加到词库',import:'导入词库',restore:'恢复备份',goal:'每日新词',groupSize:'每组词数',retention:'目标记忆保持率',ratingMode:'评分模式',
   credits:'来源与鸣谢',history:'学习记录',voice:'朗读声音'};
 const apple=Platform.OS==='ios'?require('./FormControls'):null;
 const inputMode=Platform.OS==='ios'?'padding':'height';
@@ -30,10 +34,18 @@ function examplesChanged(rows,original) {
   // on save, while an untouched new row doesn't count as an edit.
   return rows.some(({en,zh},i)=>editedText(en,original[i]?.en)||editedText(zh,original[i]?.zh));
 }
+function editorDeck(card,books) {
+  if(card?.id)return card.deck;
+  try {
+    const saved=readPreference('lastAddDeck');
+    if(saved&&books.some(([name])=>name===saved))return saved;
+  } catch {}
+  return '我的词库';
+}
 function Editor({card,commit,frame,books,editorGuard,onUnsaved}) {
   const t=useTheme();
   const [initial]=useState(()=>({
-    draft:{...card,deck:card?.id?card.deck:'我的词库'},rows:card?readingExamples(card):[],
+    draft:{...card,deck:editorDeck(card,books)},rows:card?readingExamples(card):[],
   }));
   const [{draft,rows},render]=useState(initial);
   // A native text change can be followed by Back before React has rendered.
@@ -96,7 +108,7 @@ const papers=[
 ];
 const licenses=[
   ['wordnet','WordNet 英文释义与同义词'],['profile','词形与词汇等级'],
-  ['examples','双语例句'],['dictionary','ECDICT 英汉词典'],['phonetics','英式发音词表'],['alba','Alba 英式发音'],
+  ['examples','双语例句'],['dictionary','ECDICT 英汉词典'],['phonetics','英式发音词表'],['alba','Alba 英式录音'],['coremlMeaning','Core ML 语义搜索与模型许可'],['coremlVoice','Core ML 实时朗读来源与权重许可边界'],
   ['pixel','像素字体 · Fusion Pixel'],['scp','SCP 图像与档案'],['book','词库来源'],['exams','考试词库来源'],['program','程序与调度器许可'],
 ].filter(([id])=>notices[id]?.trim());
 const summary='《十年高考阅读进阶》收录 '+require('./readingBook').count.toLocaleString('en-US')+' 个词。双语例句选自公开语料和词序原创内容。';
@@ -169,19 +181,21 @@ function ImportForm({data,books,onCommit,frame,onUnsaved}) {
   </SheetFrame>;
 }
 
-function GoalForm({initial,onCommit,frame,onSwipe}) {
+function GoalForm({initial,setting='goal',groupSize=10,onCommit,frame,onSwipe}) {
   const [goal,setGoal]=useState(String(initial));
   // The confirmation tap may arrive in the same render as a native edit.
   const latest=useRef(goal);
   const change=value=>{latest.current=value;setGoal(value);};
-  const allowed=n=>Number.isInteger(n)&&n>=1&&n<=200;
+  const spec=learningSettingSpec(setting),limits=spec.limits;
+  const allowed=n=>Number.isInteger(n)&&n>=limits[0]&&n<=limits[1];
+  const savedValue=n=>setting==='retention'?n/100:n;
   const count=Number(goal),valid=allowed(count);
-  const groups=Math.ceil(count/5);
+  const groups=Math.ceil(count/groupSize);
   const breakdown=!valid?'':groups===1?'1 组，共 '+count+' 词':
-    '共 '+groups+' 组，'+(count%5?'最后一组 '+count%5+' 词':'每组 5 词');
+    '共 '+groups+' 组，'+(count%groupSize?'最后一组 '+count%groupSize+' 词':'每组 '+groupSize+' 词');
   const action={label:'保存',disabled:!valid,onPress:()=>{
     const amount=Number(latest.current);
-    if (!frame.busy&&allowed(amount)) onCommit({type:'settings',settings:{goal:amount}});
+    if (!frame.busy&&allowed(amount)) onCommit({type:'settings',settings:{[setting]:savedValue(amount)}});
   }};
   // The other panels save a choice at once. Here it must not get lost when
   // the panel is swiped away instead of confirmed.
@@ -189,23 +203,23 @@ function GoalForm({initial,onCommit,frame,onSwipe}) {
     if (!onSwipe) return;
     onSwipe.current=()=>{
       const amount=Number(latest.current);
-      if (allowed(amount)&&amount!==initial) onCommit({type:'settings',settings:{goal:amount}});
+      if (allowed(amount)&&amount!==initial) onCommit({type:'settings',settings:{[setting]:savedValue(amount)}});
     };
     return ()=>{onSwipe.current=null;};
   });
-  const footer=valid?(apple?'':breakdown+'。')+'每日上限为 1 到 200 个新词，复习不受影响。':'请输入 1 到 200 之间的整数。';
+  const footer=valid?(setting==='goal'?(apple?'':breakdown+'。')+'每日新词上限，复习不受影响。':setting==='retention'?'百分比，新的实际评分起生效。':'组大小独立于每日新词目标。'):'请输入 '+limits[0]+' 到 '+limits[1]+' 之间的整数。';
   return <SheetFrame frame={frame} action={action}>
-    <Group title={apple?'':'每日上限'} footer={footer}>
-      <GoalInput value={goal} onChange={change} presets={[5,10,20,30,50]} breakdown={breakdown}/>
+    <Group title={apple?'':spec.label} footer={footer}>
+      <GoalInput value={goal} onChange={change} {...{setting,valid,groupSize}} presets={spec.presets} breakdown={setting==='goal'?breakdown:valid?settingInputLabel(setting,count):''}/>
     </Group>
     {!apple&&<Group><FormButton primary {...action} disabled={frame.busy||action.disabled}/></Group>}
   </SheetFrame>;
 }
 
-function HistoryForm({card,event,onCommit,onDetail,busy}) {
+function HistoryForm({card,event,onCommit,onDetail,busy,detailed=false}) {
   const {dark}=useTheme();
   const item={id:card.id,eventId:event.id};
-  const current=event.marked?'熟词':event.grade===1?'不认识':event.grade===2?'有点难':event.grade===4?'很轻松':'认识';
+  const current=event.marked?'熟词':gradeLabel(event.grade);
   const time=new Date(event.time).toLocaleString('zh-CN');
   return <>
     <Group footer={time+' · '+current}>
@@ -213,7 +227,7 @@ function HistoryForm({card,event,onCommit,onDetail,busy}) {
       <FormButton icon="book" label="查看完整词条" onPress={()=>onDetail(card)}/>
     </Group>
     <Group title="修改这次结果">
-      {[1,3].map(grade=><FormButton key={grade} icon={grade===1?'questionmark.circle':'checkmark.circle'} label={grade===1?'改为不认识':'改为认识'} disabled={busy||grade===event.grade}
+      {gradeOptions(detailed,event.grade).map(({id:grade,title})=><FormButton key={grade} icon={grade===1?'questionmark.circle':'checkmark.circle'} label={'改为'+title} disabled={busy||grade===event.grade}
         onPress={()=>onCommit({type:'regrade',...item,grade})}/>)}
     </Group>
     <Group>
@@ -264,7 +278,10 @@ export function FormSheet({sheet,state,onClose,onPush,onCommit,onData,onDetail,o
     confirmChange('替换本机词库和学习进度？',warning,'恢复备份',t.dark,()=>onCommit({type:'restore',backup:data}));
   }
   if(type==='edit')return <Editor card={card} commit={onCommit} frame={frame} books={books} {...{editorGuard,onUnsaved}}/>;
-  if(type==='goal')return <GoalForm initial={state.settings.goal} {...{onCommit,frame,onSwipe}}/>;
+  if(['goal','groupSize','retention'].includes(type))return <GoalForm key={type} setting={type} initial={type==='retention'?Math.round((state.settings.retention??.9)*100):state.settings[type]??10} groupSize={state.settings.groupSize??10} {...{onCommit,frame,onSwipe}}/>;
+  if(type==='ratingMode')return <SheetFrame frame={frame}><Group footer="简洁模式：会／不会；精细模式：Again／Hard／Good／Easy。">
+    {['simple','detailed'].map(mode=><FormButton key={mode} label={mode==='simple'?'简洁':'精细'} icon={state.settings.ratingMode===mode?'checkmark.circle':'circle'} disabled={busy} onPress={()=>onCommit({type:'settings',settings:{ratingMode:mode}})}/>)}
+  </Group></SheetFrame>;
   if(type==='import')return <ImportForm {...{data,books,onCommit,frame,onUnsaved}}/>;
   return <SheetFrame frame={frame}>
       {type==='credits'&&<Sources/>}
@@ -293,7 +310,7 @@ export function FormSheet({sheet,state,onClose,onPush,onCommit,onData,onDetail,o
         </Group>
       </>}
       {type==='voice'&&<>
-        <Group footer="Alba 没有收录的内容会用系统英式语音朗读。">
+        <Group footer="实时模式需要单独合法配置的本机模型资源；未知词可能为估读。缺少模型时自动回退原有离线录音或系统英式语音。录音优先模式保持原行为。">
           <VoiceInput value={t.voice} onChange={v=>{stopVoice();t.setOption('voice',v);}}/>
         </Group>
         <Group title="试听">
@@ -301,11 +318,11 @@ export function FormSheet({sheet,state,onClose,onPush,onCommit,onData,onDetail,o
           <FormButton label="听一条例句" icon="waveform" onPress={()=>listen('The workflow is illustrated in the following chart.')}/>
         </Group>
       </>}
-      {type==='history'&&<HistoryForm card={card} event={event} onCommit={onCommit} onDetail={onDetail} busy={busy}/>}
+      {type==='history'&&<HistoryForm card={card} event={event} detailed={state.settings.ratingMode==='detailed'} onCommit={onCommit} onDetail={onDetail} busy={busy}/>}
   </SheetFrame>;
 }
 const styles=StyleSheet.create({
-  sheetHeader:{flexDirection:'row',alignItems:'center',paddingHorizontal:11,paddingTop:12,minHeight:60},
+  sheetHeader:{flexDirection:'row',alignItems:'center',paddingHorizontal:controlEdge,paddingTop:12,minHeight:60},
   field:{borderRadius:16,fontSize:17,minHeight:46,paddingHorizontal:15,paddingVertical:12},
   link:{flexDirection:'row',alignItems:'center',gap:7,minHeight:50,marginBottom:9},
   paragraph:{lineHeight:24,fontSize:15,marginBottom:19},

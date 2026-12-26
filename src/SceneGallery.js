@@ -220,11 +220,11 @@ export function GalleryTabs({tab,change}){
   return <View style={s.tabs} accessibilityRole="tablist">
     {tabs.map(([key,title])=>{
       const active=tab===key;
-      return <Pressable key={key} accessibilityLabel={title} accessibilityRole="tab" accessibilityState={{selected:active}}
+      return <Pressable key={key} accessibilityLabel={title} accessibilityRole="tab" aria-selected={active} accessibilityState={{selected:active}}
         onPress={()=>{if(!active){feedback('select');change(key);}}} style={({pressed})=>[s.tab,pressed&&pressedText]}>
         <Label style={{fontWeight:active?'800':'500',fontSize:17,color:active?t.accent:t.muted}}>{title}</Label>
         {active&&<View pointerEvents="none" style={{position:'absolute',bottom:2}}>
-          <Svg width={40} height={6} viewBox="0 0 40 6"><Path fill={t.accent} d="M0 3L40 0 38 3 19 4 21 5 4 6Z"/></Svg>
+            <Svg width={40} height={6} viewBox="0 0 40 6"><Path fill={t.accent} d="M0 2h3v2H0zM6 2h11V0h6v2h11v2H23v2h-6V4H6zM37 2h3v2h-3z"/></Svg>
         </View>}
       </Pressable>;
     })}

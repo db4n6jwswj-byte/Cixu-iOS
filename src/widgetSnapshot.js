@@ -1,7 +1,9 @@
 'use strict';
 
 const {daily,status}=require('./model');
+const {effectiveDue}=require('./dailyPolicy');
 const {isTarget,normalize,studyExamples}=require('./dictionary');
+const {dayAlbum,dayRows,dayPiles}=require('./dayCardsData');
 
 // Limit custom imports to the text that could actually fit in a widget. Keep
 // the card ID intact because it is also the destination of the deep link.
@@ -39,7 +41,7 @@ function recentWords(state,round,now) {
   return words;
 }
 
-function widgetSnapshot(state,round=null,now=Date.now()) {
+function widgetSnapshot(state,round=null,now=Date.now(),showWords=true) {
   const today=daily(state,now);
   const goal=state.settings.goal;
   const start=new Date(now);
@@ -57,8 +59,9 @@ function widgetSnapshot(state,round=null,now=Date.now()) {
     if (kind==='new' && selected) fresh++;
     if (card.familiarLearnedAt>now || card.familiarReviewedAt>now) future=true;
     if (kind!=='learning') continue;
+    const stamp=effectiveDue(card.schedule);
     for (let i=times.length-1;i>=0;i--) {
-      if (!card.priorityAt && card.schedule.due>times[i]) break;
+      if (stamp==null||card.schedule?.lastReview>times[i]||!card.priorityAt&&stamp>times[i]) break;
       allDue[i]++;
       if (selected) due[i]++;
     }
@@ -79,7 +82,7 @@ function widgetSnapshot(state,round=null,now=Date.now()) {
     days.push({day,goal,learned:metrics?.count.learn??0,reviewed:metrics?.count.review??0,
       learn:Math.min(fresh,allLearn),due:due[i],allLearn,allDue:allDue[i],streak,week});
   }
-  return {days,words:recentWords(state,round,now)};
+  return {days,words:showWords?recentWords(state,round,now):[]};
 }
 
 // Never expose an upcoming question from the other, paused group.
@@ -90,4 +93,22 @@ function widgetRound(sessions) {
   return {...current,items:current.items.concat(upcoming)};
 }
 
-module.exports={widgetSnapshot,widgetRound};
+function brushCounts(state,now=Date.now()){
+  const album=dayAlbum(state,now,true);
+  const piles=dayPiles(dayRows(album,album.today));
+  return {total:piles.all.size,missed:piles.missed.size};
+}
+
+function widgetPayload(state,sessions,showWords,now=Date.now()){
+  const round=widgetRound(sessions);
+  const snapshot=widgetSnapshot(state,round,now,showWords);
+  const brush=brushCounts(state,now);
+  // A forecast can carry future tasks, never today's personal activity.
+  const days=snapshot.days.map((day,index)=>({...day,brush:index?0:brush.total,missed:index?0:brush.missed}));
+  // Disable sample fallback during an unfinished group, including duplicate
+  // spellings under different card IDs. No list of upcoming card IDs is sent.
+  const allowSamples=showWords&&(!round||round.position>=round.items.length);
+  return {days,words:snapshot.words,hideWords:!showWords,allowSamples,excluded:[]};
+}
+
+module.exports={widgetSnapshot,widgetRound,recentWords,brushCounts,widgetPayload};

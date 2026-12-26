@@ -47,6 +47,20 @@ module.exports=function eve(p,dark){
   sum(30,()=>ellipse(82+rand()*36,94+rand()*7,2,1,[light,leaf,gold][Math.floor(rand()*3)]));
   poly([[92,99],[96,79],[104,79],[108,99]],wood);poly([[94,99],[97,79],[100,79],[97,99]],gold);
   ellipse(100,79,5,2,gold);ellipse(100,79,4,1,ink);
+  if(p.cue==='hotpot'){
+    // Small boiling pockets break the surface on either side of the flue.
+    for(let i=0;i<9;i++){
+      const t=(p.time*2+i*.383)%1,x=100+(i%2?-1:1)*(10+i),y=95+i%4*2;
+      if(t<.65)arc(x,y,1+t*2,1,pi,2*pi,light);
+      else dot(x,y-(t-.65)*12,light);
+    }
+    const fire=.45+.22*Math.sin(p.time*pi*6)+.14*Math.cos(p.time*pi*10);
+    glow(100,79,12,10,'#ff883e',fire);
+    for(let j=0;j<3;j++){
+      const t=(p.time+j/3)%1;
+      glow(100+4*sin(6*t),78-t*26,2+t*6,5,light,(1-t)*.54);
+    }
+  }
   for(const [x,y] of [[13,368],[28,360],[8,346],[49,372],[43,351],[24,383]]){
     seed(x,y,13,ink,'#f7801d',gold);ellipse(x-1,y-5,9,6,'#ffb32b');
     poly([[x,y-8],[x+8,y-14],[x+15,y-14],[x+7,y-8]],leaf);

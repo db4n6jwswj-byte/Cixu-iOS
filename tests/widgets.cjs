@@ -55,7 +55,9 @@ test('seven local calendar days agree with Home, Statistics and the selected dec
   state=reduce(state,{type:'rate',id:b.id,grade:1},at(0,16));
   state=reduce(state,{type:'settings',settings:{goal:1}});
   const updated=checkForecast(state).days;
-  assert.deepEqual(updated.map(d=>d.due),[0,1,1,2,2,2,2]);
+  const [dueA,dueB]=[a,b].map(card=>state.cards.find(c=>c.id===card.id).schedule.due);
+  assert.deepEqual(updated.map(d=>d.due),updated.map((_,i)=>[dueA,dueB].filter(due=>due<=(i?at(i):now)).length));
+  assert.equal(updated[1].due,1);
   assert.equal(updated[0].learn,0);
   state=reduce(state,{type:'homeDeck',deck:''});
   assert.equal(checkForecast(state).days[0].due,1);
@@ -75,7 +77,8 @@ test('a new learner, corrections, undo and reset never produce invented progress
   state=reduce(state,{type:'regrade',id,grade:3},now);
   const corrected=widgetSnapshot(state,null,now);
   assert.equal(corrected.days[0].due,0);
-  assert.equal(corrected.days[1].due,1);
+  const due=state.cards.find(c=>c.id===id).schedule.due;
+  assert.deepEqual(corrected.days.map(d=>d.due),corrected.days.map((_,i)=>Number(due<=(i?at(i):now))));
   assert.equal(corrected.words.length,1);
   for (const type of ['undo','reset']) {
     const restored=reduce(state,{type,id},now);
@@ -110,14 +113,14 @@ test('recent words omit hidden questions, alternate spellings and pending retrie
 test('switching to new words still conceals a paused review in the widget',()=>{
   let state=initialState(at(-2));
   const id=state.cards[0].id;
-  state=reduce(state,{type:'rate',id,grade:3},at(-1,8));
+  state=reduce(state,{type:'rate',id,grade:1},at(-1,8));
   const review=startRound(state,'review',state.homeDeck,now);
   const learn=startRound(state,'learn',state.homeDeck,now);
   assert.equal(widgetSnapshot(state,learn,now).words[0].id,id);
   const masked=widgetRound([learn,review]);
   assert.ok(masked.items.slice(masked.position).some(item=>item.id===id));
   assert.deepEqual(widgetSnapshot(state,masked,now).words,[]);
-  assert.equal(learn.items.length,5);
+  assert.equal(learn.items.length,state.settings.groupSize);
 });
 
 test('only six recent compact entries are shared, and snapshots are read-only',()=>{
@@ -146,4 +149,64 @@ test('a restored backup with future study records respects the clock',()=>{
   const {days,words}=checkForecast(state);
   assert.deepEqual(words,[]);
   assert.deepEqual(days.map(d=>d.streak),[0,0,1,2,0,0,0]);
+});
+
+test('mailbox uses the same distinct spellings, latest result, and date as Daily Cards',()=>{
+  const {widgetPayload}=require('../src/widgetSnapshot');
+  const {dayAlbum,dayRows,dayPiles}=require('../src/dayCardsData');
+  let state=initialState(at(-2));
+  const [a,b,c]=state.cards;
+  state=reduce(state,{type:'rate',id:a.id,grade:1},at(0,2));
+  state=reduce(state,{type:'rate',id:b.id,grade:3},at(0,3));
+  state=reduce(state,{type:'familiar',id:c.id,value:true,learning:true},at(0,4));
+  state=reduce(state,{type:'import',deck:'Extra',cards:[{word:a.word.toUpperCase(),meaning:'extra'}]},at(0,5));
+  const d=state.cards.at(-1);
+  state=reduce(state,{type:'rate',id:d.id,grade:3},at(0,6));
+  const snap=widgetPayload(state,[],true,now),day=snap.days[0];
+  const album=dayAlbum(state,now),piles=dayPiles(dayRows(album,album.today));
+  assert.equal(day.brush,3);
+  assert.equal(day.brush,piles.all.size);
+  assert.equal(day.missed,0);
+  assert.equal(day.missed,piles.missed.size);
+  assert.ok(snap.days.slice(1).every(d=>d.brush===0&&d.missed===0));
+  state=reduce(state,{type:'undo',id:d.id},now);
+  assert.equal(widgetPayload(state,[],true,now).days[0].missed,1);
+  assert.equal(widgetPayload(state,[],true,at(1,1)).days[0].brush,0);
+});
+
+test('hidden widget omits personal content and disables sample fallback, also during a paused round',()=>{
+  const {widgetPayload}=require('../src/widgetSnapshot');
+  let state=initialState(at(-1));
+  const [a,b]=state.cards;
+  state=reduce(state,{type:'rate',id:a.id,grade:1},at(-1,5));
+  const before=JSON.stringify(state);
+  const shown=widgetPayload(state,[],true,now);
+  assert.deepEqual(shown.words.map(w=>w.id),[a.id]);
+  const hidden=widgetPayload(state,[],false,now);
+  assert.equal(hidden.allowSamples,false);
+  assert.equal(hidden.hideWords,true);
+  assert.deepEqual(hidden.words,[]);
+  for(const value of [a.id,a.word,a.meaning,state.homeDeck])assert.equal(JSON.stringify(hidden).includes(value),false);
+  const paused=widgetPayload(state,[{items:[b],position:0},{items:[a],position:0}],true,now);
+  assert.deepEqual(paused.words,[]);
+  assert.equal(paused.allowSamples,false);
+  assert.deepEqual(paused.excluded,[]);
+  assert.equal(JSON.stringify(state),before);
+  assert.ok(Buffer.byteLength(JSON.stringify(shown),'utf8')<65536);
+});
+
+test('five desktop kinds live in one target with complete 28 × 28 pixel sprites',()=>{
+  const sheet=require('../widgets/DeskPixels.json');
+  const source=require('node:fs').readFileSync(require.resolve('../widgets/CixuWidgets.swift'),'utf8');
+  const kinds=[...source.matchAll(/StaticConfiguration\(kind: "cn.cixu.(\w+)"/g)].map(m=>m[1]);
+  assert.deepEqual(kinds.sort(),['desk','mail','scene','today','week']);
+  assert.equal((source.match(/@main/g)||[]).length,1);
+  assert.deepEqual(Object.keys(sheet.sprites).sort(),['empty','mail','plant0','plant1','plant2','plant3']);
+  for(const pixels of Object.values(sheet.sprites)){
+    assert.equal(pixels.length,28);
+    for(const row of pixels){
+      assert.equal(row.length,28);
+      for(const code of row)if(code!=='.')assert.match(sheet.colors[code],/^[A-F0-9]{6}$/);
+    }
+  }
 });

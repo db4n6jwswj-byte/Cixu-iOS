@@ -33,7 +33,9 @@ module.exports=function solstice(p,dark){
   // Steamer baskets and the cook's silhouette.
   for(let i=0;i<4;i++){rect(102,89+4*i,15,5,wood);rect(102,90+4*i,15,1,ink);}
   ellipse(137,92,4,5,wood);ellipse(137,103,8,5,wood);rect(132,86,10,4,snow);
-  line(142,102,157,98,wood);ellipse(159,98,3,1,ink);rect(149,102,18,4,ink);
+  const ladle=p.cue==='supper'?Math.round(4*Math.sin(p.time*Math.PI*2)):0;
+  line(142,102,157,98+ladle,wood);ellipse(159,98+ladle,3,1,ink);rect(149,102,18,4,ink);
+  if(p.cue==='supper'&&ladle<=0)ellipse(159,97+ladle,2,1,snow);
   rect(95,106,100,2,ink);rect(90,112,110,4,ink);rect(85,116,115,4,snow);
   poly([[75,74],[98,55],[181,55],[209,74]],ink);
   for(let i=0;i<18;i++)line(98+5*i,55,76+8*i,73,blue);

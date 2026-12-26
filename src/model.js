@@ -1,15 +1,16 @@
 'use strict';
 
-// The iOS queue uses four fixed intervals. Only v1 backup import needs the
-// original Android validator and its memory-state schema.
+// Keep immutable selectors/indexes and genuine FSRS policy in pure domain modules.
+const {status,readyForReview,compareEvents,daily,queue,getLatest,history,priorRatings,noteAppend,cardById,replaceCardEvents}=require('./learningIndex');
+const {advance,engineState,scheduler,migrationRatings,preview,retrievability,replayGraduation}=require('./learningSchedule');
+const {validDayKey}=require('./dailyPolicy');
 require('../shared/importer');
 const book = require('./readingBook');
 const {upgradeReading} = require('./readingUpgrade');
 const {existingWord,isNotebookWord,normalize} = require('./exampleWords');
 const importer = globalThis.WordImporter;
-const defaults = {goal:20,readingEdition:book.edition};
+const defaults = {goal:20,groupSize:10,retention:.9,ratingMode:"simple",readingEdition:book.edition};
 const intervals = [1,3,7,14];
-const rank = new Map((book.studyOrder || []).map((word,index) => [word.toLowerCase(),index]));
 
 let sequence = 0;
 function identifier() {
@@ -44,145 +45,6 @@ function initialState(now = Date.now()) {
   return {revision:1,cards,events:[],settings:{...defaults},homeDeck:book.deck};
 }
 
-function dayKey(date) {
-  return [date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-');
-}
-
-function status(card) {
-  if (card.familiar) return 'familiar';
-  if (card.graduatedAt != null) return 'graduated';
-  return card.schedule ? 'learning' : 'new';
-}
-
-// A request to review early never changes the actual due date. Cancelling
-// before answering must restore the original queue without a history edit.
-function readyForReview(card, now) {
-  return card.schedule?.due != null && (card.priorityAt != null || card.schedule.due <= now);
-}
-
-function priorityOrder(a,b) {
-  return (b.priorityAt ?? 0) - (a.priorityAt ?? 0);
-}
-
-function daily(state, now = Date.now(), days = 7) {
-  const totals = new Map();
-  // Neighbouring records mostly share a day. Look the date up once per day,
-  // not once per answer of a whole year.
-  let from = 1, to = 0, today;
-  function record(time, first) {
-    if (time > now) return;
-    if (time < from || time >= to) {
-      const date = new Date(time), key = dayKey(date);
-      // Where summer time starts at midnight, a day begins at one o'clock.
-      from = date.setHours(0,0,0,0);
-      to = date.setHours(24,0,0,0);
-      today = totals.get(key);
-      if (!today) totals.set(key,today = {learn:0,review:0});
-    }
-    today[first ? 'learn' : 'review']++;
-  }
-  for (const event of state.events) record(event.time,event.first);
-  let due = 0, fresh = 0;
-  for (const card of state.cards) {
-    const kind = status(card);
-    if (kind === 'familiar' && card.familiarLearnedAt != null) record(card.familiarLearnedAt,true);
-    if (kind === 'familiar' && card.familiarReviewedAt != null) record(card.familiarReviewedAt,false);
-    if (kind === 'new') fresh++;
-    if (kind === 'learning' && readyForReview(card,now)) due++;
-  }
-  const cursor = new Date(now);
-  cursor.setHours(12,0,0,0);
-  const count = totals.get(dayKey(cursor)) || {learn:0,review:0};
-  let streak = 0;
-  if (!totals.has(dayKey(cursor))) cursor.setDate(cursor.getDate()-1);
-  while (totals.has(dayKey(cursor))) {
-    streak++;
-    cursor.setDate(cursor.getDate()-1);
-  }
-  const week = [];
-  cursor.setTime(now);
-  cursor.setHours(12,0,0,0);
-  for (let i=0; i<days; i++) {
-    const day = dayKey(cursor);
-    week.unshift({day,...(totals.get(day) || {learn:0,review:0})});
-    cursor.setDate(cursor.getDate()-1);
-  }
-  const learn = Math.min(fresh,Math.max(0,state.settings.goal-count.learn));
-  return {count, fresh, learn, due, week, streak};
-}
-
-function queue(state, mode = 'learn', deck = '', now = Date.now()) {
-  const candidates = state.cards.filter(card => (!deck || card.deck === deck) && !card.familiar && card.graduatedAt == null);
-  if (mode === 'review') {
-    return candidates.filter(card => readyForReview(card,now))
-      .sort((a,b) => priorityOrder(a,b) || a.schedule.due-b.schedule.due);
-  }
-  const available = daily(state,now).learn;
-  if (!available) return [];
-  let fresh = candidates.filter(card => !card.schedule);
-  if (deck === book.deck || fresh.every(card => card.deck === book.deck)) {
-    fresh = fresh.map(card => ({card,order:rank.get(card.word.toLowerCase()) ?? Number.MAX_SAFE_INTEGER}))
-      .sort((a,b) => a.order-b.order).map(entry => entry.card);
-  }
-  // Explicit choices take precedence over both quick-add paths, within the
-  // same deck and the same daily allowance. Stable ties keep the book order.
-  if (fresh.some(card=>card.priorityAt != null || isNotebookWord(card))) {
-    fresh.sort((a,b)=>priorityOrder(a,b) || Number(isNotebookWord(b))-Number(isNotebookWord(a)) ||
-      (isNotebookWord(a) ? a.created-b.created : 0));
-  }
-  return fresh.slice(0,available);
-}
-
-function compareEvents(a,b) {
-  return a.time-b.time || Number(b.first)-Number(a.first) ||
-    (a.before?.reps || 0)-(b.before?.reps || 0) || a.id.localeCompare(b.id);
-}
-function markedEntry(card) {
-  const time=card.familiarLearnedAt??card.familiarReviewedAt;
-  if (!card.familiar || time==null) return null;
-  return {id:card.familiarMark,cardId:card.id,time,grade:0,marked:true,first:card.familiarLearnedAt!=null};
-}
-function history(state) {
-  const entries = state.events.slice();
-  for (const card of state.cards) {
-    const marked = markedEntry(card);
-    if (marked) entries.push(marked);
-  }
-  return entries.sort((a,b) => compareEvents(b,a));
-}
-function getLatest(state, id) {
-  const card = state.cards.find(row => row.id === id);
-  if (!card) return null;
-  const mark = markedEntry(card);
-  if (mark) return mark;
-  for (let i=state.events.length-1; i>=0; i--) {
-    if (state.events[i].cardId === id) return state.events[i];
-  }
-  return null;
-}
-
-// Local calendar dates keep the next question available from the start of
-// that day, including across daylight-saving transitions.
-function advance(before, grade, time) {
-  if (grade !== 1 && grade !== 3) throw new Error('请选择「不认识」或「认识」。');
-  const level = grade === 1 ? 0 : (before?.level ?? 0) + 1;
-  let due = null;
-  // A miss resets the interval, never the day's progress. Optional recall
-  // at the end of a group is independent of this next scheduled review.
-  if (level <= intervals.length) {
-    const local = new Date(time);
-    local.setDate(local.getDate()+(level===0 ? 1 : intervals[level-1]));
-    due = local.setHours(0,0,0,0);
-  }
-  return {kind:'steps',level:Math.min(level,intervals.length),due,
-    reps:(before?.reps || 0)+1,lastReview:time};
-}
-
-function preview(state, card, now = Date.now()) {
-  const time = Math.max(now,card.schedule?.lastReview ?? now);
-  return {1:advance(card.schedule,1,time),3:advance(card.schedule,3,time)};
-}
-
 function withSchedule(card,schedule) {
   const next = {...card,schedule};
   if (schedule && schedule.due == null) {
@@ -193,6 +55,19 @@ function withSchedule(card,schedule) {
   return next;
 }
 
+function reactivateLegacyGraduations(state){
+  let changed=false;
+  const cards=state.cards.map(card=>{
+    if(card.schedule?.kind!=='steps'||card.schedule.due!==null)return card;
+    const schedule=replayGraduation(card.schedule,priorRatings(state,card.id));
+    if(!schedule)return card;
+    changed=true;
+    // Preserve explicit familiar/flags. Only the old terminal schedule is
+    // replaced; the original ratings and every event ID stay unchanged.
+    return withSchedule(card,schedule);
+  });
+  return changed?{...state,cards}:state;
+}
 function importedSchedule(before,time,due) {
   return {kind:'steps',level:0,due,reps:(before?.reps || 0)+1,lastReview:time};
 }
@@ -208,9 +83,12 @@ function resume(card) {
 function rate(state, card, grade, now) {
   if (card.familiar) throw new Error('请先将熟词恢复学习。');
   if (card.graduatedAt != null) throw new Error('这个词已完成练习。');
-  const time = Math.max(now,card.schedule?.lastReview ?? now);
-  const schedule = advance(card.schedule,grade,time);
-  const event = {id:identifier(),cardId:card.id,time,grade,first:!card.schedule,before:card.schedule};
+  // A restored backup or a device clock correction can place the last real
+  // review in the future. Never fabricate its timestamp to accept a grade.
+  if(!Number.isFinite(now)||card.schedule?.lastReview>now)throw Object.assign(Error('本机时间早于上次真实评分，请校准时间后再记录。原学习记录未更改。'),{code:'CLOCK_BEFORE_REVIEW'});
+  const time=now;
+  const schedule = advance(card.schedule,grade,time,state.settings.retention,migrationRatings(state,card));
+  const event = {id:identifier(),cardId:card.id,time,grade,first:!card.schedule,before:card.schedule,retention:state.settings.retention??.9};
   const answered = withSchedule(card,schedule);
   // Keep only an undo snapshot on the answer. A subsequent correction is
   // still the same answer and must not requeue the card.
@@ -220,6 +98,7 @@ function rate(state, card, grade, now) {
   }
   const events = state.events.concat(event);
   if (events.length > 1 && compareEvents(events[events.length-2],event)>0) events.sort(compareEvents);
+  else noteAppend(state.events,events,event);
   return updateCard(state,answered,events);
 }
 
@@ -244,12 +123,13 @@ function correct(state, card, action) {
     }
     throw stale();
   }
-  const rows = state.events.filter(e => e.cardId === card.id);
+  const rows = priorRatings(state,card.id);
   const index = eventId == null ? rows.length-1 : rows.findIndex(e => e.id === eventId);
   if (index < 0) throw stale();
   if (!undo && rows[index].grade === grade && !rows[index].legacy) return state;
   let schedule = rows[index].before;
   const replacements = new Map();
+  const prior=rows.slice(0,index);
   for (let i=index; i<rows.length; i++) {
     const row = rows[i];
     if (i === index && undo) continue;
@@ -260,11 +140,11 @@ function correct(state, card, action) {
       delete updated.legacyDue;
     }
     schedule = updated.legacy ? importedSchedule(schedule,updated.time,updated.legacyDue)
-      : advance(schedule,updated.grade,updated.time);
+      : advance(schedule,updated.grade,updated.time,updated.retention??.9,prior);
+    prior.push(updated);
     replacements.set(row.id,updated);
   }
-  const events = state.events.filter(e => !(undo && e.id === rows[index].id))
-    .map(e => replacements.get(e.id) || e);
+  const events=replaceCardEvents(state.events,card.id,replacements,undo?rows[index].id:null);
   const corrected=withSchedule(card,schedule);
   // Undoing older history must not revive a request already followed by
   // another answer or overwrite one made after this answer.
@@ -283,8 +163,12 @@ function settingsFrom(settings) {
   if (!Number.isInteger(settings?.goal) || settings.goal < 1 || settings.goal > 200) {
     throw new Error('每日新词数应为 1 至 200 之间的整数。');
   }
-  const {goal,readingEdition} = settings;
-  return Number.isSafeInteger(readingEdition) && readingEdition>0 ? {goal,readingEdition} : {goal};
+  const {goal,readingEdition,groupSize=10,retention=.9,ratingMode='simple'} = settings;
+  if (!Number.isInteger(groupSize)||groupSize<5||groupSize>100) throw new Error('每组应为 5 至 100 个词。');
+  if (!Number.isFinite(retention)||retention<.7||retention>.99) throw new Error('目标保持率应为 70% 至 99%。');
+  if (!['simple','detailed'].includes(ratingMode)) throw new Error('评分模式无效。');
+  const result={goal,groupSize,retention,ratingMode};
+  return Number.isSafeInteger(readingEdition) && readingEdition>0 ? {...result,readingEdition} : result;
 }
 
 function backupOf(state) {
@@ -334,6 +218,14 @@ function validId(value) {
 }
 function checkSchedule(schedule) {
   if (schedule === null) return null;
+  if (schedule?.kind==='fsrs') {
+    const {due,fsrsDue,kind,dueDay,earlyReview}=schedule;
+    if(dueDay!=null&&!validDayKey(dueDay)||earlyReview!=null&&typeof earlyReview!=='boolean')throw Error('备份中的复习日期无效。');
+    const engine=engineState(schedule);
+    if (!timestamp(due)||due<schedule.lastReview||!scheduler.isValidState(engine)) throw new Error('备份中的 FSRS 进度无效。');
+    const {stability,stabilityFast,difficulty,learningStep,scheduledDays,reps,lapses,state,lastReview}=engine;
+    return {stability,stabilityFast,difficulty,learningStep,scheduledDays,reps,lapses,state,due,lastReview,kind,fsrsDue,...(dueDay!=null?{dueDay}:{}),...(earlyReview===true?{earlyReview:true}:{})};
+  }
   if (schedule?.kind !== 'steps' || !Number.isInteger(schedule.level) ||
       schedule.level < 0 || schedule.level > intervals.length ||
       !Number.isSafeInteger(schedule.reps) || schedule.reps < 1 || schedule.level > schedule.reps ||
@@ -397,13 +289,17 @@ function validateBackup(input) {
     if (!validId(row?.id) || eventIds.has(row.id) || !latest.has(row.cardId) ||
         !timestamp(row.time) || typeof row.first !== 'boolean' ||
         (row.legacy != null && typeof row.legacy !== 'boolean') ||
-        !(row.legacy ? [1,2,3,4] : [1,3]).includes(row.grade)) {
+        ![1,2,3,4].includes(row.grade)) {
       throw new Error('备份中的评分、日期或词条编号无效。');
     }
     eventIds.add(row.id);
     const {id,cardId,time,grade,first} = row;
     const event = {id,cardId,time,grade,first,before:checkSchedule(row.before)};
     if (row.priorityAt != null) event.priorityAt = priorityTime(row.priorityAt);
+    if (row.retention != null) {
+      if (!Number.isFinite(row.retention)||row.retention<.7||row.retention>.99) throw new Error('历史目标保持率无效。');
+      event.retention=row.retention;
+    }
     if (row.legacy) {
       if (!timestamp(row.legacyDue) || row.legacyDue < row.time) throw new Error('导入的练习日期无效。');
       event.legacy = true;
@@ -464,6 +360,22 @@ function canUndoSearchAdd(session,card,token) {
 }
 
 function change(state, action, now) {
+  if (action.type==='recommendation') {
+    // Practice-only recommendations never mutate formal learner data.
+    if(!action.learn) return state;
+    const row=fields(action.card,action.deck);
+    const existing=existingWord(state.cards,row.word,row.word,row.deck);
+    if (existing) {
+      // Never reset an existing schedule or add a duplicate to another deck.
+      if (status(existing)!=='new'||existing.priorityAt!=null) return state;
+      return change(state,{type:'priority',id:existing.id,value:true},now);
+    }
+    const newCard={...row,id:identifier(),created:now,schedule:null,inNotebook:true};
+    let time=Math.max(1,now);
+    for(const other of state.cards) if(other.priorityAt>=time) time=other.priorityAt+1;
+    return {...state,cards:state.cards.concat({...newCard,priorityAt:priorityTime(time)})};
+  }
+  if(action.type==='migrateLegacyGraduations')return reactivateLegacyGraduations(state);
   if (action.type==='upgradeReading') return upgradeReading(state,action.protectedIds,now);
   if (action.type === 'addFromExample'||action.type === 'addFromSearch') {
     const row=fields(action.card,action.deck);
@@ -495,10 +407,10 @@ function change(state, action, now) {
   if (action.type === 'import') return importWords(state,action,now);
   if (action.type === 'restore') {
     const data = validateBackup(action.backup);
-    return upgradeReading({cards:data.cards,events:data.events,settings:data.settings,homeDeck:data.homeDeck ?? state.homeDeck},[],now);
+    return upgradeReading(reactivateLegacyGraduations({cards:data.cards,events:data.events,settings:data.settings,homeDeck:data.homeDeck ?? state.homeDeck}),[],now);
   }
   const id = action.id ?? action.card?.id;
-  const card = state.cards.find(c => c.id === id);
+  const card = cardById(state,id);
   if (!card) throw new Error('该词条已被删除。');
   switch (action.type) {
     case 'priority': {
@@ -531,6 +443,7 @@ function change(state, action, now) {
       if (!!card.familiar === action.value) return state;
       if (!action.value) return updateCard(state,resume(card));
       const before = pending ? withSchedule(card,pending.before) : card;
+      if(action.learning&&!pending&&before.schedule?.lastReview>now)throw Object.assign(Error('本机时间早于上次真实评分，请校准时间后再记录。'),{code:'CLOCK_BEFORE_REVIEW'});
       const marked = {...before,familiar:true,familiarMark:identifier()};
       const priorityAt = card.priorityAt ?? pending?.priorityAt;
       if (priorityAt != null) {
@@ -538,7 +451,7 @@ function change(state, action, now) {
         delete marked.priorityAt;
       }
       if (action.learning && !before.schedule) marked.familiarLearnedAt = pending?.time ?? now;
-      if (action.learning && before.schedule) marked.familiarReviewedAt = pending?.time ?? Math.max(now,before.schedule.lastReview);
+      if (action.learning && before.schedule) marked.familiarReviewedAt = pending?.time ?? now;
       const events = pending ? state.events.filter(event => event.id !== pending.id) : state.events;
       return updateCard(state,marked,events);
     }
@@ -546,7 +459,7 @@ function change(state, action, now) {
       return updateCard(state,withSchedule(resume(card),null),state.events.filter(e => e.cardId !== id));
     case 'due': {
       if (status(card) !== 'learning') throw new Error('仅学习中的词可以提前复习。');
-      return updateCard(state,{...card,schedule:{...card.schedule,due:Math.max(now,card.schedule.lastReview)}});
+      return updateCard(state,{...card,schedule:{...card.schedule,due:Math.max(now,card.schedule.lastReview),...(card.schedule.kind==='fsrs'?{earlyReview:true}:{})}});
     }
     case 'delete':
       return {...state,cards:state.cards.filter(c => c.id !== id),events:state.events.filter(e => e.cardId !== id)};
@@ -570,4 +483,4 @@ function reduce(state, action, now = Date.now()) {
   return {...next,homeDeck,revision:state.revision + 1};
 }
 
-module.exports = {initialState, reduce, queue, preview, daily, history, getLatest, status, readyForReview, validateBackup, backupOf, hydrate,canUndoSearchAdd};
+module.exports = {initialState, reduce, queue, preview, retrievability, daily, history, getLatest, status, readyForReview, validateBackup, backupOf, hydrate,canUndoSearchAdd};

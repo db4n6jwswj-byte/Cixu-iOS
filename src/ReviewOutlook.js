@@ -7,6 +7,7 @@ import {PixelSurface} from './PixelSurface';
 import {feedback} from './feedback';
 import {reviewAgenda,agendaWeek,shiftDay} from './reviewAgenda';
 import {queue} from './model';
+import {effectiveDue} from './dailyPolicy';
 import {commonMeaning} from './meaningGuide';
 
 const week='日一二三四五六';
@@ -87,7 +88,7 @@ export function ReviewAgenda({state,now=Date.now(),onClose,onDetail,memo}){
       <Label style={{color:t.muted,fontSize:14,lineHeight:21,marginBottom:14}}>按当前计划预计。优先和逾期词列在今天，查看词条不计入复习。</Label>
       {!rows.length&&<Label style={{color:t.muted,marginVertical:16}}>这一天没有安排复习。</Label>}
       {rows.slice(0,limit).map(card=>{
-        const stamp=card.schedule.due;
+        const stamp=effectiveDue(card.schedule);
         const badge=card.priorityAt!=null?'优先':stamp<today?'逾期':stamp<=now?'到期':clock(stamp);
         return <Pressable key={card.id} accessibilityRole="button" onPress={()=>onDetail(card)}
           style={({pressed})=>[s.row,{paddingVertical:13},pressed&&pressedText]}>

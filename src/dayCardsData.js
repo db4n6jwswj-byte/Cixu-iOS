@@ -8,11 +8,11 @@ const {spellingKey}=require('./exampleWords');
 function localDay(time) {
   return new Date(time).setHours(0,0,0,0);
 }
-function visitDays(state,now,visit) {
+function visitDays(state,now,visit,since=-Infinity) {
   const cards=new Map();
   let lower=Infinity,upper=-Infinity;
   function add(card,time,first,grade=0) {
-    if (!card || !Number.isFinite(time) || time>now) return;
+    if (!card || !Number.isFinite(time) || time>now || time<since) return;
     if (time<lower || time>=upper) {
       lower=localDay(time);
       upper=new Date(lower).setHours(24,0,0,0);
@@ -27,16 +27,16 @@ function visitDays(state,now,visit) {
       add(card,card.familiarReviewedAt,false);
     }
   }
-  for (const entry of state.events) add(cards.get(entry.cardId),entry.time,entry.first,entry.grade);
+  for (const entry of state.events) if(entry.time>=since)add(cards.get(entry.cardId),entry.time,entry.first,entry.grade);
 }
-function dayAlbum(state,now=Date.now()) {
+function dayAlbum(state,now=Date.now(),onlyToday=false) {
   const today=localDay(now);
   const days=new Map([[today,[]]]);
   visitDays(state,now,(day,card,time,first,grade)=>{
     let group=days.get(day);
     if (!group) days.set(day,group=[]);
     group.push({card,time,first,grade});
-  });
+  },onlyToday?today:-Infinity);
   return {days,dates:[...days.keys()].sort((a,b)=>b-a),today};
 }
 

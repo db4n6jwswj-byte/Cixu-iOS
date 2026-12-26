@@ -14,5 +14,5 @@
     "esModuleInterop": true,
     "skipLibCheck": true
   },
-  "include": ["src/*.ios.js", "assets.d.ts"]
+  "include": ["src/*.ios.js", "src/StudyCompanions.js", "src/useStudyReminders.js", "src/GalleryBackdrop.js", "assets.d.ts"]
 }

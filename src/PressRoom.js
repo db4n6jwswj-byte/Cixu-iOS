@@ -1,3 +1,5 @@
+import {controlEdge} from './controlSpacing';
+import {SceneResponse,useSceneActive} from './SceneMotion';
 import React,{useEffect,useRef,useState} from 'react';
 import {Animated,Easing,Platform,Pressable,StyleSheet,View,useWindowDimensions} from 'react-native';
 import {PanelScroll} from './PanelScroll';
@@ -167,6 +169,7 @@ export function PressRoom({cards,onSpeak,onClose,onDetail,memo,sourceLabel,onSou
 }
 function Workshop({cards,onSpeak,onClose,onDetail,memo,sourceLabel,onSource,switcher,active,signature}){
   const t=useTheme(),c=t.dark?night:day;
+  const motion=useSceneActive(t,active);
   const {width,height}=useWindowDimensions();
   const small=height<760||width<365;
   const compact=height<640;
@@ -212,7 +215,7 @@ function Workshop({cards,onSpeak,onClose,onDetail,memo,sourceLabel,onSource,swit
   const number=String(Math.min(index+1,n)).padStart(2,'0'),total=String(n).padStart(2,'0');
   const proofSize=page?.word.length>15?21:compact?26:small?29:36;
   return <View style={{flex:1,backgroundColor:c.paper}}>
-    <View style={[s.row,{marginLeft:11,marginRight:13,paddingTop:8,paddingBottom:4,justifyContent:'flex-start',gap:6}]}>
+    <View style={[s.row,{marginHorizontal:controlEdge,paddingTop:8,paddingBottom:4,justifyContent:'flex-start',gap:6}]}>
       <IconButton name="chevron.left" label="返回" color={c.ink} size={18} onPress={onClose}/>
       <Pressable accessibilityRole="button" accessibilityLabel={'切换词源，'+sourceLabel} onPress={onSource}
         style={({pressed})=>[s.row,{minHeight:44,gap:6,flexShrink:1,opacity:pressed?.5:1}]}>
@@ -222,7 +225,7 @@ function Workshop({cards,onSpeak,onClose,onDetail,memo,sourceLabel,onSource,swit
       <View style={{flexGrow:1}}/>
       {switcher}
     </View>
-    <PanelScroll ref={scroll} contentContainerStyle={[s.page,{paddingHorizontal:small?17:23,paddingBottom:Math.max(t.bottom+16,24)}]}>
+    <PanelScroll ref={scroll} contentContainerStyle={[s.page,{paddingHorizontal:controlEdge,paddingBottom:Math.max(t.bottom+16,24)}]}>
       <Imprint dark={t.dark} small={small} compact={compact}/>
       {page?<View style={{flexGrow:1,gap:compact?5:small?8:16,paddingTop:compact?6:small?9:17}}>
         <View style={[s.row,{gap:small?6:11}]}>
@@ -242,7 +245,7 @@ function Workshop({cards,onSpeak,onClose,onDetail,memo,sourceLabel,onSource,swit
             <Label accessibilityLiveRegion="polite" style={{fontFamily:serif,fontSize:page.word.length>14?29:40,color:c.ink}}>{page.word}</Label>
             <View style={[s.row,{borderTopWidth:1,borderColor:c.line,paddingTop:15}]}>
               <Registration ink={c.muted}/>
-              <Seal color={c.red} motion={!t.lessMotion} text={!full?'答案留样':repeat?'校印留样':'校印通过'}/>
+              <Seal color={c.red} motion={motion} text={!full?'答案留样':repeat?'校印留样':'校印通过'}/>
             </View>
           </View>
           {repeat&&<Label style={meta}>{full&&prefix(page,order)===order.length?'已排对，完成后可再印一次':'已保留这个词，完成后可再印一次'}</Label>}
@@ -257,8 +260,8 @@ function Workshop({cards,onSpeak,onClose,onDetail,memo,sourceLabel,onSource,swit
               <Registration ink={c.red}/>
               <Label style={{fontFamily:mono,fontSize:12,color:c.muted}}>校样　{order.length} / {page.letters.length}</Label>
             </View>
-            <Label style={{fontFamily:mono,fontSize:proofSize,marginTop:compact?1:7,marginBottom:compact?1:9,
-              letterSpacing:page.word.length>12?1:3,color:wrong?c.red:c.ink}}>{proofText}</Label>
+            <SceneResponse id="press" enabled={motion} event={index+':'+order.length+':'+state}><Label style={{fontFamily:mono,fontSize:proofSize,marginTop:compact?1:7,marginBottom:compact?1:9,
+              letterSpacing:page.word.length>12?1:3,color:wrong?c.red:c.ink}}>{proofText}</Label></SceneResponse>
             <View style={{height:2,width:'100%',backgroundColor:wrong?c.red:c.line,marginBottom:compact?4:8}}>
               <View style={{height:2,width:`${100*order.length/page.letters.length}%`,backgroundColor:c.red}}/>
             </View>
@@ -266,7 +269,7 @@ function Workshop({cards,onSpeak,onClose,onDetail,memo,sourceLabel,onSource,swit
           </Pressable>
           <View style={[s.tray,{maxWidth:480,paddingVertical:compact?0:7,rowGap:small?0:7}]}>
             {page.tray.map((letter,i)=><Sort key={index+'-'+i} slot={i} letter={letter} used={order.includes(i)}
-              small={small} compact={compact} c={c} motion={!t.lessMotion} onPress={()=>enter(i)}/>)}
+              small={small} compact={compact} c={c} motion={motion} onPress={()=>enter(i)}/>)}
           </View>
           <View style={s.wrap}>
             <Key text="撤回" color={c.ink} disabled={!order.length} onPress={()=>enter('undo')}/>

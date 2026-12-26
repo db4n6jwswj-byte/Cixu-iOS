@@ -373,7 +373,9 @@ async function otherPhrases(db,term,personal) {
   return [];
 }
 
-async function search(value, cards = [], limit = 30) {
+async function search(value, cards = [], limit = 30, options={signal:undefined}) {
+  const signal=options.signal;
+  if(signal?.aborted)return [];
   const term = searchTerm(value,cards);
   if (!term || limit <= 0) return [];
   const buckets = localBuckets(term, cards);
@@ -407,8 +409,27 @@ async function search(value, cards = [], limit = 30) {
       const revised=translatedWords(term);
       const specific=suggested.filter(c=>revised.includes(normalize(c.word))||
         topicFor(c.word)?.[0].split(' ')[1]?.split(/[，；]/)[0]===term);
-      return mergeMatches([exactLocal,specific,local.filter(whole),direct.filter(foreign),
+      const ordinary=mergeMatches([exactLocal,specific,local.filter(whole),direct.filter(foreign),
         suggested,phrases,local,primary.filter(foreign),more.filter(foreign)],limit);
+      // Preserve exact matching and all present results. The legacy semantic
+      // index is mapped to headwords, then re-resolved against the current DB.
+      // A previous input may have spent longer loading ordinary reverse
+      // dictionary pages. It must not supersede a newer model query.
+      if(signal?.aborted)return [];
+      if(ordinary.length>=limit||term.length<2)return ordinary;
+      try{
+        const {semanticWords}=require('./modelCapabilities');
+        const controller=new AbortController();
+        const abort=()=>controller.abort();
+        signal?.addEventListener('abort',abort,{once:true});
+        if(signal?.aborted)abort();
+        let timer;
+        const headwords=await Promise.race([semanticWords(term,Math.min(30,limit*2),controller.signal),
+          new Promise(resolve=>{timer=setTimeout(()=>{controller.abort();resolve([]);},1800);})]).finally(()=>{clearTimeout(timer);signal?.removeEventListener('abort',abort);});
+        if(signal?.aborted)return [];
+        const hits=await Promise.all(headwords.map(async word=>personal.get(normalize(word))||await exact(db,normalize(word))));
+        return mergeMatches([ordinary,hits.filter(Boolean)],limit);
+      }catch{return ordinary;}
     }
     const [head, common] = await Promise.all([
       exactLocal.length ? null : exact(db, term).then(hit=>hit||additionalEntry(term)),

@@ -21,11 +21,11 @@ export const PixelGlyph=memo(Sign);
 
 // Small stepped reflections sit inside the glass, away from the label.
 // These do not change the control's hit target, shape or contrast.
-/** @param {{field?:boolean}} props */
-function Shine({field=false}){
+/** @param {{field?:boolean,compact?:boolean}} props */
+function Shine({field=false,compact=false}){
   return <View pointerEvents="none" accessible={false} style={{position:'absolute',
-    top:field?4:6,right:field?23:27,opacity:field?.46:.72}}>
-    <Svg width={30} height={8} viewBox="0 0 15 4" accessible={false}>
+    top:field?4:compact?5:6,right:field?23:compact?7:22,opacity:field?.34:compact?.24:.41}}>
+    <Svg width={compact?18:24} height={compact?5:6} viewBox="0 0 15 4" accessible={false}>
       <Path d="M3 0h7v1H3zM11 1h2v1h-2zM13 2h1v1h-1z" fill="#FFFFFF" opacity={.77}/>
       <Path d="M0 0h2v1H0zM4 1h6v1H4zM14 3h1v1h-1z" fill="#FFFFFF" opacity={.45}/>
     </Svg>

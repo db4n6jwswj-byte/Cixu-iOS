@@ -5,13 +5,17 @@ import {StatusBar} from 'expo-status-bar';
 import {setBackgroundColorAsync} from 'expo-system-ui';
 import {say,saySequence,stopVoice,warmVoice} from './src/pronunciation';
 import {ratingCue} from './src/feedbackPolicy';
+import {writePreference} from './src/preferences';
 import {ThemeProvider, useTheme, Action, feedback, Label, Late, OnPanel, Raised, Scene} from './src/ui';
 import {MainPages} from './src/Navigation';
 import {createAxisLock} from './src/gestureAxis';
 import {apple} from './src/Apple';
 import {FormSheet} from './src/Sheets';
 import {Studio,WordPractice} from './src/Studio';
+import {DailyRecommendation} from './src/DailyRecommendation';
+import {dailyPracticeCard} from './src/dailyWord';
 import {FestivalMotionContext} from './src/seasonal';
+import {MotionVisibilityContext} from './src/MotionVisibility';
 import {DayCards} from './src/DayCards';
 import {ReviewAgenda} from './src/ReviewOutlook';
 import {CardPanel} from './src/CardReading';
@@ -23,16 +27,23 @@ import {FestivalPicker} from './src/FestivalPicker';
 import {SearchSheet} from './src/SearchSheet';
 import {Study,WordDetail} from './src/Study';
 import {Finish} from './src/Finish';
-import {load,dispatch} from './src/storage';
-import {needsReadingUpgrade} from './src/readingUpgrade';
+import {ModelSettings} from './src/ModelSettings';
+import {warmMeaning,releaseModels} from './src/modelCapabilities';
+import {load,loadUpgradeBackup} from './src/storage';
+import {useLearnerWorkspace} from './src/useLearnerWorkspace';
+import {replaceActive,rateCurrent,undoCurrent} from './src/workspaceSessions';
 import {getLatest,canUndoSearchAdd} from './src/model';
-import {readPreference,writePreference} from './src/preferences';
 import {pickWords,pickBackup,exportBackup,exportTemplate} from './src/transfer';
-import {mark,next,previous,practiceMisses,progress} from './src/round';
-import {studyPlan,beginSession,loadSessions,saveSessions,refreshSessions,nextOption,actionTitle} from './src/studyPlan';
-import {warmup,concealedMatch} from './src/dictionary';
-import {exampleDeck} from './src/exampleWords';
+import {next,practiceMisses,progress,fitRound} from './src/round';
+import {mayMarkFamiliar} from './src/gradePresentation';
+import {cardById} from './src/learningIndex';
+import {studyPlan,beginSession,nextOption,actionTitle} from './src/studyPlan';
+import {concealedMatch} from './src/dictionary';
+import {existingWord,exampleDeck} from './src/exampleWords';
 import {useHomeWidgets} from './src/widgetBridge';
+import {useStudyReminders} from './src/useStudyReminders';
+import {ReminderSettings,DesktopWidgets} from './src/StudyCompanions';
+import {localDay} from './src/dayCardsData';
 import {sheets,initial as noSheet,settled,leaving,backDistance,backOffset,backIntent} from './src/sheetStack';
 import {Preparation} from './src/preparation';
 import {Guard} from './src/guard';
@@ -184,16 +195,7 @@ function Broken({title,onPress,children=null}) {
 
 function AppContent() {
   const t=useTheme();
-  const [state,setState]=useState(null);
   const [route,setRoute]=useState(0);
-  const [sessions,setSessions]=useState([]);
-  const round=sessions[0]||null;
-  function setRound(value) {
-    setSessions(old=>{
-      const group=typeof value==='function'?value(old[0]):value;
-      return group?[group,...old.slice(1)]:old.slice(1);
-    });
-  }
   const [studying,setStudying]=useState(false);
   const [sheet,setSheet]=useState(noSheet);
   const sheetNow=useRef(noSheet);
@@ -201,13 +203,9 @@ function AppContent() {
   const panel=useRef(null);
   const cover=useRef(new Animated.Value(0)).current;
   const [now,setNow]=useState(Date.now);
-  const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const [message,setMessage]=useState('');
-  const [loadError,setLoadError]=useState('');
   const [foreground,setForeground]=useState(true);
-  const writing=useRef(false);
-  const newest=useRef(null); // The records React was last given, drawn or not.
   const editorGuard=useRef(null);
   const [unsaved,setUnsaved]=useState(false);
   const onSwipe=useRef(null); // Saves what was chosen in a panel that is swiped away.
@@ -215,18 +213,10 @@ function AppContent() {
   const blockedUntil=useRef(0);
   const continueAfter=useRef(0);
   const familiarAfter=useRef(0);
-  const lastTransfer=useRef(-Infinity);
+  const lastTransfer=useRef(-Infinity), transferInFlight=useRef(false);
   const {stack}=sheet;
   const activeSheet=stack[stack.length-1];
   const showing=!!activeSheet||search;
-  const item=studying?round?.items[round.position]:null;
-  const current=item?state?.cards.find(c=>c.id===item.id):null;
-  const plan=useMemo(()=>state&&(!studying||!current)?studyPlan(state,sessions,now):null,
-    [state,sessions,studying,current,now]);
-  const more=studying&&round&&!current?nextOption(plan,round):null;
-  const hidden=current&&!round?.pending?current.word:null;
-
-  const renew=useCallback(records=>{newest.current=records;setState(records);},[]);
   const notify=useCallback(text=>{
     clearTimeout(announcement.current);
     setMessage(text);
@@ -236,6 +226,23 @@ function AppContent() {
   const report=useCallback(text=>{
     if (sheetNow.current.phase==='open') setError(text);else notify(text);
   },[notify]);
+  const onRecovered=useCallback(()=>setStudying(false),[]);
+  const {state,sessions,writing,busy,loadError,initialize,writeAction,saveGroups}=
+    useLearnerWorkspace({notify,report,setNow,setError,onRecovered});
+  const round=sessions[0]||null;
+  useEffect(()=>{if(studying&&!round)setStudying(false);},[studying,round]);
+  const item=studying?round?.items[round.position]:null;
+  const current=item&&state?cardById(state,item.id):null;
+  const plan=useMemo(()=>state&&(!studying||!current)?studyPlan(state,sessions,now):null,
+    [state,sessions,studying,current,now]);
+  const more=studying&&round&&!current?nextOption(plan,round):null;
+  const hidden=current&&!round?.pending?current.word:null;
+  function write(action,onSaved,transform=undefined){
+    return writeAction(action,onSaved,studying,transform);
+  }
+  function setRound(value,onSaved){
+    return saveGroups(groups=>replaceActive(groups,value),onSaved);
+  }
   const speak=useCallback(async (word,options)=>{
     try {
       return await (Array.isArray(word)?saySequence(word,t.voice,options):say(word,t.voice,options));
@@ -243,50 +250,16 @@ function AppContent() {
   },[report,t.voice]);
   function silence(){stopVoice();}
   useEffect(()=>{void warmVoice(t.voice).catch(()=>{});},[t.voice]);
-  const initialize=useCallback(async()=>{
-    setLoadError('');
-    try {
-      let snapshot=await load();
-      let saved;
-      try {saved=JSON.parse(readPreference('round')||'null');} catch {notify('本组位置无法读取，已答过的词仍保留学习记录。');}
-      let active=loadSessions(snapshot,saved);
-      if (needsReadingUpgrade(snapshot)) {
-        try {
-          snapshot=await dispatch({type:'upgradeReading',expectedRevision:snapshot.revision,
-            protectedIds:active.flatMap(r=>r.items.map(item=>item.id))});
-          active=active.map(r=>({...r,revision:snapshot.revision}));
-        } catch {
-          snapshot=await load();
-          active=loadSessions(snapshot,saved);
-          if (needsReadingUpgrade(snapshot)) notify('词库更新未完成，保留原词库，下次启动重试。');
-        }
-      }
-      setSessions(active);
-      renew(snapshot);
-      setNow(Date.now());
-      void warmup().catch(()=>{});
-    } catch(e) {setLoadError(e.message||'无法读取本机词库');}
-  },[notify,renew]);
-  // A reload may follow a database commit immediately. Keep the bookmark
-  // synchronous and deduplicate identical values instead of using a timer.
-  const savedPlace=useRef(undefined);
   useEffect(()=>{
     initialize();
     const timer=setInterval(()=>setNow(Date.now()),45000);
     const listener=AppState.addEventListener('change',nextState=>{
       const visible=nextState==='active';
       setForeground(visible);
-      if (visible) setNow(Date.now());else silence();
+      if (visible) setNow(Date.now());else {silence();void releaseModels().catch(()=>{});}
     });
     return ()=>{clearInterval(timer);clearTimeout(announcement.current);listener.remove();silence();};
   },[initialize]);
-  useLayoutEffect(()=>{
-    if (!state) return;
-    const text=saveSessions(sessions);
-    if (text===savedPlace.current) return;
-    try {writePreference('round',text);savedPlace.current=text;}
-    catch {notify('本组位置未保存，已答过的词仍保留学习记录。');}
-  },[sessions,state,notify]);
   useEffect(()=>{
     if (current&&t.speak&&!round.pending) speak(current.word);
   },[current?.id,round?.position,t.speak,studying,speak]);
@@ -345,6 +318,26 @@ function AppContent() {
     silence();
     open({type:'daily',memo:{day}});
   }
+  function openRecommendation(card) {
+    if (studying||writing.current||covered()||!card)return;
+    silence();open({type:'recommendation',card,memo:{}});
+  }
+  function chooseRecommendation(card,learn) {
+    if (studying||writing.current||!card)return;
+    if(!learn){
+      const kept=dailyPracticeCard(state,card,notebookDeck);
+      const temporary=state.cards.some(c=>c.id===kept.id)?undefined:kept;
+      push({type:'studio',memo:{mode:'dictation',source:'recommendation',pool:'selection',filterName:'今日推荐',ids:[kept.id],recommendationCard:temporary}});
+      return;
+    }
+    return write({type:'recommendation',card,deck:notebookDeck,learn:true},updated=>{
+      const kept=existingWord(updated.cards,card.word,card.word,notebookDeck);
+      if(!kept)return;
+      feedback('save');
+      notify(kept.schedule||kept.familiar?'已保留原学习进度':
+        updated.homeDeck&&kept.deck!==updated.homeDeck?'已优先安排到「'+kept.deck+'」，切换词库即可学习':'已加入词库，有新词名额时优先学习');
+    });
+  }
   function libraryDrill(mode,cards,filterName) {
     if(studying||writing.current||covered()||!cards.length)return;
     if(sceneById(mode)?.action){
@@ -363,6 +356,7 @@ function AppContent() {
     move({type:'close'});
     if (source!=='gesture') feedback('select');
     setSearch(true);
+    void warmMeaning().catch(()=>{});
   },[hidden,search,covered,move]);
   // One responder for the whole session. A pull that is under way must not lose
   // its state because an answer was saved in the meantime.
@@ -421,39 +415,10 @@ function AppContent() {
       onPanResponderTerminate:cancel,
     });
   },[]);
-  async function write(action,onSaved) {
-    // A control of an earlier drawing, such as a panel on its way out, was
-    // tapped twice. What it asks for is already saved.
-    if (writing.current||newest.current!==state) return false;
-    writing.current=true;setError('');
-    // A save takes a few milliseconds. Dim the controls only for a slow one,
-    // or every answer makes them flicker.
-    const slow=setTimeout(()=>setBusy(true),250);
-    try {
-      const updated=await dispatch({...action,expectedRevision:state.revision});
-      renew(updated);setNow(Date.now());
-      if (updated!==state) setSessions(old=>studying?
-        (old.length>1?[old[0],...refreshSessions(old.slice(1),updated,action)]:old):
-        refreshSessions(old,updated,action));
-      onSaved(updated);
-      return true;
-    } catch(e) {
-      // SQLite can report an error after the commit. Go on from what is stored,
-      // or every later save would be refused as out of date.
-      const stored=await load().catch(()=>null);
-      if (stored&&stored.revision!==newest.current.revision) {
-        setSessions(refreshSessions(sessions,stored,action));
-        renew(stored);setStudying(false);
-        report('学习记录已重新载入，请再试一次。');
-      } else report(e.message);
-      return false;
-    } finally {clearTimeout(slow);writing.current=false;setBusy(false);}
-  }
   const notebookDeck=state&&exampleDeck(state.homeDeck,studying?round?.deck:undefined);
   function notebookChanged(updated,cue='save') {
     // Quick additions and their undo never rebuild the group in progress.
     if (updated.revision!==state.revision) {
-      if (studying) setRound(previous=>previous&&{...previous,revision:updated.revision});
       feedback(cue);
     }
   }
@@ -495,7 +460,15 @@ function AppContent() {
         const removed=['undo','delete','reset'].includes(action.type)||action.type==='familiar'&&!action.value;
         feedback(removed?'undo':action.type==='homeDeck'?'select':action.type==='regrade'?'change':'save');
       }
-      if (action.type==='import') notify('已添加 '+(updated.cards.length-state.cards.length)+' 个词');
+      if (action.type==='import') {
+        let message='已添加 '+(updated.cards.length-state.cards.length)+' 个词';
+        // Only a saved manual addition changes the next editor's destination.
+        if(activeSheet?.type==='edit'){
+          try {writePreference('lastAddDeck',updated.homeDeck);}
+          catch {message='单词已保存，但未能记住本次词库。';}
+        }
+        notify(message);
+      }
       if (action.type==='restore') notify('已恢复 '+updated.cards.length+' 个词');
       if (action.type==='edit'||activeSheet?.type==='detail'&&action.type!=='delete') {
         if (action.type==='edit'&&move({type:'back',force:true,id:from})) quiet();
@@ -509,69 +482,95 @@ function AppContent() {
   async function transfer(kind) {
     // A second tap would open another picker or share sheet over the first.
     const now=performance.now();
-    if (writing.current||now-lastTransfer.current<800) return;
-    lastTransfer.current=now;
+    if (writing.current||transferInFlight.current||now-lastTransfer.current<800) return;
+    lastTransfer.current=now;transferInFlight.current=true;
     setError('');
     try {
       if (kind==='export') return await exportBackup(state);
+      if (kind==='exportUpgrade') {
+        const snapshot=await loadUpgradeBackup();
+        if(!snapshot) throw new Error('暂无升级前备份。旧版本数据第一次写入新版本后会自动保存。');
+        return await exportBackup(snapshot,'词序升级前备份');
+      }
       if (kind==='template') return await exportTemplate();
       const data=kind==='restore'?await pickBackup():await pickWords();
       if (data) move({type:'push',panel:{type:kind,data},force:true});
     } catch(e) {report(e.message);}
+    finally {transferInFlight.current=false;}
   }
   function begin(mode) {
     if (writing.current) return;
     const groups=beginSession(state,sessions,mode);
     if (!groups) {setNow(Date.now());notify('当前词库暂时没有可练习的词。');return;}
-    feedback('start');Keyboard.dismiss();setSessions(groups);setStudying(true);
+    return saveGroups(()=>groups,()=>{feedback('start');Keyboard.dismiss();setStudying(true);});
   }
-  useHomeWidgets({state,sessions,theme:'glass',now,foreground,onOpen:link=>{
+  const reminders=useStudyReminders({state,sessions,now,foreground});
+  const widgets=useHomeWidgets({state,sessions,now,foreground,busy,onOpen:link=>{
     // Keep a draft or pending import intact when opening from the Home Screen.
-    if (writing.current||showing) return;
-    if (link.type==='study') {
+    const companion=['reminders','widgets'].includes(activeSheet?.type);
+    if (writing.current||search||(activeSheet&&!companion)) return;
+    if (link.type==='daily'||link.type==='missed') {
       if (studying) return;
+      const memo={day:localDay(Date.now()),pile:link.type==='missed'?'missed':'all'};
+      (companion?push:open)({type:'daily',memo});
+      return;
+    }
+    if (['study','learn','review'].includes(link.type)) {
+      if (studying) return;
+      if(companion)back();
       const choice=studyPlan(state,sessions);
-      if (choice[choice.preferred].first) begin(choice.preferred);
+      const mode=link.type==='study'?choice.preferred:link.type;
+      if (choice[mode].first) begin(mode);
+      else if(link.type!=='study'){
+        setRoute(0);
+        notify(mode==='review'?'当前没有待复习的词。':'当前没有待学的新词。');
+      }
       else setRoute(state.cards.length?2:1);
       return;
     }
     if (link.type==='word') {
       const selected=state.cards.find(c=>c.id===link.id);
       if (selected) {
-        if (!studying) setRoute(1);
-        detail(selected);
+        if (!studying&&!companion) setRoute(1);
+        (companion?related:detail)(selected);
         return;
       }
       notify('这条词已不在当前词库中。');
     }
+    if(companion)back();
     // Preserve the interrupted group for the next visit.
     if (studying) {silence();setStudying(false);}
     setRoute(link.type==='stats'?2:1);
   }});
   function leave() {
-    const finished=round?.position===round?.items.length;
+    const finished=!!round&&round.position===round.items.length;
     // On the last card 返回首页 appears where 继续 was.
     if (writing.current||finished&&performance.now()<blockedUntil.current) return;
-    silence();setStudying(false);
-    // Preserve a revealed answer, even on the last card. Only Continue
-    // consumes an ordinary rating, including after a cold restart. A second
-    // tap must not take the group that waits behind the finished one.
-    if (finished) setSessions(old=>old[0]===round?old.slice(1):old);
-    setRoute(0);
+    const closeStudy=()=>{silence();setStudying(false);setRoute(0);};
+    // A finished group is removed durably before leaving the summary.
+    if(finished)return saveGroups(old=>old[0]===round?old.slice(1):old,closeStudy);
+    closeStudy();
   }
   function continueStudy() {
     if(writing.current||!round.pending||performance.now()<continueAfter.current) return;
-    silence();
-    const upcoming=next(round);
-    feedback(upcoming.position===upcoming.items.length?'complete':'next');
-    // 认识 of a word that was not read yet appears where 继续 was.
-    setRound(upcoming);blockedUntil.current=performance.now()+doubleTap;
+    const upcoming=fitRound(state,next(round),Date.now(),undefined,true);
+    if(!upcoming)return setRound(null,()=>{silence();setStudying(false);});
+    return setRound(upcoming,()=>{
+      silence();feedback(upcoming.position===upcoming.items.length?'complete':'next');
+      blockedUntil.current=performance.now()+doubleTap;
+    });
   }
   function respond(grade) {
     if (!current||writing.current||performance.now()<blockedUntil.current||search||covered()) return;
-    if (grade===0&&performance.now()<familiarAfter.current) return;
+    if(grade===0&&(!mayMarkFamiliar(item)||performance.now()<familiarAfter.current))return;
     if (move({type:'close'})) silence(); // Nothing can be in front of this card.
     const pending=round.pending;
+    if(!pending&&!item.practice){
+      const fitted=fitRound(state,round,Date.now(),undefined,true);
+      if(!fitted?.items[fitted.position]||fitted.items[fitted.position].id!==item.id){
+        return setRound(fitted,()=>{if(!fitted)setStudying(false);silence();notify('学习计划已更新，请按剩余任务继续。');});
+      }
+    }
     // Acknowledge the accepted finger action without waiting on storage.
     // Only celebrate the final familiar mark once the write is durable.
     const cue=ratingCue(grade,!!pending,round.position===round.items.length-1);
@@ -579,39 +578,36 @@ function AppContent() {
     const after=updated=>{
       if (grade===0) silence();
       if (cue==='complete') feedback('complete');
-      const rated=mark(round,updated,grade);
-      if (grade===0) {
-        setRound(next(rated));
-      } else setRound(rated);
       // The Continue button replaces Know at the same coordinates, and the
       // correction replaces Forgot. A second tap from the same double tap must
       // not dismiss the answer, change it, or mark the next word.
       blockedUntil.current=performance.now()+doubleTap;
       continueAfter.current=performance.now()+(grade===3&&!pending?doubleTap:150);
     };
-    if (item.practice&&grade!==0) {after(state);return;}
+    if (item.practice&&grade!==0) return setRound(rateCurrent(round,state,grade),after);
     let action;
     if (grade===0) action={type:'familiar',id:current.id,value:true,learning:!item.practice,
       replaceEventId:item.practice?undefined:pending?.eventId};
     else if (pending) action={type:'regrade',id:current.id,eventId:pending.eventId,grade};
     else action={type:'rate',id:current.id,grade};
-    write(action,after);
+    return write(action,after,(active,updated)=>rateCurrent(active,updated,grade));
   }
   function undo() {
     if (!round || writing.current || performance.now()<blockedUntil.current) return;
     const answer=round.pending||round.answers[round.answers.length-1];
     if (!answer) return;
     feedback('undo');
-    const back=revision=>{
-      silence();setRound(previous(round,revision));
+    const back=(_updated,groups)=>{
+      silence();
+      if(!groups?.[0]||groups[0].deck!==round.deck||groups[0].mode!==round.mode)setStudying(false);
       blockedUntil.current=performance.now()+150;
       // A card has 熟词 where the finish page has this button. Tapping it again
       // to go further back must not mark the word.
       if (round.position===round.items.length) familiarAfter.current=performance.now()+600;
     };
-    if (answer.practice&&answer.grade!==0) {back(state.revision);return;}
-    write(answer.grade===0?{type:'familiar',id:answer.id,value:false}:
-      {type:'undo',id:answer.id,eventId:answer.eventId},updated=>back(updated.revision));
+    if (answer.practice&&answer.grade!==0) return setRound(undoCurrent(round,state),back);
+    return write(answer.grade===0?{type:'familiar',id:answer.id,value:false}:
+      {type:'undo',id:answer.id,eventId:answer.eventId},back,undoCurrent);
   }
   function renderSheet() {
     if (!activeSheet) return null;
@@ -621,6 +617,10 @@ function AppContent() {
     if(activeSheet.type==='exercise'&&!hidden)return <WordPractice {...activeSheet} onSpeak={speak} onClose={close}/>;
     if(activeSheet.type==='atlas'&&!hidden)return <WordAtlas {...pane} card={activeSheet.card}/>;
     if(activeSheet.type==='daily')return <DayCards {...pane}/>;
+    if(activeSheet.type==='recommendation')return <DailyRecommendation {...pane} card={activeSheet.card} busy={busy} error={error} onLearn={card=>chooseRecommendation(card,true)} onPractice={card=>chooseRecommendation(card,false)} />;
+    if(activeSheet.type==='models')return <ModelSettings onClose={close}/>;
+    if(activeSheet.type==='reminders')return <ReminderSettings {...{state,sessions,now,reminders}} onClose={close}/>;
+    if(activeSheet.type==='widgets')return <DesktopWidgets {...{state,now,widgets}} onClose={close}/>;
     if(activeSheet.type==='agenda')return <ReviewAgenda {...pane} now={now}/>;
     if(activeSheet.type==='verdantia')return <VerdantiaWalk {...pane} active={foreground&&sheet.phase==='open'&&!hidden}/>;
     if(activeSheet.type==='festivals')return <FestivalPicker memo={pane.memo} onClose={close} onPlay={type=>explore(type)}/>;
@@ -649,17 +649,20 @@ function AppContent() {
   // TabView, all of its lists and their embedded views. Keep callbacks live
   // without capturing an old sheet, a suspended round or an old revision.
   const actions=useRef(null);
-  useLayoutEffect(()=>{actions.current={openSearch,begin,open,commit,detail,transfer,onPriority,dailyCards,libraryDrill};});
+  useLayoutEffect(()=>{actions.current={openSearch,begin,open,commit,detail,transfer,onPriority,dailyCards,libraryDrill,openRecommendation,chooseRecommendation,saveGroups};});
   // The clock and tab selection should not invalidate every recycled cell.
   const pageActions=useMemo(()=>({
-    onEndPractice:group=>setSessions(old=>old.filter(r=>r!==group||!r.items[r.position]?.practice)),
+    onEndPractice:group=>actions.current.saveGroups(old=>old.filter(r=>r!==group||!r.items[r.position]?.practice)),
     onSearch:source=>actions.current.openSearch(source),onStart:(...args)=>actions.current.begin(...args),
     onDeck:()=>actions.current.open({type:'deck'}),onBook:deck=>actions.current.commit({type:'homeDeck',deck}),
     onAdd:()=>actions.current.open({type:'add'}),onDetail:card=>actions.current.detail(card),
     onPriority:(card,value)=>actions.current.onPriority(card,value),
     onDaily:day=>actions.current.dailyCards(day),
+    onRecommendation:card=>actions.current.openRecommendation(card),
+    onThemeLearn:card=>actions.current.chooseRecommendation(card,true),
     onDrill:(mode,cards,filterName)=>actions.current.libraryDrill(mode,cards,filterName),
     onGoal:()=>actions.current.open({type:'goal'}),
+    onLearning:type=>actions.current.open({type}),
     onHistory:(card,event)=>actions.current.open({type:'history',card,event}),
     onAbout:type=>actions.current.open({type,memo:{}}),onData:kind=>actions.current.transfer(kind),
   }),[]);
@@ -670,7 +673,7 @@ function AppContent() {
   // them as they are, and bring them up to date once when it ends.
   const pages=useRef(live);
   if (!studying) pages.current=live;
-  return <View collapsable={false} style={[styles.root,{backgroundColor:t.paper}]}>
+  return <MotionVisibilityContext.Provider value={foreground}><View collapsable={false} style={[styles.root,{backgroundColor:t.paper}]}>
     <StatusBar style={t.dark?'light':'dark'}/>
     {state&&<Preparation state={state} idle={route===0&&!studying&&!search&&sheet.phase==='idle'&&foreground}/>}
     {!state?<View style={styles.loading}>
@@ -680,21 +683,24 @@ function AppContent() {
     </View>:<Animated.View style={[styles.root,{opacity:cover.interpolate({inputRange:[0,.99,1],outputRange:[1,1,0]})}]}
       pointerEvents={studying?'none':'auto'} accessibilityElementsHidden={studying}
       importantForAccessibility={studying?'no-hide-descendants':'auto'}>
-      <FestivalMotionContext.Provider value={route===0&&!studying&&!search&&sheet.phase==='idle'&&foreground}>
-        {pages.current}
-      </FestivalMotionContext.Provider>
+      <MotionVisibilityContext.Provider value={!studying&&!search&&sheet.phase==='idle'&&foreground}>
+        <FestivalMotionContext.Provider value={route===0&&!studying&&!search&&sheet.phase==='idle'&&foreground}>
+          {pages.current}
+        </FestivalMotionContext.Provider>
+      </MotionVisibilityContext.Provider>
     </Animated.View>}
-    {state&&<StudyLayer visible={studying} cover={cover}><View style={styles.root} {...studyPull.panHandlers}>
+    {state&&<MotionVisibilityContext.Provider value={studying&&!!round&&!search&&!activeSheet&&foreground}>
+      <StudyLayer visible={studying&&!!round} cover={cover}><View style={styles.root} {...studyPull.panHandlers}>
       <Scene/>
       <View style={styles.study}>
         {current?<Study {...{state,busy,notebookDeck,addFromExample,onPriority}} card={current} {...progress(round)}
           exampleIndex={item.context??(item.retry?1:0)} revealed={!!round.pending} lastGrade={round.pending?.grade}
           onBack={leave} onUndo={undo} onSpeak={speak} onDetail={detail} onKnow={()=>respond(3)} onForgot={()=>respond(1)}
-          onFamiliar={()=>respond(0)} onRate={respond} onContinue={continueStudy}/>:
-          <Finish {...{round,state,busy}} onDaily={dailyCards} onHome={leave} onMore={()=>begin(more.mode)} moreTitle={more?actionTitle(more):''}
-            onPractice={()=>{if (writing.current) return;feedback('start');setRound(practiceMisses(round));blockedUntil.current=performance.now()+doubleTap;}} onUndo={undo} onDetail={detail} onSpeak={speak}/>}
+          onFamiliar={mayMarkFamiliar(item)?()=>respond(0):undefined} onRate={respond} onContinue={continueStudy}/>:
+          round?<Finish {...{round,state,busy}} onDaily={dailyCards} onHome={leave} onMore={()=>begin(more.mode)} moreTitle={more?actionTitle(more):''}
+            onPractice={()=>{if (writing.current) return;setRound(practiceMisses(round),()=>{feedback('start');blockedUntil.current=performance.now()+doubleTap;});}} onUndo={undo} onDetail={detail} onSpeak={speak}/>:null}
       </View>
-    </View></StudyLayer>}
+    </View></StudyLayer></MotionVisibilityContext.Provider>}
     {floatingSearch&&state&&<SearchSheet panel={panel} open={search} {...{state,busy,notebookDeck,addFromSearch,undoSearchAdd,onPriority}} onSpeak={speak}
       onDetail={detail} onClose={closeSearch} active={search&&!activeSheet}/>}
     <Toast text={activeSheet?'':message}/>
@@ -715,7 +721,7 @@ function AppContent() {
         <SheetStage depth={stack.length} busy={busy} back={close}>{renderSheet()}</SheetStage>
       </CardPanel>}
     </Modal>}
-  </View>;
+  </View></MotionVisibilityContext.Provider>;
 }
 
 export default function App() {

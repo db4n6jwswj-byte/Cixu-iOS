@@ -173,6 +173,12 @@ struct WordViewContent: View {
                     Text(verbatim: word.example)
                         .font(.subheadline).lineLimit(3).padding(.top, 5)
                 }
+            } else if entry.wordHidden {
+                Label("单词已隐藏", systemImage: "eye.slash").font(.headline)
+                Text("轻点查看词库").font(.caption).foregroundStyle(.secondary)
+            } else if entry.day != nil {
+                Text("随身单词").font(.headline)
+                Text("学过的词会出现在这里").font(.caption).foregroundStyle(.secondary)
             } else {
                 SyncPrompt(title: "随身单词", symbol: "text.book.closed.fill", tint: ink)
             }

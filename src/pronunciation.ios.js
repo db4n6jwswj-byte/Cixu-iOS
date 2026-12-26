@@ -6,6 +6,8 @@ import * as Speech from 'expo-speech';
 import {sentenceAudio} from './sentenceAudio';
 import {createNarrator,boundedWait} from './voiceSequence';
 import {completionWave} from './completionWave';
+import {synthesize,warmModels,registerModelAudioInterrupt} from './modelCapabilities';
+import {awaitResource} from './asyncResource';
 
 /** @type {Record<string, number[]>} */
 const index=require('../assets/Alba.json');
@@ -45,7 +47,9 @@ function loadBundle({asset,size}){
 export async function warmVoice(choice='alba'){
   try {
     const [file]=await Promise.all([choice==='alba'?loadBundle(words):null,configure()]);
-    if (choice!=='alba') void systemVoices();
+    if (!['alba','alba-live'].includes(choice)) void systemVoices();
+    else if(choice==='alba-live')return await warmModels();
+    else void warmModels();
     return !!file;
   }catch{return false;}
 }
@@ -99,7 +103,7 @@ function stage(clip){
 }
 
 export async function primeVoice(input,choice='alba'){
-  if (choice!=='alba'||AppState.currentState!=='active')return false;
+  if (!['alba','alba-live'].includes(choice)||AppState.currentState!=='active')return false;
   const generation=++previewGeneration;
   let usable=false;
   for(const item of (Array.isArray(input)?input:[input]).slice(0,3)){
@@ -117,14 +121,29 @@ function release(player){
   try{player?.remove();}catch{}
   try{player?.release?.();}catch{}
 }
-async function playLocal(text,rate,signal,probe){
+async function syntheticEntry(text,signal,guessUnknown) {
+  const file=await awaitResource(child=>synthesize(text,child,guessUnknown),{
+    signal,timeout:2500,dispose:late=>{try{late.delete();}catch{}},
+  });
+  return file?{file,key:file.uri,id:'synth',slot:-1,temporary:true}:null;
+}
+async function playLocal(text,rate,signal,probe,choice='alba'){
+  /** @type {any} */
   let entry;
   try{
-    const clip=recording(text);
-    if (!clip)return null;
-    entry=await boundedWait(stage(clip),probe?1800:clip.id==='words'?175:420,signal);
+    // Opt-in real-time mode always tries the embedded model, even with a
+    // recording present. Existing Alba defaults and offline fallback remain.
+    if(choice==='alba-live'&&!probe&&!signal.aborted)entry=await syntheticEntry(text,signal,true);
+    if(!entry&&!signal.aborted){
+      const clip=recording(text);
+      if(clip)entry=await boundedWait(stage(clip),probe?1800:clip.id==='words'?175:420,signal);
+    }
+    if(!entry&&!probe&&!signal.aborted&&choice!=='alba-live')entry=await syntheticEntry(text,signal,false);
   }catch{return null;}
-  if (!entry||prepared.get(entry.key)!==entry||signal.aborted||AppState.currentState!=='active')return null;
+  if (!entry||(!entry.temporary&&prepared.get(entry.key)!==entry)||signal.aborted||AppState.currentState!=='active'){
+    if(entry?.temporary)try{entry.file.delete();}catch{}
+    return null;
+  }
   playing=entry;
   return new Promise((resolve,reject)=>{
     let player,listener,timer,closed=false,started=false,position=-1;
@@ -136,6 +155,7 @@ async function playLocal(text,rate,signal,probe){
       clearTimeout(timer);
       try{listener?.remove();}catch{}
       release(player);
+      if(entry.temporary)try{entry.file.delete();}catch{}
       if(playing===entry)playing=null;
       // Do not repeat a partially heard sentence in a second voice.
       if(failed&&started&&!probe)reject(Error('播放中断'));
@@ -176,6 +196,7 @@ const narrator=createNarrator({speech:Speech,prepare:configure,voice,playLocal,p
 export const say=narrator.say;
 export const saySequence=narrator.saySequence;
 export function stopVoice(){previewGeneration++;narrator.stopVoice();}
+registerModelAudioInterrupt?.(stopVoice);
 export async function probeVoice(text){return __DEV__?narrator.probe(text):null;}
 
 export async function playCompletionSound(){

@@ -10,6 +10,19 @@ const {installIcons}=require('../widgets/withIcons');
 const {installTarget}=require('../widgets/withWidgets');
 
 const projectRoot=path.resolve(__dirname,'..');
+test('the pixel book is the real primary app asset and the original book remains selectable',()=>{
+  const expo=require('../app.json').expo;
+  assert.equal(expo.icon,'./assets/icon.png');
+  const main=fs.readFileSync(path.join(projectRoot,expo.icon));
+  const old=fs.readFileSync(path.join(projectRoot,'assets/alternate-icons/modern.png'));
+  assert.equal(main.readUInt32BE(16),main.readUInt32BE(20));
+  assert.ok(main.readUInt32BE(16)>=1024);
+  assert.equal(main[25],2,'opaque RGB, no alpha');
+  assert.equal(main.equals(old),false);
+  assert.equal(require('../src/iconPolicy').iconNames.modern,'CixuModern');
+  const swift=fs.readFileSync(path.join(projectRoot,'modules/cixu-widgets/ios/CixuAppIconsModule.swift'),'utf8');
+  assert.match(swift,/"primary": "pixel"/);
+});
 function createProject(t) {
   const temp=fs.mkdtempSync(path.join(os.tmpdir(),'cixu-native-'));
   t.after(()=>fs.rmSync(temp,{recursive:true,force:true}));
@@ -26,13 +39,13 @@ function createProject(t) {
   return {platformProjectRoot,projectName,pbx,catalog,project};
 }
 
-test('the iOS catalog contains five alternate icons, the unchanged default and no tab templates',async t=>{
+test('the iOS catalog preserves the Expo primary icon and includes six alternates with the original book',async t=>{
   const {platformProjectRoot,projectName,pbx,catalog,project}=createProject(t);
   await installIcons(project,{projectRoot,platformProjectRoot,projectName});
   fs.writeFileSync(pbx,project.writeSync());
   const parsed=xcode.project(pbx);
   parsed.parseSync();
-  const names=['CixuPlush','CixuCeladon','CixuChrome','CixuWoodcut','CixuMidnight'];
+  const names=['CixuPlush','CixuCeladon','CixuChrome','CixuWoodcut','CixuMidnight','CixuModern'];
   const configs=Object.values(parsed.pbxXCBuildConfigurationSection())
     .filter(x=>x.buildSettings?.ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES);
   assert.deepEqual(configs.map(x=>x.name).sort(),['Debug','Release']);
@@ -57,7 +70,7 @@ test('the iOS catalog contains five alternate icons, the unchanged default and n
 
 test('WidgetKit embeds offline samples without any image files',t=>{
   const {platformProjectRoot,pbx,project}=createProject(t);
-  for (const file of ['widgets/CixuWidgets.swift','widgets/WidgetViews.swift',
+  for (const file of ['widgets/CixuWidgets.swift','widgets/WidgetViews.swift','widgets/DeskViews.swift',
                      'modules/cixu-widgets/ios/SharedWidgetFile.swift']) {
     const destination=path.resolve(platformProjectRoot,'..',file);
     fs.mkdirSync(path.dirname(destination),{recursive:true});
@@ -75,7 +88,9 @@ test('WidgetKit embeds offline samples without any image files',t=>{
     const ref=objects.PBXBuildFile[value].fileRef;
     return objects.PBXFileReference[ref].path.replaceAll('"','');
   });
-  assert.deepEqual(resources,['CixuWidgetSamples.json']);
+  assert.deepEqual(resources,['CixuWidgetSamples.json','DeskPixels.json']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(platformProjectRoot,'DeskPixels.json'),'utf8')),
+    require('../widgets/DeskPixels.json'));
   const samples=JSON.parse(fs.readFileSync(path.join(platformProjectRoot,resources[0]),'utf8'));
   assert.ok(samples.length>=12);
   const words=new Map(require('../src/readingBook').cards.map(card=>[card.id,card.word]));

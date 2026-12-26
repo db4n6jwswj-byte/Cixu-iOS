@@ -36,6 +36,19 @@ module.exports=function laba(p,dark){
   for(const [x,y] of [[78,90],[114,97],[103,82],[92,99]])seed(x,y,4,ink,date,'#ff9a55');
   for(let i=0;i<6;i++)line(118+i,89,171+i,47,i<2?blue:milk);
   ellipse(120,88,11,6,blue);ellipse(120,87,10,5,milk);ellipse(119,88,8,3,wood);
+  if(p.cue==='porridge'){
+    for(let i=0;i<4;i++){
+      const t=(p.time+i*.25)%1,u=117+Math.round(3*sin(i*4));
+      const y=88-Math.round(5*sin(t*Math.PI));
+      ellipse(u,y,2,1,beans[i][0]);dot(u,y-1,cream);
+    }
+    for(let j=0;j<4;j++){
+      const t=(p.time+j*.25)%1;
+      const x=90+sin(11*t)*4-j*2,y=86-32*t;
+      glow(x,y,3+t*5,5,cream,sin(t*Math.PI)*.55);
+      if(t>.1&&t<.85)line(x,y,x+sin(11*t),y-2,cream);
+    }
+  }
   branch(-4,93,1,1.3,ink,date,'#ffe381');
   // Cinnamon bark, orange peel, berries, anise.
   tray(25,379,51,1);tray(119,415,47,4);

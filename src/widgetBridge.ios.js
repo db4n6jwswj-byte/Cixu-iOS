@@ -1,53 +1,83 @@
 import {useEffect,useRef,useState} from 'react';
 import {Linking} from 'react-native';
 import {requireOptionalNativeModule} from 'expo';
-import {widgetSnapshot,widgetRound} from './widgetSnapshot';
+import {widgetPayload} from './widgetSnapshot';
 import {widgetLink} from './widgetLinks';
+import {notificationDriver} from './notificationDriver';
+import {readPreference,writePreference} from './preferences';
 
 const bridge=requireOptionalNativeModule('CixuWidgets');
+const wordsKey='widgets.words';
 
-export function useHomeWidgets({state,sessions,theme,now,foreground,onOpen}) {
+export function useHomeWidgets({state,sessions,now,foreground,onOpen,busy}) {
   const [request,setRequest]=useState(null);
-  const last=useRef('');
+  const [status,setStatus]=useState(bridge?.status?'checking':bridge?'legacy':'unavailable');
+  const [showWords,setShowWords]=useState(()=>{
+    try{return readPreference(wordsKey)!=='hide';}catch{return false;}
+  });
+  const last=useRef(''),writing=useRef(Promise.resolve(true)),enabled=useRef(showWords);
   const date=new Date(now);
   const day=date.toDateString()+':'+date.getTimezoneOffset();
   useEffect(()=>{
-    if (!bridge) return;
     let live=true,received=false;
-    function receive(url) {
-      const link=widgetLink(url);
-      if (link&&live) {received=true;setRequest(link);}
+    function receive(link) {
+      if(link&&live){received=true;setRequest(link);}
     }
-    const sub=Linking.addEventListener('url',e=>receive(e.url));
-    Linking.getInitialURL().then(url=>{if(!received)receive(url);}).catch(()=>{});
-    return ()=>{live=false;sub.remove();};
+    // Local reminders are also available in an IPA stripped of extensions.
+    const stop=notificationDriver?.watch(receive);
+    const sub=Linking.addEventListener('url',e=>receive(widgetLink(e.url)));
+    Linking.getInitialURL().then(url=>{if(!received)receive(widgetLink(url));}).catch(()=>{});
+    return ()=>{live=false;stop?.();sub.remove();};
   },[]);
   useEffect(()=>{
-    if (!request||!state||!foreground) return;
+    if(!request||!state||!foreground||busy)return;
     setRequest(null);
     onOpen(request);
-  },[request,state,foreground,onOpen]);
+  },[request,state,foreground,busy,onOpen]);
 
   useEffect(()=>{
-    if (!bridge||!state) return;
-    // Rebuild once for a grade/undo, a scene change, a day boundary or a
-    // background transition. Never send the event history or the database.
-    function send() {
-      try {
-        const round=widgetRound(sessions);
-        const excluded=round?.items.slice(round.position).map(item=>item.id)
-          .filter(id=>/^book-\d{8}$/.test(id))??[];
-        const json=JSON.stringify({...widgetSnapshot(state,round,Date.now()),theme,excluded});
-        if(json===last.current) return;
-        last.current=json;
-        const retry=()=>{if(last.current===json)last.current='';};
-        bridge.sync(json).then(ok=>{if(!ok)retry();}).catch(retry);
-      } catch {last.current='';}
-    }
-    // Nobody can see a widget from inside the app. Wait for a pause between
-    // answers, but always send before the app leaves the screen.
-    if (!foreground) {send();return;}
-    const timer=setTimeout(send,2500);
+    if(!foreground||!bridge?.status)return;
+    let live=true;
+    bridge.status().then(value=>{if(live)setStatus(value);}).catch(()=>{if(live)setStatus('error');});
+    return ()=>{live=false;};
+  },[foreground]);
+
+  function send(visible,manual=false) {
+    // Serialize the native calls. A delayed write must not bring an old
+    // answer back after the user has removed it or hidden word previews.
+    const job=writing.current.then(async()=>{
+      if(!state||!bridge||visible!==enabled.current)return false;
+      const json=JSON.stringify(widgetPayload(state,sessions,visible));
+      if(last.current===json&&!manual)return true;
+      const ok=manual&&bridge.refresh?await bridge.refresh(json):await bridge.sync(json);
+      if(!ok){last.current='';return false;}
+      last.current=json;
+      return true;
+    }).catch(()=>{last.current='';return false;});
+    writing.current=job;
+    return job;
+  }
+  const connected=status==='ready'||status==='legacy';
+  useEffect(()=>{
+    if(!connected||!state)return;
+    const sync=()=>send(showWords).then(ok=>{if(!ok&&enabled.current===showWords)setStatus('error');});
+    if(!foreground){void sync();return;}
+    const timer=setTimeout(sync,1500);
     return ()=>clearTimeout(timer);
-  },[state,sessions,theme,day,foreground]);
+  },[state,sessions,day,foreground,showWords,connected]);
+
+  async function refresh(){
+    if(!bridge?.status)return false;
+    const next=await bridge.status().catch(()=>'error');
+    const ok=next==='ready'&&await send(enabled.current,true);
+    setStatus(next==='ready'&&!ok?'error':next);
+    return ok;
+  }
+  async function toggle(value) {
+    writePreference(wordsKey,value?'show':'hide');
+    enabled.current=value;
+    setShowWords(value);
+    return refresh();
+  }
+  return {status,showWords,refresh,toggle};
 }

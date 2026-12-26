@@ -61,7 +61,9 @@ test('example intake deduplicates across decks without overwriting progress or c
   assert.ok(!queue(known,'review','',tomorrow).some(c=>c.id===first.id));
   assert.ok(!queue(reviewed,'learn','',tomorrow).some(c=>c.id===first.id));
   assert.equal(queue(reviewed,'review','',now).length,0);
-  assert.equal(queue(reviewed,'review','',tomorrow)[0].id,first.id);
+  const due=reviewed.cards.find(c=>c.id===first.id).schedule.due;
+  assert.equal(queue(reviewed,'review','',due-1).length,0);
+  assert.equal(queue(reviewed,'review','',due)[0].id,first.id);
 });
 
 test('saving a word after the daily limit leaves it ready for tomorrow',()=>{
@@ -124,7 +126,7 @@ test('SQLite preserves pending answers without forced retries, rolls back a fail
     round=mark(round,state,grade);
     if (grade===1) round=next(round);
   }
-  assert.equal(round.items.length,5);
+  assert.equal(round.items.length,state.settings.groupSize);
   assert.ok(round.items.every(item=>!item.retry));
   assert.equal(round.pending.grade,3);
   const save={...add(deck),expectedRevision:state.revision};

@@ -41,3 +41,6 @@ coverage/
 .vscode/
 .idea/
 /generated/lexical/
+
+# Voice weights require separate, verified redistribution rights.
+/modules/cixu-widgets/ios/Voice/

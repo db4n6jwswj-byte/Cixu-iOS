@@ -152,12 +152,32 @@ module.exports=function river(p,dark,live=false) {
     'ddddddjj......',
     'dddddjjj......',
   ];
+  // The blade catches in front of the rower. Draw the power stroke deep
+  // in the river, then feather the blade above the water for the return.
+  const rowing=p.cue==='race';
+  const cycle=2*Math.PI*p.time;
+  const lean=rowing?Math.round(2.5*Math.cos(cycle)):0;
+  const lift=rowing?Math.max(0,-Math.sin(cycle)):0;
   for(let i=0;i<8;i++){
     const x=37+i*11,y=85-(i===0||i===7?1:0);
-    p.sprite(x,y,crew,c);
+    if(rowing)crew.forEach((row,j)=>p.sprite(x+Math.round(lean*(12-j)/12),y+j+Math.round(lift*(12-j)/12),[row],c));
+    else p.sprite(x,y,crew,c);
   }
   for(let i=0;i<8;i++){
     const x=37+i*11,y=85-(i===0||i===7?1:0);
+    if(rowing){
+      const u=x+13+Math.round(lean*.4),v=y+8;
+      const a=x+6+Math.round(6*Math.cos(cycle)),b=112-Math.round(5*lift);
+      const midX=Math.round(a+(u-a)*.39),midY=Math.round(b+(v-b)*.39);
+      p.line(u,v,a,b,c.d);p.line(u+1,v,a+1,b,c.o);
+      p.line(midX-1,midY,a-1,b,c.g);p.line(midX,midY,a,b,c.o);
+      p.line(midX+1,midY,a+1,b,c.r);p.rect(u-1,v+1,3,1,c.f);
+      if(!lift){
+        p.rect(a-3,111,6,1,glint);p.rect(a-5,113+i%2,8,1,c.t);
+        p.dot(a-3,109,glint);p.dot(a-5,110,glint);
+      }else if(p.time<.8)p.dot(a-2,110+Math.round((p.time-.5)*12),glint);
+      continue;
+    }
     p.line(x+13,y+8,x+2,111,c.d);
     p.line(x+14,y+8,x+3,111,c.o);
     p.rect(x+12,y+9,3,1,c.f);
@@ -169,7 +189,7 @@ module.exports=function river(p,dark,live=false) {
     p.dot(x-1,109,glint);p.dot(x-3,110,glint);
   }
   // Drum, headband and raised beater on the prow.
-  p.sprite(121,77,[
+  const drummer=[
     '..........ddd....h....',
     '.........ddddd...g....',
     '......rrrssooo...o....',
@@ -190,7 +210,14 @@ module.exports=function river(p,dark,live=false) {
     '....dd....ddd..ogggggo',
     '....dd....ddd..okkrrko',
     '...ddd....ddd..ogggggo',
-  ],c);
+  ];
+  if(rowing){
+    // Swing the baton about the upper hand, striking just before the catch.
+    const strike=Math.max(0,Math.cos(cycle+.24))**4;
+    drummer.forEach((row,j)=>p.sprite(121,77+j,[j<4?row.slice(0,16):row],c));
+    const endX=137+Math.round(5*Math.sin(strike*Math.PI*.85)),endY=77+Math.round(11*strike);
+    p.line(137,81,endX,endY,c.o);p.rect(endX-1,endY,2,2,c.h);
+  }else p.sprite(121,77,drummer,c);
   // Hand-pixelled head in profile. Antlers, forked mane, brow, teeth,
   // curling whisker and a scalloped jade collar use the same lacquer palette.
   p.sprite(137,62,[

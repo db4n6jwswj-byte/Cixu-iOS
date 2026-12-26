@@ -1,5 +1,5 @@
 import React,{memo} from 'react';
-import {StyleSheet,useWindowDimensions,View} from 'react-native';
+import {Animated,StyleSheet,useWindowDimensions,View} from 'react-native';
 import {Image} from 'expo-image';
 import {festivals} from './festivalPolicy';
 import {sceneFrame} from './festivalFrame';
@@ -42,8 +42,8 @@ const clean={
   christmas:[require('../assets/festivals/live/winter-day.png'),require('../assets/festivals/live/winter-night.png')],
 };
 
-/** @param {{id:string,dark:boolean,preview?:boolean,top?:number,quiet?:boolean,solid?:boolean,full?:boolean,live?:boolean}} props */
-function Scene({id,dark,preview=false,top=0,quiet=false,solid=false,full=false,live=false}) {
+/** @param {{id:string,dark:boolean,preview?:boolean,top?:number,quiet?:boolean,solid?:boolean,full?:boolean,live?:boolean,chrome?:Animated.Value,film?:React.ReactNode}} props */
+function Scene({id,dark,preview=false,top=0,quiet=false,solid=false,full=false,live=false,chrome=undefined,film=null}) {
   const window=useWindowDimensions();
   const festival=festivals.find(f=>f.id===id);
   if(!festival)return null;
@@ -78,7 +78,12 @@ function Scene({id,dark,preview=false,top=0,quiet=false,solid=false,full=false,l
   const stops=[0,.053,.119,start,tight?.359:.42,.57,.712,.835,1];
   // The brightest reflection runs behind the moon festival's centred
   // heading. Attenuate only this strip, leaving the lake clear below it.
-  if(id==='moon'&&!quiet&&!solid){
+  if(chrome&&!quiet&&!solid){
+    // Keep the paint and the actor paths visible above the folded home.
+    // FestivalHome carries the local wash as the example is revealed.
+    stops.splice(3,4,tight?.34:.425,tight?.53:.61,.69,.76);
+    tones.splice(3,4,'00',haze,haze,haze);
+  }else if(id==='moon'&&!quiet&&!solid){
     stops.splice(3,2,.248,.304,.369,.466);
     tones.splice(3,2,'00',dark?'a9':'ba',dark?'98':'b2',haze);
   }
@@ -86,7 +91,10 @@ function Scene({id,dark,preview=false,top=0,quiet=false,solid=false,full=false,l
     importantForAccessibility="no-hide-descendants" style={[StyleSheet.absoluteFill,{backgroundColor:paper,overflow:'hidden'}]}>
     <View style={{position:'absolute',left:x,top:y,width,height}}>
       <Image source={source} contentFit="fill" accessible={false} transition={0} style={StyleSheet.absoluteFill}/>
-      <Wash colors={tones.map(a=>paper+a)} locations={stops}/>
+      {film}
+      <Animated.View style={[StyleSheet.absoluteFill,{opacity:chrome??1}]}>
+        <Wash colors={tones.map(a=>paper+a)} locations={stops}/>
+      </Animated.View>
       {x>.1&&<Wash angle={90} colors={[paper,clear,clear,paper]} locations={[0,.12,.88,1]}/>}
     </View>
   </View>;

@@ -55,10 +55,10 @@ test('native controls and tab labels use system symbols independently of the lau
   }
 });
 
-test('five UIKit names and nil restore agree with the bridge and every change is read back',async()=>{
+test('six UIKit names and nil restore agree with the bridge and every change is read back',async()=>{
   const swift=fs.readFileSync(require.resolve('../modules/cixu-widgets/ios/CixuAppIconsModule.swift'),'utf8');
   let name='',changes=[];
-  const ios={readIcon:async()=>({supported:'yes',current:name}),changeIcon:async v=>{changes.push(v); name=v;}};
+  const ios={readIcon:async()=>({supported:'yes',current:name,primary:'pixel'}),changeIcon:async v=>{changes.push(v); name=v;}};
   assert.equal(iconKey(''), 'classic');
   assert.equal(iconKey('Other'),undefined);
   for(const key of [...Object.keys(iconNames),'classic','classic']) {
@@ -77,6 +77,8 @@ test('unavailable, refused or unconfirmed changes cannot create a false selectio
   await assert.rejects(selectIcon(ios,'plush'));
   assert.equal(changes,0);
   ios.readIcon=async()=>({supported:'yes',current:''});
+  await assert.rejects(selectIcon(ios,'modern'),/Unavailable/);
+  assert.equal(changes,0);
   await assert.rejects(selectIcon(ios,'plush'),/confirm/);
   assert.equal(changes,1);
   ios.changeIcon=async()=>{throw Error('busy');};
@@ -190,3 +192,5 @@ test('pixel UI, English reading and IPA choose independent fonts with safe fallb
   assert.ok(font.includes(Buffer.from(pixelName,'utf16le').swap16()));
   assert.match(require('../assets/fonts/licenses.json').pixel,/SIL OPEN FONT LICENSE/);
 });
+
+test("real-time Alba preference persists independently",()=>{assert.equal(readAppearance({voice:"alba-live"}).voice,"alba-live");assert.equal(readAppearance({voice:"alba"}).voice,"alba");});

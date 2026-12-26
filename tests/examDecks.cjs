@@ -35,13 +35,15 @@ try {
 test('only a confirmed choice on the add sheet loads its own deck and changes the home deck',()=>{
   const React=require('react'),ts=require('typescript');
   const {renderToStaticMarkup}=require('react-dom/server');
-  let confirmation,action;
+  let confirmation,action,savedDeck,draft;
   const buttons=[];
   const host=({children})=>children;
   const mocks={
     'react-native':{Platform:{OS:'ios'},StyleSheet:{create:x=>x},
       Alert:{alert:(title,message,choices)=>{confirmation=choices;}}},
-    './FormControls':{Group:host,SettingsForm:host,DeckPicker:()=>null,FormButton:p=>{buttons.push(p);return null;}},
+    './preferences':{readPreference:key=>{assert.equal(key,'lastAddDeck');return savedDeck;}},
+    './FormControls':{Group:host,SettingsForm:host,DeckPicker:()=>null,FormButton:p=>{buttons.push(p);return null;},
+      WordFields:p=>{draft=p.draft;return null;}},
     './ui':{useTheme:()=>({dark:true})},'./pronunciation':{},'./feedback':{},'./dictionary':dictionary,
   };
   const code=ts.transpileModule(fs.readFileSync(require.resolve('../src/Sheets'),'utf8'),{
@@ -50,6 +52,17 @@ test('only a confirmed choice on the add sheet loads its own deck and changes th
   }).outputText;
   const out={};
   new Function('require','exports',code)(name=>mocks[name]||require(name.startsWith('.')?'../src/'+name:name),out);
+  const editor=card=>{
+    const state={cards:[{deck:'高考'},{deck:'自建'}],homeDeck:'自建'};
+    renderToStaticMarkup(React.createElement(out.FormSheet,{sheet:{type:'edit',card},state}));
+    return draft.deck;
+  };
+  assert.equal(editor(),'我的词库');
+  savedDeck='高考';
+  assert.equal(editor(),'高考');
+  assert.equal(editor({id:'existing',deck:'自建',word:'test',examples:[]}),'自建');
+  savedDeck='已删除';
+  assert.equal(editor(),'我的词库');
   const render=(type,state)=>{
     buttons.length=0;
     renderToStaticMarkup(React.createElement(out.FormSheet,{sheet:{type},state,onCommit:a=>{action=a;}}));

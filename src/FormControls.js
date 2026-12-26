@@ -1,6 +1,7 @@
 import React, {useState} from 'react';
 import {Pressable, ScrollView, StyleSheet, TextInput, View} from 'react-native';
 import {Action, Glyph, Label, Row, useTheme} from './ui';
+import {learningSettingSpec,settingInputLabel} from './learningSettingPresentation';
 export const VoiceInput=()=>null;
 
 // Metro selects FormControls.ios.js on iPhone. Web keeps the same data actions.
@@ -65,15 +66,19 @@ export function DeckInput({value,onChange,books}) {
   </>;
 }
 
-export function GoalInput({value,onChange,presets}) {
+export function GoalInput({value,onChange,presets,setting='goal',valid=true,breakdown='',groupSize=10}) {
   const t=useTheme();
+  const {label,unit,limits}=learningSettingSpec(setting),[min,max]=limits;
   return <>
-    <TextInput accessibilityLabel="每天最多学习的新词数" value={value} keyboardType="number-pad"
+    <View style={{flexDirection:'row',alignItems:'center',gap:8}}>
+    <TextInput accessibilityLabel={label} accessibilityHint={'可输入 '+min+' 到 '+max+' 之间的整数'} placeholder={min+'–'+max} value={value} keyboardType="number-pad"
       onChangeText={v=>onChange(v.replace(/[^0-9]/g,'').slice(0,3))}
-      style={[styles.field,{color:t.ink,fontFamily:t.system,backgroundColor:t.soft}]}/>
+      style={[styles.field,{flex:1,color:valid?t.ink:t.dark?'#ffb5ae':'#ac3027',fontFamily:t.system,backgroundColor:t.soft}]}/>
+    <Label style={{color:t.muted}}>{unit}</Label></View>
+    {!!breakdown&&<Label style={{color:t.muted}}>{breakdown}</Label>}
     <View style={{flexDirection:'row',justifyContent:'space-between',gap:6}}>
       {presets.map(n=><Pressable key={n} onPress={()=>onChange(String(n))} accessibilityRole="button"
-        accessibilityState={{selected:Number(value)===n}} style={[styles.goal,{backgroundColor:Number(value)===n?t.accent:t.soft}]}>
+        accessibilityLabel={settingInputLabel(setting,n)} accessibilityState={{selected:Number(value)===n}} style={[styles.goal,{backgroundColor:Number(value)===n?t.accent:t.soft}]}>
         <Label style={{color:Number(value)===n?t.buttonInk:t.ink}}>{n}</Label>
       </Pressable>)}
     </View>

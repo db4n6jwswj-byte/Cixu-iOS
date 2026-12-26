@@ -158,6 +158,7 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
   const transition = useRef(null);
   const displayed = useRef(0);
   const selection = useRef(0);
+  const searching=useRef(null),submitting=useRef(null);
   const hasShown = useRef(false);
   const selected = useRef(false);
   const visit=useRef({});
@@ -469,7 +470,7 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
       hasShown.current = false;
       gesture.current.offset = 0;
       gesture.current.drag = gesture.current.pull = null;
-      selection.current++;
+      selection.current++;searching.current?.abort();submitting.current?.abort();
       displayed.current=0;
       progress.setValue(0);
       selected.current=false;
@@ -487,7 +488,7 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
       // The keyboard can finish hiding while the detail sheet is on top
       // and our frame listeners are detached.
       setKeyboard(0);
-      selection.current++;
+      selection.current++;searching.current?.abort();submitting.current?.abort();
       return;
     }
     // A word can open while the panel is leaving. Bring the panel back after
@@ -500,7 +501,7 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
     settle(false,pull?.velocity||0);
   }, [active,open]);
   useEffect(() => () => {
-    selection.current++;
+    selection.current++;searching.current?.abort();submitting.current?.abort();
     stopObserving();
     gesture.current.drag = null;
     progress.stopAnimation();
@@ -515,22 +516,24 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
     return () => { change.remove(); hide.remove(); };
   }, [height,active]);
   useEffect(() => {
-    if (!term) {
+    if (!term||!active) {
+      if(!active)return;
       setResults(null);
       warmup();
       return;
     }
     let current = true;
+    const controller=searching.current=new AbortController();
     const timer = setTimeout(async () => {
       const available = await warmup();
       // Several letters can arrive while Expo is loading the asset for the
       // first time. Only inflate the dictionary pages for the last query.
-      if (!current) return;
-      const items = available ? await search(term, searchCards, limit + 1) : local;
-      if (current) setResults({term, cards:searchCards, items, limit, available});
+      if (!current||controller.signal.aborted) return;
+      const items = available ? await search(term, searchCards, limit + 1,{signal:controller.signal}) : local;
+      if (current&&!controller.signal.aborted) setResults({term, cards:searchCards, items, limit, available});
     }, 55);
-    return () => { current = false; clearTimeout(timer); };
-  }, [term, searchCards, limit, local, retry]);
+    return () => { current = false;controller.abort();clearTimeout(timer); };
+  }, [term, searchCards, limit, local, retry,active]);
 
   function savedFor(card) {
     if (card.id) {
@@ -583,12 +586,18 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
   async function show(card, submitted = '') {
     if ((!card && !submitted) || closeRequested.current) return;
     const id = ++selection.current;
+    submitting.current?.abort();
+    const controller=submitting.current=new AbortController();
     if (submitted) {
       // Return can arrive before the debounced search. Do not open an
       // unrelated local substring match while the exact entry is loading.
       if(submitted===term&&valid&&!failed)card=rows[0];
-      else [card]=await search(submitted,state.cards,step+1);
-      if (!card || id !== selection.current) return;
+      else {
+        searching.current?.abort();
+        [card]=await search(submitted,state.cards,step+1,{signal:controller.signal});
+      }
+      if (id!==selection.current)return;
+      if(!card){setRetry(n=>n+1);return;}
     }
     card=liveResult(card);
     let full = card;
@@ -600,9 +609,14 @@ export function SearchSheet({state, onSpeak, onDetail, onClose, busy, notebookDe
     onDetail(full);
   }
   function type(value) {
-    selection.current++;
+    selection.current++;submitting.current?.abort();
     const next=searchTerm(value,state.cards);
+    // A trailing space or capitalization can preserve the normalized query.
+    // Leave its existing list request alive, or restart only if a submit had
+    // explicitly cancelled it.
+    if(next===term&&searching.current?.signal.aborted)setRetry(n=>n+1);
     if (next !== term) {
+      searching.current?.abort();
       if (!next) finishReading();
       selected.current=false;
       visit.current={};

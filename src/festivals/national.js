@@ -11,7 +11,13 @@ module.exports=(p,dark)=>{
   for(let x=0;x<200;x+=11)leaves(x,103,12,12,dark?['#382536','#473348','#87423e']:['#796046','#a67a40','#db9d49']);
   function flag(x,y,w){
     line(x,y-2,x,y+w*1.1,white);dot(x,y-2,sun);
-    rect(x+1,y,w,Math.round(w*2/3),'#ec211f');
+    if(w>=12&&p.cue==='flag'){
+      for(let i=1;i<=w;i++){
+        const wave=Math.sin(p.time*2*Math.PI-i*.32);
+        const offset=i<w*.52?0:Math.round((i/w-.5)*4*wave);
+        rect(x+i,y+offset,1,Math.round(w*2/3),mix('#d7181c','#ff3429',(wave+1)/2));
+      }
+    }else rect(x+1,y,w,Math.round(w*2/3),'#ec211f');
     if(w<12){dot(x+2,y+1,'#fff039');return;}
     // golden stars on a scarlet 3:2 field
     const X=x+1+w/6,Y=y+w/6;

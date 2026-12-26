@@ -20,6 +20,8 @@ import {
 } from '@expo/ui/swift-ui/modifiers';
 import {useTheme} from './ui';
 import {feedback} from './feedback';
+import {modelCapabilities} from './modelCapabilities';
+import {learningSettingSpec,settingInputLabel,lastGroupFill} from './learningSettingPresentation';
 
 // The newer system fills the confirming button with the accent colour.
 const glassAvailable=isLiquidGlassAvailable();
@@ -105,10 +107,15 @@ function Choice({label,note,spoken,chosen,onPress}) {
   </Button>;
 }
 
-const voices=[['alba','Alba','英式'],['us','系统语音','美式'],['gb','系统语音','英式']];
+const voices=[['alba','Alba','录音优先 · 英式'],['alba-live','Alba','实时合成 · 英式'],['us','系统语音','美式'],['gb','系统语音','英式']];
 export function VoiceInput({value,onChange}) {
-  return <>{voices.map(([id,source,voice])=><Choice key={id} label={source} note={voice} spoken={source+'，'+voice}
-    chosen={id===value} onPress={()=>{if (id===value) return;feedback('select');onChange(id);}}/>)}</>;
+  const [caps,setCaps]=React.useState(null);
+  React.useEffect(()=>{let live=true;modelCapabilities().then(result=>{if(live)setCaps(result);});return()=>{live=false;};},[]);
+  return <>{voices.map(([id,source,voice])=>{
+    const description=id==='alba-live'?(caps==null?'检查本机模型':caps.voice?voice:'缺少本机模型 · 回退录音/系统'):voice;
+    return <Choice key={id} label={source} note={description} spoken={source+'，'+description}
+      chosen={id===value} onPress={()=>{if(id===value)return;feedback('select');onChange(id);}}/>;
+  })}</>;
 }
 
 export function FormText({title='',text,large=false}) {
@@ -220,18 +227,20 @@ export function Credits({papers,licenses,notices,summary}) {
 }
 
 const countMotion=Animation.smooth({duration:.28});
-// One pixel per word in the last group. The adjacent label gives the exact
-// group count, including a partially filled group for a custom daily goal.
-function LastGroup({t,count}){
-  const lit=count>0?(count-1)%5+1:0;
+// Five decorative pixels represent the actual last group's fill fraction.
+// The adjacent label gives the exact group and word counts.
+function LastGroup({t,count,groupSize}){
+  const lit=lastGroupFill(count,groupSize);
   return <HStack spacing={2} modifiers={[accessibilityHidden()]}>
     {[0,1,2,3,4].map(i=><Rectangle key={i} modifiers={[frame({width:5,height:10}),
       foregroundStyle(t.accent),opacity(i<lit?1:.2),
       ...(t.lessMotion?[]:[animation(countMotion,lit)])]}/>)}
   </HStack>;
 }
-export function GoalInput({value,onChange,presets,breakdown}) {
+export function GoalInput({value,onChange,presets,breakdown,setting='goal',valid=!!breakdown,groupSize=10}) {
   const t=useTheme();
+  const {label,unit,limits}=learningSettingSpec(setting),[min,max]=limits;
+  const hint='可输入 '+min+' 到 '+max+' 之间的整数';
   const {fontScale,width}=useWindowDimensions();
   const large=fontScale>1.3||width<340;
   const menu=large||fontScale>1.14||width<360;
@@ -244,6 +253,7 @@ export function GoalInput({value,onChange,presets,breakdown}) {
       field.current?.focus().catch(()=>{});
       return;
     }
+    const amount=Number(n);if(!Number.isInteger(amount)||amount<min||amount>max)return;
     setManual(false);
     field.current?.blur().catch(()=>{});
     if (Number(n)!==Number(value)) feedback('select');
@@ -255,40 +265,40 @@ export function GoalInput({value,onChange,presets,breakdown}) {
     if (raw!==digits) text.set(digits);
     onChange(digits);
   };
-  const stepper=<Stepper label="调整上限" min={1} max={200} step={1} value={Math.max(1,Math.min(200,Number(value)))}
-    onValueChange={choose} modifiers={[...(large?[]:[labelsHidden()]),accessibilityLabel('调整每日新词上限'),
-      accessibilityValue(breakdown?value+' 个新词':'请输入 1 到 200 之间的整数')]}/>;
+  const stepper=<Stepper label={'调整'+label} min={min} max={max} step={1} value={Math.max(min,Math.min(max,Number(value)||min))}
+    onValueChange={choose} modifiers={[...(large?[]:[labelsHidden()]),accessibilityLabel('调整'+label),
+      accessibilityValue(valid?settingInputLabel(setting,Number(value)):hint)]}/>;
   return <>
     <VStack alignment="leading" spacing={3} modifiers={[stretch]}>
       <HStack spacing={8}>
         <HStack spacing={5} alignment="firstTextBaseline">
         {/* A text field is as wide as its placeholder. Keep the unit next to the number. */}
-        <TextField ref={field} text={text} placeholder={value||'1–200'} maxLength={3} onTextChange={edit}
+        <TextField ref={field} text={text} placeholder={value||min+'–'+max} maxLength={3} onTextChange={edit}
           onFocusChange={focused=>setManual(focused)} modifiers={[
             keyboardType('ascii-capable-number-pad'),textFieldStyle('plain'),monospacedDigit(),
-            font({textStyle:'title',weight:'semibold'}),foregroundStyle(breakdown?t.ink:t.dark?'#ffb5ae':'#ac3027'),
+            font({textStyle:'title',weight:'semibold'}),foregroundStyle(valid?t.ink:t.dark?'#ffb5ae':'#ac3027'),
             fixedSize({horizontal:true,vertical:false}),frame({minWidth:30,minHeight:44,alignment:'leading'}),
-            accessibilityLabel('每日新词上限'),
-            accessibilityHint('可输入 1 到 200 之间的整数'),
+            accessibilityLabel(label),
+            accessibilityHint(hint),
           ]}/>
-        <Text modifiers={[subhead(t),secondary,accessibilityHidden()]}>个新词</Text>
+        <Text modifiers={[subhead(t),secondary,accessibilityHidden()]}>{unit}</Text>
         </HStack>
         <Spacer minLength={8}/>
         {!large?stepper:null}
       </HStack>
       <HStack spacing={8}>
-        {!large?<LastGroup t={t} count={breakdown?Number(value):0}/>:null}
+        {!large&&setting==='goal'?<LastGroup t={t} count={valid?Number(value):0} groupSize={groupSize}/>:null}
         <Text modifiers={[subhead(t),secondary,monospacedDigit(),...multiline,
           ...(t.lessMotion?[]:[contentTransition('numericText'),animation(countMotion,Number(value)||0)])]}>
-          {breakdown||'每组 5 个新词'}
+          {breakdown||(valid?settingInputLabel(setting,Number(value)):hint)}
         </Text>
       </HStack>
     </VStack>
     {large?stepper:null}
     <Picker label="快捷选择" selection={manual||!presets.includes(Number(value))?'custom':String(Number(value))}
       onSelectionChange={choose} modifiers={[pickerStyle(menu?'menu':'segmented'),...(menu?[]:[labelsHidden()]),
-        accessibilityLabel('选择每日新词上限')]}>
-      {presets.map(n=><Text key={n} modifiers={[tag(String(n)),accessibilityLabel('每天 '+n+' 个新词')]}>{String(n)}</Text>)}
+        accessibilityLabel('选择'+label)]}>
+      {presets.map(n=><Text key={n} modifiers={[tag(String(n)),accessibilityLabel(settingInputLabel(setting,n))]}>{String(n)}</Text>)}
       <Text modifiers={[tag('custom')]}>自定</Text>
     </Picker>
   </>;

@@ -1,3 +1,4 @@
+import {controlEdge} from './controlSpacing';
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {ActivityIndicator,Animated,Easing,Platform,Pressable,StyleSheet,useWindowDimensions,View} from 'react-native';
 import {PanelScroll} from './PanelScroll';
@@ -156,29 +157,36 @@ function FindWord({cards,visit}) {
   const t=useTheme();
   const input=useRef(null);
   const ticket=useRef(0);
+  const searching=useRef(null),submitting=useRef(null);
   const [text,setText]=useState('');
   const [found,setFound]=useState(null);
+  const [retry,setRetry]=useState(0);
   const term=normalize(text);
-  useEffect(()=>{input.current?.focus();return ()=>{ticket.current++;};},[]);
+  useEffect(()=>{input.current?.focus();return ()=>{ticket.current++;searching.current?.abort();submitting.current?.abort();};},[]);
   useEffect(()=>{
     if (!term) return;
     let live=true;
+    const controller=searching.current=new AbortController();
     const timer=setTimeout(()=>{
-      search(term,cards,15).then(rows=>{if (live) setFound({term,rows});})
+      search(term,cards,15,{signal:controller.signal}).then(rows=>{if (live&&!controller.signal.aborted) setFound({term,rows});})
         .catch(()=>{if (live) setFound({term,error:true});});
     },100);
-    return ()=>{clearTimeout(timer);live=false;};
-  },[term,cards]);
+    return ()=>{clearTimeout(timer);live=false;controller.abort();};
+  },[term,cards,retry]);
   const results=term&&found?.term===term?found.rows:null;
   async function submit(value) {
     const request=++ticket.current;
+    submitting.current?.abort();
+    const controller=submitting.current=new AbortController();
     const submitted=normalize(value);
     if (!submitted) return;
-    const rows=submitted===term&&results?results:await search(submitted,cards,1).catch(()=>[]);
-    if (rows.length&&request===ticket.current) visit(rows[0]);
+    if(!(submitted===term&&results))searching.current?.abort();
+    const rows=submitted===term&&results?results:await search(submitted,cards,1,{signal:controller.signal}).catch(()=>[]);
+    if(request!==ticket.current)return;
+    if(rows.length)visit(rows[0]);else setRetry(n=>n+1);
   }
   return <View style={s.find}>
-    <SearchField ref={input} value={text} onChangeText={value=>{ticket.current++;setText(value);}}
+    <SearchField ref={input} value={text} onChangeText={value=>{ticket.current++;submitting.current?.abort();if(normalize(value)!==term)searching.current?.abort();else if(searching.current?.signal.aborted)setRetry(n=>n+1);setText(value);}}
       placeholder="英文单词或中文释义" onSubmit={submit}/>
     <PanelScroll keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" automaticallyAdjustKeyboardInsets>
       {!!term&&found?.term===term&&!results?.length&&<Label style={[s.tip,{color:t.muted}]}>
@@ -349,7 +357,7 @@ export function WordAtlas({state,card,onDetail,onSpeak,onClose,memo}) {
 
 const s=StyleSheet.create({
   root:{flex:1},
-  header:{flexDirection:'row',paddingHorizontal:10,paddingTop:12,minHeight:60,alignItems:'center'},
+  header:{flexDirection:'row',paddingHorizontal:controlEdge,paddingTop:12,minHeight:60,alignItems:'center'},
   identity:{flexDirection:'row',gap:8,alignItems:'center',justifyContent:'center',flex:1},
   title:{fontSize:18,fontWeight:'600',letterSpacing:.4,flexShrink:1},
   content:{width:'100%',maxWidth:580,alignSelf:'center',paddingHorizontal:10},

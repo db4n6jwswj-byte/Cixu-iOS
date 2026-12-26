@@ -49,7 +49,10 @@ module.exports=function qixi(p,dark){
     ellipse(x,72,2.5,3,ink);ellipse(x+dir*2,70,1.7,2,ink);
     poly([[x-1,74],[x+1,74],[x+dir*6,86],[x-dir*2,85]],dir<0?ink:'#792e70');
     line(x,75,100,78,ink);line(x,76,100,79,dir<0?blue:pink);
-    for(let i=0;i<22;i++)dot(x+i*dir,75+sin(i*.32)*1.8,dir<0?blue:pink);
+    for(let i=0;i<22;i++){
+      const flutter=p.cue==='ribbons'?sin(i*.32-2*pi*p.time+dir*.6)*i*.14:sin(i*.32)*1.8;
+      dot(x+i*dir,75+flutter,dir<0?blue:pink);
+    }
   }
   for(const side of [-1,1])for(let j=0;j<6;j++){
     cloud(100+side*(38+j*14),104+j*(side>0?7:10),27+j*4,9+j*2,mist,mix(mist,pink,.55));

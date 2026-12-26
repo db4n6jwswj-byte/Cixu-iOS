@@ -7,7 +7,8 @@ import { Action, IconButton, useTheme } from './ui';
 import { feedback } from './feedback';
 import { studySwipe, studyDelta, studyPreview } from './studySwipe';
 import * as StudyChrome from './StudyChrome';
-import { getLatest, status } from './model';
+import { getLatest, status, retrievability } from './model';
+import {effectiveDue} from './dailyPolicy';
 import { StudyReading } from './StudyReading';
 import { CardReading, detailScroll } from './detailTouch';
 const { GradeChoice, Header, TextButton, DetailHeader } = StudyChrome;
@@ -168,6 +169,14 @@ function Decision({ movement, reduced, onForgot, onKnow, busy }) {
   );
 }
 
+function DetailedDecision({onRate,busy,lastGrade}) {
+  const labels=['','Again · 不会','Hard · 困难','Good · 会','Easy · 轻松'];
+  return <View style={{gap:6}}>{[[1,2],[3,4]].map(row=><View key={row[0]} style={{flexDirection:'row',gap:8}}>
+    {row.map(grade=><View key={grade} style={{flex:1}}><Action title={labels[grade]} onPress={()=>onRate(grade)} ownFeedback
+      disabled={busy||lastGrade===grade} primary={lastGrade==null?grade===3:lastGrade===grade}/></View>)}
+  </View>)}</View>;
+}
+
 function Continue({ lastGrade, onContinue, onRate, busy }) {
   const missed = lastGrade === 1;
   const label = missed ? '改为认识' : '改为不认识';
@@ -188,6 +197,8 @@ function Continue({ lastGrade, onContinue, onRate, busy }) {
 }
 
 function DockTransition({ reduced, children }) {
+  const {accent,reader}=useTheme();
+  reduced=reduced||reader;
   const stage = useRef(new Animated.Value(reduced ? 1 : 0)).current;
   useEffect(() => {
     if (reduced) { stage.setValue(1); return; }
@@ -200,7 +211,14 @@ function DockTransition({ reduced, children }) {
   return <Animated.View style={{
     opacity: stage.interpolate({ inputRange: [0, 1], outputRange: [.74, 1] }),
     transform: [{ translateY: stage.interpolate({ inputRange: [0, 1], outputRange: [4, 0] }) }],
-  }}>{children}</Animated.View>;
+  }}>
+    {!reduced&&<Animated.View pointerEvents="none" accessible={false} style={{position:'absolute',top:-4,alignSelf:'center',
+      flexDirection:'row',opacity:stage.interpolate({inputRange:[0,.4,1],outputRange:[0,.85,0]})}}>
+      {[-1,0,1].map(i=><Animated.View key={i} style={{width:3,height:3,backgroundColor:accent,
+        transform:[{translateX:stage.interpolate({inputRange:[0,.4,.41,.78,.79,1],outputRange:[0,0,i*5,i*5,i*10,i*10]})},
+          {translateY:stage.interpolate({inputRange:[0,1],outputRange:[0,i===0?-8:-4]})}]}}/>)}
+    </Animated.View>}
+    {children}</Animated.View>;
 }
 
 export function Study({
@@ -212,13 +230,13 @@ export function Study({
   const { height } = useWindowDimensions();
   const title = mode === 'retry' ? '重练错词' : mode === 'review' ? '复习' : mode === 'learn' ? '学新词' : '练习';
   const completed = revealed ? index + 1 : index;
-  const teachGesture = height >= 680 && !revealed && !index && !state.events.length;
+  const teachGesture = state.settings.ratingMode!=='detailed' && height >= 680 && !revealed && !index && !state.events.length;
   const key = card.id + '/' + index + '/' + exampleIndex;
   const previousIndex = useRef(index);
   const direction = Math.sign(index - previousIndex.current);
   useEffect(() => { previousIndex.current = index; }, [index]);
   const { movement, handlers, onPeekChange, dragging } = useStudySwipe({
-    key, active: !revealed && !busy, reduced, onKnow, onForgot,
+    key, active: !revealed && !busy && state.settings.ratingMode!=='detailed', reduced, onKnow, onForgot,
   });
   const displacement = movement.interpolate({
     inputRange: [-1, -.64, 0, .64, 1], outputRange: [-24, -19, 0, 19, 24],
@@ -245,9 +263,12 @@ export function Study({
           </Text>
         ) : null}
         <DockTransition key={revealed ? 'answer' : 'question'} reduced={reduced}>
-          {revealed
-            ? <Continue {...{ lastGrade, onContinue, onRate, busy }} />
-            : <Decision {...{ movement, reduced, onKnow, onForgot, busy }} />}
+          {state.settings.ratingMode==='detailed'
+            ? <View style={{gap:6}}><DetailedDecision {...{onRate,busy}} lastGrade={revealed?lastGrade:undefined}/>
+              {revealed?<Action title="继续" icon="arrow.right" onPress={onContinue} ownFeedback disabled={busy} primary/>:null}</View>
+            : revealed
+              ? <Continue {...{ lastGrade, onContinue, onRate, busy }} />
+              : <Decision {...{ movement, reduced, onKnow, onForgot, busy }} />}
         </DockTransition>
       </View>
     </View>
@@ -260,7 +281,8 @@ function cardStatus(card) {
   if (kind === 'graduated') return '已掌握';
   if (card.priorityAt) return card.schedule?'优先复习':'优先学习';
   if (kind === 'new') return '新词';
-  const due = card.schedule.due;
+  const due = effectiveDue(card.schedule);
+  if(due==null)return '复习日期异常 · 待重新安排';
   if (due <= Date.now()) return '待复习';
   const day = new Date(due);
   return '下次复习　' + (day.getMonth() + 1) + ' 月 ' + day.getDate() + ' 日';
@@ -279,6 +301,7 @@ function WordActions({ card, state, onFamiliar, onRegrade, onUndo, onReset, onDe
   const [confirmation, setConfirmation] = useState(null);
   const latest = getLatest(state, card.id);
   const hasRating = !!latest && !latest.marked;
+  const probability=card.schedule?retrievability(state,card):null;
   const remove = confirmation === 'delete';
   const warning = dark ? '#ffd3bc' : '#9d392d';
   function confirm() {
@@ -289,7 +312,7 @@ function WordActions({ card, state, onFamiliar, onRegrade, onUndo, onReset, onDe
   return (
     <View style={styles.history}>
       <View style={styles.status}>
-        <Text style={[styles.stateLabel, { color: ink, fontFamily: body }]}>{cardStatus(card)}</Text>
+        <Text style={[styles.stateLabel, { color: ink, fontFamily: body }]}>{cardStatus(card)}{probability!=null?' · 预计记忆率 '+Math.round(probability*100)+'%':''}</Text>
         <TextButton
           title={card.familiar ? '恢复学习' : '标为熟词'}
           accessibilityLabel={card.familiar ? '取消熟词标记，恢复学习' : '标为熟词，停止复习'}
@@ -302,7 +325,7 @@ function WordActions({ card, state, onFamiliar, onRegrade, onUndo, onReset, onDe
           <Text accessibilityLabel={hasRating ? '上次结果' : '认识这个词吗？'} style={[styles.note, { color: muted, fontFamily: serif }]}>
             {hasRating ? 'Your last answer' : 'Do you know this word?'}
           </Text>
-          <GradeChoice selectedGrade={latest?.grade} {...{ hasRating, busy, onRegrade }} />
+          <GradeChoice selectedGrade={latest?.grade} detailed={state.settings.ratingMode==='detailed'} {...{ hasRating, busy, onRegrade }} />
         </>
       )}
       {Platform.OS==='ios' ? (

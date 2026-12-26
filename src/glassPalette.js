@@ -64,11 +64,17 @@ function glassRecipe(t,tone='control',tint){
 function pixelColors(t,tone='control',tint){
   const primary=tone==='action';
   const selected=tone==='selection';
-  const base=primary?(tint||t.accent):selected?
-    blend(t.panelCard,tint||t.accent,t.dark?.13:.14):blend(t.panelCard,t.ink,t.dark?.026:.032);
-  const foreground=primary?t.buttonInk:selected?(tint||t.accent):t.ink;
-  const face=legible(base,foreground,4.5);
-  return {face,edge:blend(face,'#090d16',primary?(t.dark?.22:.19):t.dark?.25:.10)};
+  const original=tint||t.accent;
+  // Blend into the existing, neutral theme ink instead of making an entirely
+  // different colour scheme. Keep every band behind text at AA contrast.
+  const base=primary?blend(original,t.dark?t.panelCard:t.ink,t.dark?.12:.18):selected?
+    blend(t.panelCard,original,t.dark?.13:.14):blend(t.panelCard,original,t.dark?.075:.048);
+  const foreground=primary?t.buttonInk:selected?original:t.ink;
+  const face=legible(base,foreground,5.0);
+  const high=legible(blend(face,'#ffffff',primary?.065:.034),foreground,4.5);
+  const gleam=legible(blend(face,'#ffffff',primary?.21:.13),foreground,4.5);
+  const shade=legible(blend(face,'#090d16',primary?.056:.032),foreground,4.5);
+  return {face,high,gleam,shade,edge:blend(face,'#090d16',primary?(t.dark?.16:.14):t.dark?.13:.075)};
 }
 
 // The illustration retains its local colour. The room and its controls

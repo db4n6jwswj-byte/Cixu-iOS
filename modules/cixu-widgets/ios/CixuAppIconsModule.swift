@@ -2,7 +2,7 @@ import ExpoModulesCore
 import UIKit
 
 public final class CixuAppIconsModule: Module {
-    private static let names: Set<String> = ["CixuPlush", "CixuCeladon", "CixuChrome", "CixuWoodcut", "CixuMidnight"]
+    private static let names: Set<String> = ["CixuPlush", "CixuCeladon", "CixuChrome", "CixuWoodcut", "CixuMidnight", "CixuModern"]
     private var changing = false
 
     private static var hasIcons: Bool {
@@ -16,7 +16,7 @@ public final class CixuAppIconsModule: Module {
 
         AsyncFunction("readIcon") { () -> [String: String] in
             let app = UIApplication.shared
-            return ["current": app.alternateIconName ?? "",
+            return ["current": app.alternateIconName ?? "", "primary": "pixel",
                     "supported": app.supportsAlternateIcons && Self.hasIcons ? "yes" : "no"]
         }.runOnQueue(.main)
 

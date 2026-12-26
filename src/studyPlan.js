@@ -1,6 +1,7 @@
 'use strict';
 
 const {queue}=require('./model');
+const {cardById}=require('./learningIndex');
 const {fitRound,restoreRound,startRound}=require('./round');
 
 function unfinished(round) {
@@ -15,8 +16,8 @@ function sameLane(a,b) {
   return a.deck===b.deck && lane(a)===lane(b);
 }
 
-// Preserve the original preference key and primary round shape. Additional
-// suspended groups are stored alongside it, never in the learner database.
+// Preserve the original round serialization shape for the one-time
+// preference migration and the durable learner session record.
 function saveSessions(sessions) {
   const [active,...parked]=sessions.filter(unfinished);
   if (!active) return null;
@@ -44,7 +45,7 @@ function refreshSessions(sessions,state,action,now=Date.now()) {
     return sessions.filter(unfinished).map(round=>({...round,revision:state.revision}));
   }
   const id=action.id??action.card?.id;
-  const edited=action.type==='edit'&&state.cards.find(c=>c.id===id);
+  const edited=action.type==='edit'&&cardById(state,id);
   const result=[];
   for (const round of sessions) {
     if (!unfinished(round)) continue;
@@ -62,8 +63,8 @@ function studyPlan(state,sessions,now=Date.now()) {
     const remaining=queue(state,mode,deck,now);
     const saved=active.find(r=>lane(r)===mode);
     const item=saved?.items[saved.position];
-    const first=item?state.cards.find(c=>c.id===item.id):remaining[0];
-    return {mode,saved,first,left:remaining.length,size:Math.min(5,remaining.length),
+    const first=item?cardById(state,item.id):remaining[0];
+    return {mode,saved,first,left:remaining.length,size:Math.min(state.settings.groupSize??10,remaining.length),
       context:item?.context??first?.schedule?.reps??0};
   }
   const review=option('review'),learn=option('learn');
@@ -74,8 +75,8 @@ function studyPlan(state,sessions,now=Date.now()) {
 function beginSession(state,sessions,requested,now=Date.now()) {
   const deck=state.homeDeck;
   const mode=requested||studyPlan(state,sessions,now).preferred;
-  const group=sessions.find(r=>unfinished(r)&&r.deck===deck&&lane(r)===mode)||
-    startRound(state,mode,deck,now);
+  const paused=sessions.find(r=>unfinished(r)&&r.deck===deck&&lane(r)===mode);
+  const group=fitRound(state,paused,now)||startRound(state,mode,deck,now);
   if (!group) return null;
   return [group,...sessions.filter(r=>unfinished(r)&&!sameLane(group,r))];
 }

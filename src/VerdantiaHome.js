@@ -1,3 +1,4 @@
+import {themeMotion} from './themeMotion';
 import React,{useContext} from 'react';
 import {Animated,Platform,Pressable,StyleSheet,View,useWindowDimensions} from 'react-native';
 import Svg,{Path} from 'react-native-svg';
@@ -6,7 +7,9 @@ import {Wash} from './GlassField';
 import {PixelKey} from './PixelKey';
 import {FestivalMotionContext} from './seasonal';
 import {TodayLink} from './PracticeLinks';
+import {PracticeAdjacent} from './HomePractice';
 import {VerdantiaArt,skyColor} from './VerdantiaArt';
+import {SceneResponse,useSceneActive,useSceneListening} from './SceneMotion';
 
 const face=Platform.OS==='ios'?'Baskerville':'Georgia, serif';
 const row=/** @type {const} */ ({flexDirection:'row',alignItems:'center'});
@@ -18,7 +21,7 @@ const s=StyleSheet.create({
   link:{...row,minHeight:44,gap:8,flexShrink:1},
   digits:{fontSize:14,fontVariant:['tabular-nums'],fontWeight:'500'},
   strong:{...row,justifyContent:'space-between',gap:8,paddingHorizontal:19},
-  other:{...row,minHeight:48,justifyContent:'flex-end',gap:5,maxWidth:'43%'},
+  other:{...row,minHeight:48,justifyContent:'flex-end',gap:5},
   stop:{minHeight:44,alignItems:'center',justifyContent:'center'}
 });
 function Compass({color}){
@@ -75,7 +78,9 @@ function RouteLine({t,learn,goal,due,onRoute}){
 }
 export function VerdantiaHome(p){
   const t=useTheme();
-  const {first,empty,launch,primaryTitle,other,example,bleed,practice,onEndPractice,onDaily,hasDay,onSpeak,shift,room}=p;
+  const motion=useSceneActive(t);
+  const {first,empty,launch,primaryTitle,other,example,bleed,practice,onEndPractice,onDaily,hasDay,onSpeak,shift,room,onPractice,practicePosition}=p;
+  const audio=useSceneListening(motion,first?.id);
   const {width,fontScale}=useWindowDimensions();
   const small=room<545||fontScale>1.16||width<365;
   const compact=room<435||fontScale>1.45;
@@ -85,10 +90,9 @@ export function VerdantiaHome(p){
   const fitted=Platform.OS==='web'?fittedHeading(word,Math.min(width-bleed*2,520)-6,target,face):target;
   const mild=t.dark?'#8EDBC1':'#114433';
   return <View style={s.page}>
-    <Street {...{t,bleed,compact,onAbout:p.onAbout}}/>
     <View style={{paddingTop:compact?0:6,paddingBottom:compact?0:6}}>
-      <RouteLine {...{t,learn:p.learn,goal:p.goal,due:p.due,onRoute:p.onRoute}}/>
-      <Animated.View style={{marginTop:compact?0:small?4:9,transform:[{translateX:Animated.multiply(shift,10)}],
+      <SceneResponse id="verdantia" event={p.learn} enabled={motion}><RouteLine {...{t,learn:p.learn,goal:p.goal,due:p.due,onRoute:p.onRoute}}/></SceneResponse>
+      <Animated.View style={{marginTop:compact?0:small?4:9,transform:[{translateX:Animated.multiply(shift,themeMotion(t).shift)}],
         opacity:shift.interpolate({inputRange:[-1,0,1],outputRange:[.4,1,.4]})}}>
         <View style={{minHeight:target*1.13,justifyContent:'center'}}>
           <Label accessibilityRole="header" adjustsFontSizeToFit minimumFontScale={.32} numberOfLines={1} maxFontSizeMultiplier={1.1}
@@ -96,19 +100,20 @@ export function VerdantiaHome(p){
         </View>
         {(first||hasDay)&&<View style={s.line}>
           {first?<Pressable accessibilityRole="button" accessibilityLabel={'朗读单词 '+word} accessibilityHint="长按慢速朗读"
-            onPress={()=>{feedback('listen');onSpeak(word);}} onLongPress={()=>{feedback('listen');onSpeak(word,{rate:.75});}}
+            onPress={()=>{feedback('listen');void audio.listen(onSpeak,word);}} onLongPress={()=>{feedback('listen');void audio.listen(onSpeak,word,{rate:.75});}}
             style={({pressed})=>[s.link,pressed&&pressedText]}>
             <Label numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.2} style={{flexShrink:1,fontSize:17,color:t.muted,fontFamily:first.phonetic?t.system:t.body}}>{first.phonetic||'朗读'}</Label>
-            <Glyph name="speaker.wave.2.fill" color={t.accent} size={18}/>
+            <SceneResponse id="verdantia" enabled={motion} event={audio.event+':'+audio.pending}><Glyph name="speaker.wave.2.fill" color={t.accent} size={18}/></SceneResponse>
           </Pressable>:<View/>}
           {hasDay&&<TodayLink {...{t,onDaily}}/>}
         </View>}
         <View style={{minHeight:first?(compact?23:small?42:78):26,marginTop:compact?0:5}}>{example}</View>
       </Animated.View>
     </View>
-    <View style={[s.line,{gap:small?12:21,marginTop:compact?6:small?12:17}]}>
+    <View style={{gap:7,marginTop:compact?6:small?12:17}}>
+      <PracticeAdjacent onPractice={onPractice} placement={practicePosition} theme={t}>
       <PixelKey t={t} label={primaryTitle} onPress={launch} tint={mild} tone="action" compact={compact}
-        style={{flex:1}} faceStyle={[s.strong,{minHeight:compact?48:small?54:60},
+        style={{width:'100%'}} faceStyle={[s.strong,{minHeight:compact?48:small?54:60},
           tightActions&&{justifyContent:'center',paddingHorizontal:8}]}>
         <Label numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.65} maxFontSizeMultiplier={1.25}
           style={{fontSize:tightActions?16:small?17:19,fontWeight:'700',color:t.buttonInk,flexShrink:1}}>{primaryTitle}</Label>
@@ -116,12 +121,14 @@ export function VerdantiaHome(p){
           <Path fill={t.buttonInk} d="M0 8h20V6h-3V4h-3V2h4v2h3v2h3v2h2v3h-2v2h-3v2h-3v2h-4v-2h3v-2h3v-2H0Z"/>
         </Svg></View>}
       </PixelKey>
+      </PracticeAdjacent>
       {other&&<Pressable accessibilityRole="button" accessibilityLabel={other.title} onPress={other.launch}
-        style={({pressed})=>[s.other,tightActions&&{width:'46%',maxWidth:'46%',justifyContent:'center'},pressed&&pressedText]}>
+        style={({pressed})=>[s.other,{width:'100%',justifyContent:'center'},pressed&&pressedText]}>
         <Label adjustsFontSizeToFit numberOfLines={1} maxFontSizeMultiplier={1.25} style={{color:t.accent,flexShrink:1,fontWeight:'600',fontSize:tightActions||small?15:17}}>{other.title}</Label>
         {!tightActions&&<Glyph name="chevron.right" color={t.accent} size={14}/>}
       </Pressable>}
     </View>
+    <Street {...{t,bleed,compact,onAbout:p.onAbout}}/>
     {practice&&<Pressable accessibilityRole="button" onPress={()=>onEndPractice(practice)} style={({pressed})=>[s.stop,pressed&&pressedText]}>
       <Label style={{color:t.accent,fontSize:15}}>结束重练</Label>
     </Pressable>}

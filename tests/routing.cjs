@@ -11,9 +11,9 @@ const rated=(state,id,grade,time)=>reduce(state,{type:'rate',id,grade},time);
 test('home, quick start and group summary choose the same deck and never pad a short review',()=>{
   let s=initialState(day(-30));
   const [late,lessLate,soon]=s.cards;
-  s=rated(s,lessLate.id,3,day(-1));
-  s=rated(s,late.id,3,day(-5));
-  s=rated(s,soon.id,3,day(0,11));
+  s=rated(s,lessLate.id,1,day(-1));
+  s=rated(s,late.id,1,day(-5));
+  s=rated(s,soon.id,1,day(0,11));
   const plan=studyPlan(s,[],now);
   assert.equal(plan.preferred,'review');
   assert.equal(plan.review.left,2);
@@ -39,7 +39,7 @@ test('home, quick start and group summary choose the same deck and never pad a s
 test('a revealed answer in each lane survives switching, a restart and a goal change',()=>{
   let s=initialState(day(-10));
   const id=s.cards.at(-1).id;
-  s=rated(s,id,3,day(-3));
+  s=rated(s,id,1,day(-3));
   let [learn]=beginSession(s,[],'learn',now);
   s=rated(s,learn.items[0].id,3,now);
   learn=mark(learn,s,3);
@@ -79,7 +79,7 @@ test('same-day voluntary recall does not move tomorrow’s review, including aft
 });
 
 test('deleting, moving or marking a later card leaves the reveal and its undo intact',()=>{
-  const initial=initialState(day(-2));
+  const initial=reduce(initialState(day(-2)),{type:'settings',settings:{groupSize:5}});
   const [round]=beginSession(initial,[],'learn',now);
   const [a,b,c,d,e]=round.items;
   const graded=rated(initial,a.id,1,now);
@@ -106,11 +106,11 @@ test('deleting, moving or marking a later card leaves the reveal and its undo in
 });
 
 test('reviewing yesterday’s answer elsewhere keeps the other paused new words, never a stale undo',()=>{
-  let state=initialState(day(-3));
+  let state=reduce(initialState(day(-3)),{type:'settings',settings:{groupSize:5}});
   const [learn]=beginSession(state,[],'learn',now);
   const [a,b,c,d,e]=learn.items;
-  state=rated(state,a.id,3,now);
-  const answered=next(mark(learn,state,3));
+  state=rated(state,a.id,1,now);
+  const answered=next(mark(learn,state,1));
   state=rated(state,b.id,1,now+100);
   const paused=mark(answered,state,1);
   const tomorrow=day(1,8);
@@ -142,15 +142,19 @@ test('correcting a past miss and a later review marked familiar is reversible',(
   const markId=getLatest(s,id).id;
   assert.deepEqual(daily(s,now).count,{learn:0,review:1});
   s=reduce(s,{type:'regrade',id,eventId:miss.id,grade:3},now);
-  assert.ok(s.cards[0].graduatedAt);
+  assert.equal(status(s.cards[0]),'familiar');
+  assert.equal(getLatest(s,id).id,markId);
+  const prior=s.cards[0].schedule;
+  assert.ok(prior.stability>0);
   const changed=reduce(hydrate(s),{type:'regrade',id,eventId:markId,grade:1},now);
   assert.equal(changed.cards[0].schedule.due,day(1));
   assert.equal(status(changed.cards[0]),'learning');
   assert.deepEqual(daily(changed,now).count,{learn:0,review:1});
   assert.equal(history(hydrate(changed)).length,6);
   const undone=reduce(changed,{type:'undo',id},now);
-  assert.equal(status(undone.cards[0]),'graduated');
-  assert.throws(()=>rated(undone,id,1,now),/已完成/);
+  assert.equal(status(undone.cards[0]),'learning');
+  assert.deepEqual(undone.cards[0].schedule,prior);
+  assert.equal(history(undone).length,5);
 });
 
 // 每日新词 → 20 → 保存, tapped twice: the second save may reach storage after

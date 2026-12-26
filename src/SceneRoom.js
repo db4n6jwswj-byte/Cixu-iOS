@@ -1,3 +1,4 @@
+import {controlEdge} from './controlSpacing';
 import React,{useMemo,useState} from 'react';
 import {View,Pressable,StyleSheet} from 'react-native';
 import {PanelScroll} from './PanelScroll';
@@ -33,7 +34,7 @@ function GroupMenu({groups,pick,apply,close}){
   const select=data=>{feedback('select');update(prev=>({...prev,...data}));};
   const start=page*size+1;
   return <View style={[s.fill,{backgroundColor:t.reduceGlass?t.panel:t.panel+'24'}]} onAccessibilityEscape={close}>
-    <View style={[s.line,{paddingHorizontal:14,paddingTop:10,paddingBottom:8}]}>
+    <View style={[s.line,{paddingHorizontal:controlEdge,paddingTop:10,paddingBottom:8}]}>
       <IconButton glass name="chevron.left" label="取消换组" onPress={close} size={18}/>
       <Label accessibilityRole="header" style={s.heading}>选词与玩法</Label>
       <View style={{width:44}}/>

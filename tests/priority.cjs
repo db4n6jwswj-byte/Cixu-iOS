@@ -2,7 +2,7 @@
 
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const {initialState,reduce,queue,daily,history,backupOf,hydrate,validateBackup,status} = require('../src/model');
+const {initialState,reduce,queue,daily,history,backupOf,hydrate,validateBackup,status,preview} = require('../src/model');
 const {beginSession,refreshSessions,studyPlan,saveSessions,loadSessions} = require('../src/studyPlan');
 const {mark,next} = require('../src/round');
 
@@ -54,7 +54,7 @@ test('a priority belongs to one card and never switches decks',()=>{
 });
 
 test('early review can be cancelled with the exact schedule and history intact',()=>{
-  const original=rate(rate(rate(base,first,3,day(-5)),second,3,day(-1)),third,3,day(0,8));
+  const original=rate(rate(rate(base,first,1,day(-5)),second,1,day(-1)),third,3,day(0,8));
   assert.deepEqual(ids(original,'review'),[first,second]);
   const due=pin(original,second);
   const early=pin(due,third);
@@ -84,13 +84,13 @@ test('unpinning the sole early review removes the suspended shortcut, including 
   assert.equal(saveSessions(groups),null);
   const old=JSON.parse(saveSessions([{...paused[0],revision:s.revision}]));
   assert.deepEqual(loadSessions(roundtrip(s),old,now),[]);
-  assert.equal(beginSession(s,groups,'review',day(1))[0].items[0].id,first);
+  assert.equal(beginSession(s,groups,'review',find(original,first).schedule.due)[0].items[0].id,first);
   assert.deepEqual(find(s,first).schedule,find(original,first).schedule);
   assert.deepEqual(history(s),history(original));
 });
 
 test('unpinning one early review preserves a pending reveal and reviews already due',()=>{
-  let s=rate(rate(rate(base,first,3,day(0,8)),second,3,day(-2)),third,3,day(-3));
+  let s=rate(rate(rate(base,first,3,day(0,8)),second,1,day(-2)),third,1,day(-3));
   s=pin(pin(pin(s,first),second),third);
   const [review]=beginSession(s,[],'review',now);
   assert.deepEqual(review.items.map(item=>item.id),[third,second,first]);
@@ -116,7 +116,7 @@ test('answers consume priority and undo restores the exact rank, due date and hi
     const answer=rate(queued,third);
     const eventId=answer.events.at(-1).id;
     assert.equal(Object.hasOwn(find(answer,third),'priorityAt'),false);
-    assert.equal(find(answer,third).schedule.due,day(start===base?1:3));
+    assert.equal(find(answer,third).schedule.due,preview(queued,find(queued,third),now)[3].due);
     const corrected=reduce(roundtrip(answer),{type:'regrade',id:third,eventId,grade:1},now);
     assert.equal(find(corrected,third).priorityAt,undefined);
     assert.equal(find(corrected,third).schedule.due,day(1));
@@ -144,18 +144,24 @@ test('familiar and mastered cards stay out until restored, including a replaced 
     assert.deepEqual(find(restored,first),find(active,first));
     assert.deepEqual(restored.events,[]);
   }
+  // A legacy graduated record remains excluded. Existing FSRS cards do
+  // not graduate just because five successful ratings were made.
   let s=base;
   for (const d of [-25,-24,-21,-14]) s=rate(s,first,3,day(d));
   s=pin(s,first);
   const done=rate(s,first);
-  assert.equal(status(find(done,first)),'graduated');
-  assert.throws(()=>pin(done,first),/恢复/);
+  assert.equal(status(find(done,first)),'learning');
   assert.equal(find(done,first).priorityAt,undefined);
   assert.deepEqual(find(reduce(roundtrip(done),{type:'undo',id:first}),first),find(s,first));
+  const legacy=structuredClone(done);
+  const card=find(legacy,first);card.schedule={kind:'steps',level:4,due:null,reps:5,lastReview:now};card.graduatedAt=now;
+  assert.equal(status(find(legacy,first)),'graduated');
+  assert.throws(()=>pin(legacy,first),/恢复/);
+  assert.ok(!ids(legacy,'review').includes(first));
 });
 
 test('priority leaves revealed and parked groups intact across a restart and leads the next group',()=>{
-  let s=rate(base,third,3,day(-1));
+  let s=rate(base,third,1,day(-1));
   const [review]=beginSession(s,[],'review',now);
   let [learn]=beginSession(s,[],'learn',now);
   s=rate(s,learn.items[0].id);

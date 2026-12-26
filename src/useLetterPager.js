@@ -4,15 +4,15 @@ import {pageTouch,newSwipe,trackSwipe,distance,liftDistance} from './pageSwipe';
 
 // The letter is nested inside the home's pull-to-search responder. Only
 // claim a horizontal movement. A tap and a downward pull stay unclaimed.
-export function useLetterPager({active,reader,lessMotion},onTurn){
-  const [at,move]=useState(0);
+export function useLetterPager({active,reader,lessMotion,initialAt=0},onTurn){
+  const [at,move]=useState(initialAt);
   const [width,measure]=useState(0);
   const stride=width+12;
   const shift=useRef(new Animated.Value(0)).current;
   const latest=useRef(null),pending=useRef(0);
   function rest(from){
     shift.stopAnimation();
-    if(lessMotion||Math.abs(from)<.5){shift.setValue(0);return;}
+    if(!active||reader||lessMotion||Math.abs(from)<.5){shift.setValue(0);return;}
     shift.setValue(from);
     Animated.timing(shift,{toValue:0,duration:105+Math.round(105*Math.min(1,Math.abs(from)/stride)),
       easing:Easing.out(Easing.cubic),useNativeDriver:Platform.OS!=='web'}).start();
@@ -31,11 +31,12 @@ export function useLetterPager({active,reader,lessMotion},onTurn){
     return ()=>shift.stopAnimation();
   },[at,width,active,lessMotion,shift]);
 
-  const {handlers,tap}=useMemo(()=>{
+  const {handlers,tap,clearGesture}=useMemo(()=>{
     let touch=null,drag=null,startTime=0,first=0;
     const stamp=e=>e.nativeEvent.timestamp??e.timeStamp??performance.now();
     function sample(dx,e,vx){
-      const {lessMotion,stride}=latest.current;
+      const {active,reader,lessMotion,stride}=latest.current;
+      if(!active||reader||!drag)return;
       trackSwipe(drag,dx,stamp(e),vx);
       drag.shown=lessMotion?0:Math.max(-stride,Math.min(stride,dx));
       shift.setValue(drag.shown);
@@ -50,7 +51,7 @@ export function useLetterPager({active,reader,lessMotion},onTurn){
     }
     const pan=PanResponder.create({
       onStartShouldSetPanResponderCapture:(e,g)=>{
-        if(drag||g.numberActiveTouches>1){finish(true);return false;}
+        if(!latest.current.active||latest.current.reader||drag||g.numberActiveTouches>1){finish(true);return false;}
         touch=pageTouch(e.nativeEvent,0);
         startTime=stamp(e);
         return false;
@@ -61,6 +62,7 @@ export function useLetterPager({active,reader,lessMotion},onTurn){
         return first!=null;
       },
       onPanResponderGrant:(e,g)=>{
+        if(!latest.current.active||latest.current.reader||!touch)return;
         shift.stopAnimation();
         drag=newSwipe(0,latest.current.stride,startTime);
         sample(first,e,g.vx);
@@ -90,9 +92,10 @@ export function useLetterPager({active,reader,lessMotion},onTurn){
     };
     const onTouchCancel=()=>finish(true);
     // On iOS a child's Pressable may receive the release before our raw
-    // touch-end. A coalesced swipe must never also reveal the answer.
-    const tap=fn=>e=>{if(!drag&&!touch?.flick(e?.nativeEvent))fn();};
-    return {handlers:{...pan,onTouchEnd,onTouchCancel},tap};
+    // touch-end. A coalesced swipe must never also trigger a letter action.
+    const tap=fn=>e=>{if(latest.current.active&&!drag&&!touch?.flick(e?.nativeEvent))fn();};
+    return {handlers:{...pan,onTouchEnd,onTouchCancel},tap,clearGesture:()=>{touch=drag=null;first=0;}};
   },[shift]);
+  useLayoutEffect(()=>{if(!active||reader)clearGesture();},[active,reader,clearGesture]);
   return {at,width,stride,shift,turn,handlers,measure,tap};
 }

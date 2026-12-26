@@ -1,8 +1,9 @@
-import React,{memo,useEffect,useMemo,useRef,useState} from 'react';
+import React,{memo,useEffect,useMemo,useRef} from 'react';
 import {Animated,Easing,Platform,StyleSheet,View,useWindowDimensions} from 'react-native';
 import Svg,{Path} from 'react-native-svg';
 import {Image} from 'expo-image';
-import {particlesFor,pixelField} from './particleMotion';
+import {particlesFor,pixelField,filmLayout} from './particleMotion';
+import films from './festivalFilms';
 
 const strips={
   skiff:require('../assets/festivals/live/skiff.png'),
@@ -42,6 +43,8 @@ const sprites={
   glint:['...w...','...w...','..qwq..','wwwwwww','..qwq..','...w...','...w...'],
   snow:['..w..','.qwq.','wwwww','.qwq.','..w..'],
   frost:['.w.','www','.q.'],
+  paw:['....ss.','ss...w.','.w.....'],
+  breath:['..w....','.www...','wwwww.w','.ww..ww'],
   flash:['....g....','.g..w..g.','..gwwwg..','..wwwww..','gwwwwwwwg','..wwwww..','..gwwwg..','.g..w..g.','....g....'],
 };
 
@@ -75,6 +78,10 @@ for(const [kind,width,height,radius,origin,spokes] of bursts){
     }
   });
 }
+
+sprites.flurry=pattern(56,42,put=>{
+  for(const [x,y] of [[4,17],[13,3],[23,36],[31,12],[39,28],[48,7],[52,40],[15,25]])put(x,y,'w');
+});
 
 sprites.star=pattern(15,15,put=>{
   for(let i=-7;i<=7;i++) {
@@ -115,7 +122,7 @@ function compile(rows) {
   return {viewBox:'0 0 '+rows[0].length+' '+rows.length,paths:Object.entries(paths)};
 }
 const compiled=Object.fromEntries(Object.entries(sprites).map(([key,rows])=>[key,compile(rows)]));
-const colors=dark=>({w:'#fffef5',g:dark?'#ffdf6e':'#ffb930',a:dark?'#ff9153':'#ed5c2c',
+const colors=dark=>({w:'#fffef5',s:dark?'#274673':'#6387ae',g:dark?'#ffdf6e':'#ffb930',a:dark?'#ff9153':'#ed5c2c',
   p:dark?'#ff7278':'#bd2a4a',r:dark?'#ffb43d':'#bc681c',q:dark?'#8bfbf8':'#80def4'});
 
 function Detail({kind,dark}) {
@@ -145,15 +152,34 @@ function actorStyle(clock,inputRange,{kind,frames,width,height,count}){
   // discrete cells. There is no image source swap or per-frame JS work.
   /** @type {any[]} */
   const transform=[{translateX:field('x')},{translateY:field('y')}];
-  if(kind==='carp')transform.push({rotate:field('angle','deg')});
+  if(frames.some(f=>f.angle!==0))transform.push({rotate:field('angle','deg')});
   const shift=pixelField(clock,frames.map(f=>({u:-f.cell*width})),'u');
   return {kind,box:{width,height,opacity:field('opacity'),transform},
     strip:{width:width*count,height,transform:[{translateX:shift}]}};
 }
 
-function Particles({id,dark,top,active=true}) {
+// Only the little patches of paint that change are animated. The mask is
+// local to the image, under the reading wash and behind foreground snow.
+function Film({id,dark,top,clock}){
+  const {width,height}=useWindowDimensions();
+  const clips=useMemo(()=>(films[id]?.[dark?1:0]||[]).map(clip=>{
+    const {box,sheet,frames}=filmLayout(clip,{width,height},top);
+    return {source:clip.source,box,strip:{...sheet,transform:[
+      {translateX:pixelField(clock,frames,'x')},{translateY:pixelField(clock,frames,'y')},
+    ]}};
+  }),[clock,id,dark,top,width,height]);
+  return <>{clips.map(({box,strip,source},i)=>
+    <View key={id+i} pointerEvents="none" style={[styles.sprite,styles.mask,box]}>
+      <Animated.View style={[styles.sprite,strip]}>
+        <Image source={source} transition={0} contentFit="fill" cachePolicy="disk"
+          allowDownscaling={false} accessible={false} style={StyleSheet.absoluteFill}/>
+      </Animated.View>
+    </View>)}</>;
+}
+export const FestivalFilm=memo(Film);
+
+function Particles({id,dark,top,active=true,clock}) {
   const {width,height,fontScale}=useWindowDimensions();
-  const [clock]=useState(()=>new Animated.Value(0));
   const paused=useRef(0);
   const plan=useMemo(()=>{
     const spec=particlesFor(id,{width,height,fontScale},top);

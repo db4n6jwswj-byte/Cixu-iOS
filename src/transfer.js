@@ -75,10 +75,10 @@ async function saveFile(filename,text,mimeType) {
   await sharing.shareAsync(target.uri,{mimeType});
 }
 
-function exportBackup(state) {
+function exportBackup(state, label='词序备份') {
   const today = new Date();
   const date = [today.getFullYear(),String(today.getMonth()+1).padStart(2,'0'),String(today.getDate()).padStart(2,'0')].join('-');
-  return saveFile('词序备份-'+date+'.json',JSON.stringify(backupOf(state)),'application/json');
+  return saveFile(label+'-'+date+'.json',JSON.stringify(backupOf(state)),'application/json');
 }
 function exportTemplate() {
   return saveFile('词序-词库模板.csv','\uFEFF单词,释义,音标,例句,例句译文\r\nrecall,回忆；想起,/rɪˈkɔːl/,The witness could recall the route the car had taken but not its number plate.,目击者记得汽车经过的路线，却想不起车牌号。\r\n','text/csv');

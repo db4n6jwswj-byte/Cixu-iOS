@@ -154,7 +154,7 @@ test('scene, picker and quiet backgrounds use the correct image and stay aligned
   const {sceneFrame}=require('../src/festivalFrame');
   const viewport={height:852,width:393,fontScale:1};
   const drawn=[];
-  const mocks={'react-native':{StyleSheet:{absoluteFill:{}},View:({children})=>children,useWindowDimensions:()=>viewport},
+  const mocks={'react-native':{Animated:{View:({children})=>children},StyleSheet:{absoluteFill:{}},View:({children})=>children,useWindowDimensions:()=>viewport},
     'expo-image':{Image:props=>{drawn.push(props);return null;}},
     './festivalPolicy':{festivals},'./festivalFrame':{sceneFrame},'./GlassField':{Wash:()=>null}};
   const plates=festivals.map(({id})=>({dragon:'river',christmas:'winter'})[id]||id);
@@ -347,13 +347,14 @@ test('only visible home runs the single non-blocking native clock, stopped on cl
   const live=Object.fromEntries(Object.keys(require('../src/festivalActors').actors)
     .map(name=>['../assets/festivals/live/'+name+'.png',name]));
   const layers=loadJsx('FestivalParticles',{
+    './festivalFilms':{},
     ...live,'expo-image':{Image:()=>null},
     react:{...React,useEffect:fn=>effects.push(fn)},'react-native':native,
     'react-native-svg':{__esModule:true,default:'svg',Path:'path'},'./particleMotion':require('../src/particleMotion'),
   });
   const {FestivalBackground,FestivalMotionContext}=loadJsx('seasonal',{
     './sceneCatalog':require('../src/sceneCatalog'),
-    'react-native':native,'./festivalPolicy':{festivals,festivalFor},'./preferences':{},
+    'react-native':native,'./festivalPolicy':{festivals,festivalFor},'./festivalSelection':require('../src/festivalSelection'),'./preferences':{},
     './FestivalParticles':layers,'./Festival':{FestivalScene:()=>null},
   });
   function render(visible,home,settings={}) {
@@ -407,6 +408,91 @@ test('both rose canes run from the envelope into the tied bouquet',()=>{
     }
   }
 });
+function filmCatalog(){
+  const file=require.resolve('../src/festivalFilms');
+  const target={exports:{}};
+  new Function('module','require',require('node:fs').readFileSync(file,'utf8'))(target,path=>require.resolve(path));
+  return target.exports;
+}
+test('every festival animates the actual print, with matching day/night sheets, bounded textures and a closed loop',()=>{
+  const {filmLayout}=require('../src/particleMotion');
+  const {scripts}=require('../scripts/render-film.cjs');
+  const catalog=filmCatalog();
+  const ids=festivals.map(f=>f.id).sort();
+  assert.deepEqual(Object.keys(catalog).sort(),ids);
+  for(const id of ids)for(const mode of [0,1]){
+    const clips=catalog[id][mode];
+    assert.ok(clips.length&&clips.length===scripts[id].length);
+    let pixels=0;
+    for(const [j,clip] of clips.entries()){
+      const {w,h,count,repeats,cols,source}=clip;
+      const [cue,n,r]=scripts[id][j];
+      assert.ok(source.endsWith(id+'-'+cue+(mode?'-night':'-day')+'.png'));
+      assert.equal(count,n);assert.equal(repeats,r);
+      const png=require('node:fs').readFileSync(source);
+      const width=png.readUInt32BE(16),height=png.readUInt32BE(20);
+      const scale=width/(cols*w);
+      assert.ok(Number.isInteger(scale)&&scale>=2);
+      assert.equal(height,Math.ceil(count/cols)*h*scale);
+      pixels+=width*height;
+      for(const [sw,sh,top] of [[320,568,20],[393,852,59],[768,1024,24]]){
+        const {frames,box,sheet}=filmLayout(clip,{width:sw,height:sh},top);
+        assert.deepEqual(frames[0],frames.at(-1));
+        const visited=new Set();
+        for(const [tick,{x,y}] of frames.entries()){
+          const col=Math.round(-x/box.width),row=Math.round(-y/box.height);
+          assert.ok(Math.abs(x+col*box.width)<.0001&&Math.abs(y+row*box.height)<.0001);
+          assert.ok(box.width-x<=sheet.width+.0001&&box.height-y<=sheet.height+.0001);
+          const cell=row*cols+col;
+          assert.equal(cell,Math.floor(tick*count*repeats/(frames.length-1))%count);
+          visited.add(cell);
+        }
+        assert.equal(visited.size,count);
+      }
+    }
+    assert.ok(pixels<=4600000,id+' texture budget');
+  }
+});
+
+test('the window light, cat and smoke composite back onto the exact winter print without stray pixels',()=>{
+  const {PNG}=require('pngjs'),{draw}=require('../scripts/render-film.cjs');
+  const catalog=filmCatalog(),id='christmas',base=draw(id,true,'',0);
+  for(const [index,cue] of ['aurora','hearth'].entries()){
+    const {w,h,x,y,count,cols,source}=catalog[id][1][index];
+    const {width,data}=PNG.sync.read(require('node:fs').readFileSync(source));
+    const scale=width/(w*cols),seen=new Set();
+    for(const cell of [0,Math.floor(count*.37),count-1]){
+      const rows=draw(id,true,cue,cell/count);
+      const left=cell%cols*w,top=Math.floor(cell/cols)*h;
+      let painted=0;
+      for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+        const a=x+i,b=y+j;
+        const color=rows[b]?.[a];
+        const pixel=data.readUInt32BE(4*scale*((top+j)*width+left+i));
+        assert.equal(pixel,color===base[b]?.[a]?0:parseInt(color.slice(1),16)*256+255);
+        if(pixel)painted++;
+      }
+      seen.add(painted);
+    }
+    assert.ok(seen.size>1);
+  }
+});
+test('the fox leaves stationary tracks on landing, never while it waits',()=>{
+  const {fox}=require('../src/festivalActors');
+  const {near}=particlesFor('christmas',{width:400,height:848},0);
+  const tracks=near.filter(t=>t.kind==='paw');
+  assert.ok(tracks.length>=6);
+  for(const {frames,width} of tracks){
+    const tick=frames.findIndex((f,i)=>f.opacity===0&&frames[i+1]?.opacity>0);
+    const [x,,cell]=fox(tick);
+    assert.ok(cell===0||cell===6);
+    const mark=(frames[tick].x+width/2-1)/2;
+    assert.ok(Math.abs(mark-x-(cell===0?-9:8))<=.5);
+    assert.equal(new Set(frames.map(f=>f.x+','+f.y)).size,1);
+    assert.deepEqual(frames.at(-1),frames[0]);
+  }
+});
+
 test('the harbour skiffs stay in the water during the full animation',()=>{
   for(const id of ['father','labor']){
     const {actors}=particlesFor(id,{width:200,height:424,fontScale:1},0);
@@ -467,6 +553,48 @@ test('new day and night prints match the offline artwork and use different scene
     for(let y=0;y<424;y++)for(let x=0;x<200;x++){
       const pixel=src.data.readUInt32BE((y*200+x)*4);
       assert.equal(pixel,dest.data.readUInt32BE((y*7200+x*6)*4),name);
+    }
+  }
+});
+
+test('gallery uses six distinct pixel landscapes, covers each screen and stays on an integer grid',()=>{
+  const {galleryRegion,galleryPixels,landscapes}=require('../src/galleryPixels');
+  const regions=[0,1,2,3].map(i=>galleryRegion('festival',i)).concat(galleryRegion('play',0),galleryRegion('quiet',0));
+  assert.deepEqual(regions,[0,1,2,3,4,5]);
+  assert.equal(landscapes.length,6);
+  assert.equal(galleryPixels(0,0,0),null);
+  for(const [width,height] of [[320,568],[393,852],[1024,1366]]){
+    const distinct=new Set();
+    for(const region of regions){
+      const picture=galleryPixels(width,height,region);
+      assert.ok(picture.width>=width&&picture.height>=height);
+      assert.equal(picture.lights.length,2);
+      const [, ,w,h]=picture.box.split(' ').map(Number);
+      assert.ok(w<=206&&h<=460);
+      const encoded=Object.values(picture.paths).join('');
+      assert.doesNotMatch(encoded,/NaN|undefined|\./);
+      const area=[...encoded.matchAll(/h(\d+)v1/g)].reduce((sum,m)=>sum+Number(m[1]),0);
+      assert.equal(area,w*h);
+      distinct.add(encoded);
+    }
+    assert.equal(distinct.size,6);
+  }
+  assert.deepEqual(galleryPixels(393,852,2),galleryPixels(393,852,2));
+});
+
+test('gallery body maintains readable text across all festival backgrounds in light and dark',()=>{
+  const {galleryPalette}=require('../src/galleryPixels');
+  const {contrast}=require('../src/glassPalette');
+  for(const festival of require('../src/festivalPolicy').festivals)for(const dark of [true,false]){
+    const t={...festival[dark?'dark':'light'],dark};
+    for(let region=0;region<6;region++){
+      const colors=galleryPalette(t,region);
+      for(const [key,color] of Object.entries(colors)){
+        assert.match(color,/^#[\da-f]{6}$/i);
+        if(+key>=32&&+key<64)continue;
+        for(const ink of [t.ink,t.muted,t.accent])
+          assert.ok(contrast(color,ink)+.001>=Math.min(4.5,contrast(t.paper,ink)),festival.id+' '+color+' '+ink);
+      }
     }
   }
 });

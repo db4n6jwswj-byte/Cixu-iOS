@@ -2,9 +2,19 @@
 const {normalize,spellingKey}=require('./exampleWords');
 const {guideFor,guideExamples,studyRecord}=require('./readingGuide');
 const {dayAlbum,dayRows,localDay}=require('./dayCardsData');
+const {latestActualAnswers}=require('./learningIndex');
+const {formatFor,isOral}=require('./practiceFormats');
+const {recallMeaning,inflectionPrompt,particlePrompt,contains}=require('./practicePrompts');
 const book=require('./readingBook');
 const beijing=new Set(book.paperIndex.flatMap((p,i)=>p.group==='real'&&/^\d{4}-beijing$/.test(p.id)?[i]:[]));
-const identity=c=>c.id+'\t'+normalize(c.word);
+const legacyIdentity=c=>c.id+'\t'+normalize(c.word);
+// The old delimiter key is unambiguous for ordinary IDs. Imported opaque IDs
+// or words containing a tab need structured encoding; never rename user IDs.
+const identity=c=>c.id.includes('\t')||normalize(c.word).includes('\t')?'v2:'+JSON.stringify([c.id,normalize(c.word)]):legacyIdentity(c);
+// A delimiter key containing multiple tabs cannot be proven unambiguous
+// historically even when only one matching card remains after deletions.
+// Retain such old raw markers but never infer an owner; fresh answers use v2.
+function isMissed(errors,card,_cards){return errors.has(identity(card));}
 const key=s=>normalize(s).replace(/\s+/g,' ');
 const answerKey=s=>spellingKey(s).replace(/\s+/g,' ');
 const pos=c=>c.meaning?.match(/^([a-z]+)\./i)?.[1]||'';
@@ -18,15 +28,7 @@ function mix(items,random=Math.random) {
 }
 // Practice mistakes have their own source. Only a formal learning or review
 // answer changes which words go first, as in the daily reader.
-function latestAnswers(state,now) {
-  const last=new Map();
-  for(const e of state.events){
-    if(!Number.isFinite(e.time)||e.time>now)continue;
-    const previous=last.get(e.cardId);
-    if(!previous||e.time>=previous.time)last.set(e.cardId,e);
-  }
-  return last;
-}
+function latestAnswers(state,now){return latestActualAnswers(state.events,now);}
 function priorityIds(state,_missed,now=Date.now()){
   const last=latestAnswers(state,now);
   return new Set(state.cards.filter(c=>(!state.homeDeck||c.deck===state.homeDeck)&&
@@ -35,14 +37,16 @@ function priorityIds(state,_missed,now=Date.now()){
 function sources(state,missed,now=Date.now()) {
   const errors=new Set(missed);
   const last=latestAnswers(state,now);
-  const groups={today:[],days3:[],days7:[],days30:[],all:[],paper:[],priority:[],missed:[],learned:[]};
+  const groups={today:[],days3:[],days7:[],days30:[],all:[],paper:[],priority:[],missed:[],practiceMissed:[],learned:[]};
   for(const card of state.cards){
     if(state.homeDeck&&card.deck!==state.homeDeck) continue;
     groups.all.push(card);
     const stock=studyRecord(card.word);
     if (stock?.papers?.some(i=>beijing.has(i)&&!stock.choicesOnly?.includes(i))) groups.paper.push(card);
     if (card.priorityAt) groups.priority.push(card);
-    if (errors.has(identity(card))||last.get(card.id)?.grade===1&&!card.familiar) groups.missed.push(card);
+    const practiceMiss=isMissed(errors,card,state.cards);
+    if (practiceMiss)groups.practiceMissed.push(card);
+    if (practiceMiss||last.get(card.id)?.grade===1&&!card.familiar) groups.missed.push(card);
     if (card.schedule||card.graduatedAt||card.familiar) groups.learned.push(card);
   }
   // Include today in every window. Civil dates can span 23 or 25 hours.
@@ -93,12 +97,15 @@ function mask(line,word) {
   });
   return found?result:'';
 }
-function example(card,random) {
+function exampleRows(card,random) {
   const {studyExamples}=require('./dictionary');
-  return mix(guideExamples(card,studyExamples(card),false),random).find(r=>!!r.zh&&!!mask(r.en,card.word));
+  return mix(guideExamples(card,studyExamples(card),false),random);
+}
+function example(card,random) {
+  return exampleRows(card,random).find(r=>!!r.zh&&!!mask(r.en,card.word));
 }
 function makeRound(cards,mode,length,random=Math.random,priority=undefined) {
-  if(!(length>0))return [];
+  if(!(length>0)||!formatFor(mode))return [];
   const selected=new Map();
   const list=mix(cards,random);
   // Shuffle once, then partition. Keep distractors drawn from the original
@@ -108,20 +115,41 @@ function makeRound(cards,mode,length,random=Math.random,priority=undefined) {
   for(const card of ordered) {
     const id=answerKey(card.word);
     if(selected.has(id)||!id)continue;
-    let line='',translation='',prompt='',answer=card.word;
-    if(mode==='pairs'){
+    let line='',translation='',prompt='',answer=card.word,contextZh='',sense='';
+    if(mode==='inflect'||mode==='particle'){
+      const gap=mode==='inflect'?
+        inflectionPrompt(card,exampleRows(card,random)):
+        particlePrompt(card,mix(guideFor(card.word)?.patterns||[],random));
+      if(gap)selected.set(id,{card,answer,mode,...gap});
+      if(selected.size>=length)break;
+      continue;
+    }else if(mode==='recall'){
+      translation=recallMeaning(card);
+      if(!translation)continue;
+      // A masked context is an optional hint. A personal card with just a
+      // meaning must also be usable without a dictionary or sound.
+      if(card.example||card.examples?.length||card.inNotebook||studyRecord(card.word)?.id===card.id){
+        const row=example(card,random);
+        if(row&&!row.en.includes('______')){
+          const cue=mask(row.en,card.word);
+          if(!contains(cue,card.word)){line=row.en;prompt=cue;contextZh=row.zh;sense=row.sense;}
+        }
+      }
+    }else if(mode==='pairs'){
       const candidates=mix(guideFor(card.word)?.patterns||[],random);
       const pair=candidates.find(p=>mask(p[0],card.word));
       if(!pair)continue;
       [line,translation]=pair;
       prompt=mask(line,card.word);
-    }else if(mode==='context'||mode==='repeat'){
+    }else if(mode==='context'||isOral(mode)){
       const row=example(card,random);
       if(!row)continue;
       line=row.en;translation=row.zh;
-      prompt=mode==='repeat'?line:mask(line,card.word);
+      if(mode==='context')sense=row.sense;
+      prompt=mode==='context'?mask(line,card.word):mode==='blind'?'':line;
     }
-    selected.set(id,{card,answer,line,prompt,translation,mode});
+    selected.set(id,{card,answer,line,prompt,translation,mode,...(contextZh?{contextZh}:{}),
+      ...(typeof sense==='string'&&sense?{sense}:{})});
     if(selected.size>=length) break;
   }
   const group=[...selected.values()];
@@ -150,14 +178,29 @@ function makeRound(cards,mode,length,random=Math.random,priority=undefined) {
     }
     const choices=mix([...near,...other].slice(0,3).concat(q.answer),random);
     q.choices=choices.length>1?choices:null;
+    if(q.choices)q.choiceIds=q.choices.map(word=>options.get(answerKey(word)).card.id);
   }
   return group;
+}
+// Revisit the actual missed material, even if a word has several meanings.
+// A single wrong choice must not turn into a different, free-text exercise.
+function retryRound(session,cards,random=Math.random){
+  const ids=new Set(cards.map(c=>c.id));
+  const questions=mix(session.questions.filter(q=>ids.has(q.card.id)),random);
+  if(questions.length>1&&questions[0]===session.questions.at(-1))questions.push(questions.shift());
+  return questions.map(q=>{
+    if(!q.choices)return {...q};
+    const order=mix(q.choices.map((_,i)=>i),random);
+    const old=q.choices.findIndex(word=>answerMatches(word,q.answer));
+    if(order[old]===old)order.push(order.shift());
+    return {...q,choices:order.map(i=>q.choices[i]),...(q.choiceIds?{choiceIds:order.map(i=>q.choiceIds[i])}:{})};
+  });
 }
 function answerMatches(word,input) {
   const entered=answerKey(input);
   return !!entered&&answerKey(word)===entered;
 }
-function revisedMisses(previous,card,ok) {
+function revisedMisses(previous,card,ok,cards=undefined) {
   const id=identity(card);
   const saved=previous.filter(k=>k!==id);
   if (!ok)saved.push(id);
@@ -169,17 +212,20 @@ function resumePractice(session,cards,deck) {
   if(!session)return null;
   const live=new Map(cards.map(card=>[card.id,card]));
   const questions=[],trials=[];
-  let pos=0,result=null,typed='';
+  let pos=0,result=null,typed='',hint=false,contextHint=false;
   session.questions.forEach((q,i)=>{
     const card=live.get(q.card.id);
-    if(!card||deck&&card.deck!==deck||card.word!==q.answer)return;
+    if(!card||deck&&card.deck!==deck||card.word!==q.answer||q.card.dailyTemporary===true&&card.dailyTemporary!==true)return;
     questions.push({...q,card});
     if(i<session.pos)pos++;
     if(session.trials[i])trials.push({...session.trials[i],card});
-    if(i===session.pos){result=session.result;typed=session.typed||'';}
+    if(i===session.pos){result=session.result;typed=session.typed||'';hint=!!session.hint;contextHint=!!session.contextHint;}
   });
   if(!questions.length)return null;
-  return {...session,questions,trials,pos,result,typed};
+  const resumed={...session,questions,trials,pos,result,typed};
+  if('hint' in session)resumed.hint=hint;
+  if('contextHint' in session)resumed.contextHint=contextHint;
+  return resumed;
 }
 function readMistakes(read){
   try {
@@ -201,4 +247,4 @@ function puzzles(word,random=Math.random){
     return [{en,zh,bag,answer,parts,slots}];
   });
 }
-module.exports={makeRound,sources,priorityIds,answerMatches,mask,revisedMisses,resumePractice,readMistakes,puzzles};
+module.exports={makeRound,retryRound,sources,priorityIds,answerMatches,mask,revisedMisses,resumePractice,readMistakes,puzzles};
