@@ -65,7 +65,9 @@ npm run export:ios
 
 首次切换到分包版本会下载这些资源。之后，客户端可复用哈希相同的本地文件。代码差量补丁由更新服务器按版本提供。设置里的资源变化数按清单比较，实际流量还取决于本机缓存。运行 `node --test tests/updatePacks.cjs` 可以验证压缩数据与源文件的一致性。
 
-节日场景的源文件在 `src/festivals/`。修改后运行 `node scripts/render-festivals.cjs` 重新生成日夜底图和前景动画帧。动画与场景共用 200 × 424 像素网格，位置和时序见 `src/particleMotion.js` 与 `src/festivalActors.js`。
+在节日首页轻点风景，学习文字和导航会一起淡出。再点任意位置回到原来的单词。轻点单词可收展例句，学习按钮保持原位。
+
+节日场景的源文件在 `src/festivals/`。修改画稿后依次运行 `node scripts/render-festivals.cjs` 和 `node scripts/render-film.cjs`，重新生成日夜底图、前景角色和局部动画。动画与场景共用 200 × 424 像素网格，位置和时序见 `src/particleMotion.js` 与 `src/festivalActors.js`。
 
 主题画廊的节日自动切换独立于手动选择。开启时仍可手选常规、任一节日或场景主题，保留当前外观直到下一新节日发生；关闭后不自动切换。详细规则及 32 种主题动效参见 [主题与动效](docs/theme-motion-refinement.md)。
 

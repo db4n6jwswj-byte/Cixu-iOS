@@ -55,9 +55,9 @@ function useTravel(reduced,disabled,active,recipe){
 // artwork and type) moves. No scale on bitmap glyphs or layout work per frame.
 /** @param {{t:any,label:string,hint?:string,disabled?:boolean,onPress:Function,
  * tone?:'action'|'control',tint?:string,compact?:boolean,style?:any,faceStyle?:any,
- * children:any,ownFeedback?:boolean}} props */
+ * children:any,ownFeedback?:boolean,bare?:boolean}} props */
 export function PixelKey({t,label,hint,disabled=false,onPress,tone='control',tint,
-  compact=false,style,faceStyle,children,ownFeedback=false}){
+  compact=false,style,faceStyle,children,ownFeedback=false,bare=false}){
   const active=useContext(MotionVisibilityContext);
   const recipe=themeMotion(t);
   const reduced=!movingAllowed(t,active);
@@ -96,12 +96,12 @@ export function PixelKey({t,label,hint,disabled=false,onPress,tone='control',tin
   return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityHint={hint}
     accessibilityState={{disabled}} disabled={disabled} style={style}
     onPressIn={contact} onPressOut={leave} onPress={commit}>
-    <PixelSurface {...shape} base/>
+    {!bare&&<PixelSurface {...shape} base/>}
     <Animated.View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
       style={[faceStyle,motion]}>
-      <PixelSurface {...shape}/>
+      {!bare&&<PixelSurface {...shape}/>}
       {typeof children==='function'?children(reduced?null:amount):children}
-      {!reduced&&!disabled&&<Animated.View pointerEvents="none" accessible={false}
+      {!bare&&!reduced&&!disabled&&<Animated.View pointerEvents="none" accessible={false}
         style={[{position:'absolute',width:18,height:5,opacity:glint,transform:[{translateX:glintShift}]},reflection]}>
         {[0,1,2].map(i=><Animated.View key={i} style={{position:'absolute',width:2,height:2,
           left:3+i*5,top:i===1?0:2,backgroundColor:'#fff',opacity:i===1?1:.62}}/>)}

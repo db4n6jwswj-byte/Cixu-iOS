@@ -5,17 +5,17 @@ import {Print} from './PracticeMark';
 
 // The same ink marks reappear on the postcard, record and open book.
 // The actions belong to the filtered list. A tap captures that exact list.
-function Inline({t,index,title,action,label}) {
+function Inline({t,index,title,action,label,iconOnly=false}) {
   return <Pressable accessibilityRole="button" accessibilityLabel={label}
-    style={({pressed})=>[s.link,pressed&&pressedText]} onPress={action}>
+    style={({pressed})=>[s.link,iconOnly&&{width:44,justifyContent:'center'},pressed&&pressedText]} onPress={action}>
     <Print index={index} size={22} color={t.accent}/>
-    <Label maxFontSizeMultiplier={index===0?1.35:undefined} style={[s.text,{color:t.accent}]}>{title}</Label>
+    {!iconOnly&&<Label maxFontSizeMultiplier={index===0?1.35:undefined} style={[s.text,{color:t.accent}]}>{title}</Label>}
   </Pressable>;
 }
-export function TodayLink({t,onDaily}) {
+export function TodayLink({t,onDaily,short=false,iconOnly=false}) {
   const {width,fontScale}=useWindowDimensions();
   const compact=width/fontScale<300;
-  return <Inline t={t} index={0} title={compact?'随手刷':'今日随手刷'} label="今日随手刷" action={()=>onDaily()}/>;
+  return <Inline t={t} index={0} title={compact||short?'随手刷':'今日随手刷'} iconOnly={iconOnly} label="今日随手刷" action={()=>onDaily()}/>;
 }
 // The spines carry the fraction of this deck left after filtering.
 // One shared animation for the whole shelf, independent of the recycled rows.

@@ -248,6 +248,11 @@ export function MainPages({route,setRoute,onSearch,...props}) {
       accessibilityElementsHidden={artOnly} importantForAccessibility={artOnly?'no-hide-descendants':'auto'}>
       <Dock route={route} onChoose={choose}/>
     </Animated.View>
+    {/* Keep the exit target above the entire dock, including during the fade.
+        Its children can otherwise intercept a tap even at zero opacity. */}
+    {artOnly&&<Pressable style={StyleSheet.absoluteFill} accessibilityViewIsModal
+      accessibilityRole="button" accessibilityLabel="返回学习首页"
+      onPress={()=>setViewing(null)} onAccessibilityEscape={()=>setViewing(null)}/>}
   </View>;
 }
 const styles=StyleSheet.create({

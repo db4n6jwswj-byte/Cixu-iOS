@@ -18,7 +18,9 @@ module.exports=function double9(p,dark){
   for(let i=0;i<6;i++){
     const x=137,y=56+7*i,w=6+i*1.25;
     rect(x-w*.63,y,w*1.26,8,red);
-    for(let j=-w*.56;j<w*.56;j+=3)rect(x+j,y+2,1,4,'#ffe08d');
+    const lit=p.cue==='pagoda'?.5+.5*Math.cos(2*Math.PI*p.time+i*.94):1;
+    for(let j=-w*.56;j<w*.56;j+=3)rect(x+j,y+2,1,4,p.cue==='pagoda'?mix('#8e4336','#fff1a9',lit):'#ffe08d');
+    if(p.cue==='pagoda')p.glow(x,y+3,w,4,'#ffac46',lit*.38);
     poly([[x-w-2,y-2],[x-w+1,y-1],[x,y-(i?4:8)],[x+w-1,y-1],[x+w+2,y-2],[x+w,y+1],[x-w,y+1]],ink);
     line(x-w,y+1,x+w,y+1,gilt);
   }

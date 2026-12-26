@@ -29,7 +29,9 @@ module.exports=function kitchen(p,dark){
   ellipse(84,100,14,3,ink);rect(81,82,6,19,ink);rect(82,82,2,18,gold);
   ellipse(84,80,13,5,ink);ellipse(84,78,14,3,gold);
   ellipse(84,78,12,2,wood);rect(84,72,1,7,ink);
-  poly([[84,75],[79,70],[80,66],[85,56],[85,64],[89,68],[88,72]],fire);
+  const breath=p.cue==='wick'?Math.sin(2*Math.PI*p.time)+.5*Math.cos(6*Math.PI*p.time):0;
+  poly([[84,75],[79,70],[80+breath,66],[85+3*breath,56+breath*3],[85+breath,64],[89,68],[88,72]],fire);
+  if(p.cue==='wick')glow(84,68,19,14,gold,.2-.1*breath);
   ellipse(84,70,3,4,gold);ellipse(84,71,2,3,light);
   // Folded strips and open scissors.
   poly([[3,95],[37,92],[85,117],[35,130]],red);

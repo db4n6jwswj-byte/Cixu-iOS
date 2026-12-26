@@ -1,7 +1,7 @@
 'use strict';
 
 // Each strip is made of whole, transparent cells: width, height, poses.
-const actors={fox:[40,21,11],carp:[30,40,8],lotus:[35,34,6],fly:[24,16,4],blossom:[13,13,8]};
+const actors={fox:[40,21,16],carp:[30,40,8],lotus:[35,34,6],fly:[24,16,4],blossom:[13,13,8]};
 for(const kind of ["skiff","wisp","leaf","butterfly","bat","plane","balloon","satellite","lantern","comet"])actors[kind]=[25,21,8];
 const lanes={
   newyear:['skiff',350,4],eve:['wisp',352,5],lantern:['lantern',351,7],qingming:['skiff',358,4],
@@ -14,16 +14,23 @@ const lanes={
 const turn=Math.PI*2;
 const wave=t=>Math.sin(turn*t);
 const smooth=t=>t*t*(3-2*t);
+// Keep a little momentum before landing. A full smoothstep would make
+// the paws run in place at either end of the path.
+const dash=t=>t-.32*wave(t)/turn;
+const listen=[8,8,14,10,10,10,14,8,15];
+const scent=[8,11,9,12,13,12,9,12,13,9,11,8,14,10,10,15];
+const foxStride=[0,-1,-2,-2,-1,0,1,1];
 function fox(i){
   // Keep the paws in the lane between the controls. The fox sniffs, runs,
   // then starts another pass only after the tail is completely offscreen.
-  const stride=j=>[0,-1,-2,-2,-1,0,1,1][j%8];
-  if(i<9)return [151,352,i<4?8:10];
-  if(i<35)return [151-87*(i-9)/26,352+stride(i-9),(i-9)%8];
-  if(i<51)return [64,352,i<38?8:i<46?9:10];
-  if(i<73)return [64-90*(i-51)/22,352+stride(i-51),(i-51)%8];
+  const stride=j=>foxStride[j%8];
+  if(i<9)return [151,352,listen[i]];
+  if(i<35)return [151-87*dash((i-9)/26),352+stride(i-9),(i-9)%8];
+  if(i<51)return [64,352,scent[i-35]];
+  if(i<73)return [64-90*dash((i-51)/22),352+stride(i-51),(i-51)%8];
   if(i<76)return [-26,352,0,0];
-  return [226-75*(i-76)/20,352+stride(i-76),(i-76)%8,i===76?0:1];
+  const t=(i-76)/20;
+  return [226-75*(t+.32*t*(1-t)),352+stride(i-76),(i-76)%8,i===76?0:1];
 }
 function foregroundFor(id,frame,inputRange){
   const list=[];
@@ -90,4 +97,4 @@ function foregroundFor(id,frame,inputRange){
   }
   return list;
 }
-module.exports={actors,foregroundFor};
+module.exports={actors,foregroundFor,fox,foxStride};

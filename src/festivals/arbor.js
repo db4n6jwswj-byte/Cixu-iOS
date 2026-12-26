@@ -25,7 +25,9 @@ module.exports=(p,dark)=>{
     line(25,60+i,45,48+i,i===1?shine:gold);
   }
   function blade(x,y,d,w,h){
-    const f=(a,b)=>[x+d*w*a,y-h*b];
+    // The stem stays rooted while the blade tips flex after a raindrop.
+    const wind=p.cue==='sprout'&&y<110?Math.sin(p.time*2*Math.PI+y*.09)+.45*Math.cos(p.time*4*Math.PI+y*.12):0;
+    const f=(a,b)=>[x+d*w*a+wind*a*a,y-h*b+wind*b*b*2.7*d];
     poly([f(0,0),f(.07,.5),f(.4,.86),f(1,1),f(.88,.36),f(.48,.04)],leaf[1]);
     poly([f(0,0),f(.07,.5),f(.4,.86),f(1,1),f(.53,.5)],leaf[2]);
     line(x,y,...f(1,1),leaf[3]);line(...f(.4,.4),...f(.36,.7),leaf[3]);
@@ -39,7 +41,9 @@ module.exports=(p,dark)=>{
   blade(109,69,-1,27,19);blade(111,65,1,20,24);blade(117,87,1,36,27);blade(119,98,-1,36,22);
   blade(119,104,1,27,15);
   for(const [x,y] of [[87,72],[148,92],[93,99],[169,72],[66,64]]){
-    ellipse(x,y,2,3,C('#50b6d9','#72e2dc'));dot(x-1,y-1,cream);
+    const drop=p.cue==='sprout'?(p.time+x*.13)%1:0;
+    const v=y+Math.round(14*drop**3);
+    ellipse(x,v,2*(1-drop**6),3*(1-drop**6),C('#50b6d9','#72e2dc'));dot(x-1,v-1,cream);
   }
   ellipse(114,126,59,11,soil);
   for(let i=0;i<180;i++){

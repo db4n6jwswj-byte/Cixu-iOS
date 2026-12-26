@@ -26,6 +26,9 @@ module.exports=(p,dark)=>{
   }
   tent(153,130,36);tent(10,132,23);
   const x=76,y=83;
+  // One quarter-turn returns to the same four car colours. The suspension
+  // points rotate with the spokes while the little cabins hang upright.
+  const angle=p.cue==='wheel'?p.time*Math.PI/2:0;
   function ring(r,c){
     let a=x+r,b=y;
     for(let i=1;i<=64;i++){
@@ -35,7 +38,7 @@ module.exports=(p,dark)=>{
   }
   ring(32,ink);ring(31,white);ring(26,ink);ring(25,yellow);
   for(let i=0;i<16;i++){
-    const a=i*Math.PI/8;
+    const a=i*Math.PI/8+angle;
     line(x,y,x+31*Math.cos(a),y+31*Math.sin(a),i%2?white:ink);
   }
   for(const d of [-1,1]){
@@ -43,7 +46,7 @@ module.exports=(p,dark)=>{
     line(x,y,x+19*d,126,white);
   }
   for(let i=0;i<16;i++){
-    const a=i*Math.PI/8,u=x+32*Math.cos(a),v=y+32*Math.sin(a),c=stripe[i%4];
+    const a=i*Math.PI/8+angle,u=x+32*Math.cos(a),v=y+32*Math.sin(a),c=stripe[i%4];
     rect(u-3,v-3,7,8,ink);rect(u-4,v-2,9,6,ink);rect(u-3,v-2,7,6,c);
     rect(u-2,v-1,5,3,'#fff6ab');dot(u,v+3,white);glow(u,v,7,7,sun,dark?.45:.14);
   }
@@ -60,7 +63,7 @@ module.exports=(p,dark)=>{
     dot(i,y,rose);dot(i,y+1,white);dot(i,y+5,ink);
   }
   for(let i=0;i<4;i++){
-    const u=96+i*10,y=359+Math.round(14*Math.sin((u+17)/22));
+    const u=p.cue==='coaster'?-42+252*p.time+i*10:96+i*10,y=359+Math.round(14*Math.sin((u+17)/22));
     ellipse(u,y-9,3,3,ink);rect(u-5,y-7,10,6,ink);rect(u-4,y-6,8,4,stripe[i]);dot(u,y-5,white);
   }
   for(let u=0;u<200;u+=16)leaves(u,397,16,13,shrubs);

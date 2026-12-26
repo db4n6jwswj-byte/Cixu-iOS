@@ -13,8 +13,25 @@ export function practicePlacement(kind,profile){
   if(kind==='verdantia')return 'edge';
   return 'trailing';
 }
-export function PracticeAdjacent({children,onPractice,placement='trailing',stack=false,theme,secondary=null}){
+export function PracticeAdjacent({children,onPractice,placement='trailing',stack=false,theme,secondary=null,festivalBar=false}){
   const {width,fontScale}=useWindowDimensions(),base=useTheme(),t=theme||base;
+  if(festivalBar){
+    // Only the primary queue needs a filled key. Keep each alternative
+    // separately tappable, even when the practice label gives way to its glyph.
+    const symbol=secondary&&(width<365||fontScale>1.15);
+    const practice=onPractice&&<PixelKey bare t={t} label="打开练习室" onPress={onPractice}
+      style={{width:symbol?44:68}} faceStyle={{minHeight:48,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:6}}>
+      <Glyph name="square.grid.2x2" size={symbol?22:17} color={t.ink}/>
+      {!symbol&&<Label maxFontSizeMultiplier={1.18} style={{fontSize:15,fontWeight:'500'}}>练习</Label>}
+    </PixelKey>;
+    const primary=<View style={{flex:1.24,minWidth:0}}>{children}</View>;
+    const alternate=secondary&&<View style={{flex:1,minWidth:0}}>{secondary}</View>;
+    return <View style={{flexDirection:placement==='leading'?'row-reverse':'row',alignItems:'center',gap:width<365?4:8}}>
+      {placement==='center'?practice:primary}
+      {placement==='center'?primary:alternate}
+      {placement==='center'?alternate:practice}
+    </View>;
+  }
   const roomy=practiceBeside(width,fontScale);
   const beside=!stack&&roomy&&(placement==='leading'||placement==='trailing');
   const standalone=roomy&&!stack&& !beside;

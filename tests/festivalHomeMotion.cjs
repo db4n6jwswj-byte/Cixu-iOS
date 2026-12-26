@@ -32,15 +32,35 @@ test('seven festival profiles use bounded distinct native feedback, no forced lo
  assert.match(source,/isInteraction:false/);assert.match(source,/return clear/);
  assert(!source.includes('Animated.loop'));
 });
+test('long pronunciations borrow space from the counts without adding a row or clipping a touch target',()=>{
+ const short={word:'sensitive',phonetic:'/ˈsensɪtɪv/'};
+ const long={word:'misconception',phonetic:'/ˌmɪskənˈsepʃən/'};
+ const compact={bodyWidth:272,fontScale:1,tiny:true,narrow:true,hasDay:true,fold:true,longCounts:false};
+ const regular={...compact,bodyWidth:333,narrow:false,tiny:false};
+ assert.ok(out.readingPlan({...regular,profile:'post',first:short}).alongside);
+ assert.ok(!out.readingPlan({...regular,profile:'post',first:short}).stack);
+ for(const profile of new Set(Object.values(profiles))){
+  const plan=out.readingPlan({...compact,profile,first:long});
+  assert.ok(!plan.alongside&&plan.iconOnly&&plan.stack,profile);
+  assert.ok(plan.soundWidth>=134&&plan.measure>=150,profile);
+  for(const config of [compact,regular])for(const first of [null,short,long])for(const hasDay of [false,true]){
+   const wide=out.readingPlan({...config,profile,first,hasDay,longCounts:true});
+   assert.ok(wide.stack&&wide.measure>110,profile);
+   assert.ok(wide.soundWidth>=44&&wide.soundWidth<=config.bodyWidth-98);
+  }
+ }
+});
 test('all 26 festival homes preserve learning and practice buttons on normal and compact large-text layouts',()=>{
  for(const f of festivals)for(const [width,height,fontScale] of [[393,852,1],[320,568,1.6]])for(const active of [true,false]){
   dimensions={width,height,fontScale};theme={...f.dark,festival:f,dark:true,top:20,bottom:20,lessMotion:!active,body:'System',serif:'Georgia',system:'System'};
   const noop=()=>{};
   const html=renderToStaticMarkup(React.createElement(motion.Provider,{value:active},React.createElement(out.FestivalHome,{
-   state:{cards:[]},first:{word:'cultivate',phonetic:''},onThemeLearn:noop,onPractice:noop,practicePosition:'trailing',example:React.createElement('span',null,'Example'),goal:5,learn:1,due:2,onRoute:noop,onDaily:noop,hasDay:false,onSpeak:noop,shortDate:'12月25日',primaryTitle:'开始学习',launch:noop,shift:new Value(0),room:height-180,header:60
+   state:{cards:[]},first:{word:'cultivate',phonetic:''},onThemeLearn:noop,onPractice:noop,practicePosition:'trailing',example:React.createElement('span',null,'Example'),goal:5,learn:1,due:2,onRoute:noop,onDaily:noop,hasDay:false,onSpeak:noop,shortDate:'12月25日',primaryTitle:'开始学习',launch:noop,shift:new Value(0)
   })));
   assert.equal((html.match(/aria-label="开始学习"/g)||[]).length,1,f.id);
   assert.equal((html.match(/aria-label="打开练习室"/g)||[]).length,1,f.id);
+  for(const label of ['欣赏像素动画','拆开节日小笺','查看今天的统计','cultivate，展开例句','朗读单词 cultivate'])
+   assert.equal(html.split('aria-label="'+label+'"').length,2,f.id+' '+label);
   assert(html.indexOf('cultivate')<html.indexOf('开始学习'));
   assert(html.includes('Example'));
  }

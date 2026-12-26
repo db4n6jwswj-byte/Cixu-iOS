@@ -215,19 +215,20 @@ const edge={
   christmas:'M10 0h3v5h3V2h3v4h-3v3h-3v1h5V8h3v2h3v3h-3v2h-3v-2h-5v2h3v3h3v3h-3v-3h-3v5h-3v-5H7v3H4v-3h3v-3h3v-2H5v2H2v-2H0v-3h2V8h3v2h5V9H7V6H4V3h3v3h3z',
 };
 
-export function FestivalAction({title,onPress,split=false,tiny=false}) {
+export function FestivalAction({title,caption=title,onPress,split=false,tiny=false,slim=false}) {
   const t=useTheme();
   const glyph=edge[t.festival.id],color=t.buttonInk;
   return <PixelKey t={t} label={title} onPress={onPress} tone="action" compact={tiny}
-    faceStyle={[s.primary,{flexDirection:'row',gap:tiny?6:11,paddingHorizontal:tiny?8:14},tiny&&{minHeight:48,paddingVertical:9}]}>
+    faceStyle={[s.primary,{flexDirection:'row',gap:tiny?6:11,paddingHorizontal:tiny?8:14},tiny&&{minHeight:48,paddingVertical:9},
+      slim&&{minHeight:48,paddingVertical:6,paddingHorizontal:6,gap:6}]}>
     {motion=><>
         {!(tiny&&split)&&<Animated.View pointerEvents="none" style={{transform:motion?[{translateX:Animated.multiply(motion,2)}]:[],
           opacity:motion?motion.interpolate({inputRange:[0,1],outputRange:[.74,1]}):.74}}>
-          <Svg width={18} height={18} viewBox="0 0 24 24" accessible={false}>
+          <Svg width={slim?15:18} height={slim?15:18} viewBox="0 0 24 24" accessible={false}>
             <Path fill={color} fillRule="evenodd" transform={!glyph?'translate(1 1) scale(1.5)':undefined} d={glyph||stampMark(t.festival.id)}/>
           </Svg>
         </Animated.View>}
-        <Label numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.35} style={{color,fontSize:tiny?15:17,flexShrink:1,letterSpacing:.3,fontWeight:'700',textAlign:'center'}}>{title}</Label>
+        <Label numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={slim?1.18:1.35} style={{color,fontSize:tiny?15:slim?16:17,flexShrink:1,letterSpacing:.3,fontWeight:'700',textAlign:'center'}}>{caption}</Label>
     </>}
   </PixelKey>;
 }
@@ -306,7 +307,7 @@ export function FestivalPicker({onClose,onPlay,memo}) {
       {tab!=='festival'?<SceneGallery dark={dark} quiet={tab==='quiet'} apply={tap} play={onPlay}/>:<>
       <Label style={[s.small,{color:t.muted,marginBottom:18}]}>
         {dark!==t.dark?(dark?'Night':'Day')+' preview. Saved themes follow your display settings.':
-          t.autoFestival?'当前主题会保留至下一新节日。轻点选择，长按预览。':'主题由你手动选择。轻点选择，长按预览；常规外观恢复壁纸。'}
+          t.autoFestival?'下个节日自动换景。长按预览，轻点首页风景可全屏欣赏。':'长按预览，轻点首页风景可全屏欣赏。选「常规外观」恢复壁纸。'}
       </Label>
       {today.length>1&&<View style={{flexDirection:'row',alignItems:'center',flexWrap:'wrap',gap:15,marginBottom:8}}>
         <Label style={{color:t.muted}}>今日同庆</Label>

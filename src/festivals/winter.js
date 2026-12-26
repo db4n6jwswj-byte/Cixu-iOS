@@ -10,12 +10,16 @@ module.exports=function winter(p,dark,live=false) {
   sky(dark?[[0,'#172c44'],[43,'#213f6f'],[72,'#4c7294'],[93,'#da9391'],[152,'#38517a']]:
     [[0,'#d6ebff'],[39,'#81bcda'],[74,'#b9dfee'],[93,'#ffd6be'],[152,'#eef5fb']]);
   // Folded aurora, with the bright lower edge breaking into fine vertical rays.
+  const breeze=p.cue==='aurora',phase=p.time*Math.PI*2;
   for(let x=0;x<200;x++){
-    const base=Math.round(41+Math.sin(x*.038)*11+Math.sin(x*.076+.5)*5);
-    const a=dark?.78:.53;
+    const lift=breeze?3*Math.sin(x*.043-phase)+1.6*Math.cos(x*.088+2*phase):0;
+    const base=Math.round(41+Math.sin(x*.038)*11+Math.sin(x*.076+.5)*5+lift);
+    const a=(dark?.78:.53)*(breeze?.96+.21*Math.cos(phase*2-x*.057):1);
     for(let j=-24;j<=6;j++){
       const y=base+j;
-      const t=a*(.74+.13*Math.sin(x*.5)+.09*Math.cos(x*1.44))*
+      if(y<0)continue;
+      const ray=breeze?x+1.8*Math.sin(x*.06+phase):x;
+      const t=a*(.74+.13*Math.sin(ray*.5)+.09*Math.cos(ray*1.44))*
         (1-Math.abs(j)/(j<0?25:7))**1.6;
       dot(x,y,mix(p.pixels[y][x],x<100?ice:dark?'#97a9fd':'#ece9fe',t));
     }
@@ -76,7 +80,19 @@ module.exports=function winter(p,dark,live=false) {
   ellipse(132,106,45,6,shade);
   // Timber walls, two roof pitches, chimney and a little arched porch.
   const timber=dark?'#633d45':'#995b51',plank=dark?'#935353':'#cb7961';
-  for(let i=0;i<7;i++){
+  // Puffs expand and lose their hard centres above the flue. A single
+  // shared breeze carries the taller wisps farther across the curtain.
+  if(breeze)for(let i=0;i<6;i++){
+    const age=(p.time*2+i/6)%1,wind=Math.sin(phase+age*5.8);
+    const x=144+age*(12+wind*6)+3*Math.sin(phase*2-5*age),y=64-24*age;
+    const alpha=Math.min(1,age*10)*(1-age);
+    glow(x,y,2+6*age,3+age*3,'#e3efff',alpha*.48);
+    for(let u=0;u<3;u++){
+      const a=Math.round(x+(u-1)*(1+age*3)),b=Math.round(y+Math.sin(u*2+age*4));
+      dot(a,b,mix(p.pixels[b][a],white,alpha*.82));
+      dot(a,b-1,mix(p.pixels[b-1][a],snow,alpha*.59));
+    }
+  }else for(let i=0;i<7;i++){
     const x=144+Math.round(Math.sin(i*1.25)*3);
     glow(x,68-i*3,6,5,'#dfeaff',.4);
     rect(x,67-i*3,2+i%2,2,dark?'#a4bcce':'#ffffff');
@@ -110,6 +126,21 @@ module.exports=function winter(p,dark,live=false) {
     glow(x+w/2,y+h/2,w+7,h+5,'#ff9e32',.64);
   }
   window(114,83,7,5);window(134,92,7,8);window(146,92,7,8);
+  if(p.cue==='hearth'){
+    // A fire behind the panes and a curious cat on the sill. Keep the
+    // mullions in front, and reflect the warm pulse on the porch below.
+    for(const x of [137,149]){
+      const flicker=.54+.21*Math.sin(phase*3+x)+.12*Math.cos(phase*7-x)+.09*Math.sin(phase*11);
+      glow(x,96,10,8,'#ffb04d',flicker*.64);
+      for(let j=0;j<7;j++)if(j!==3)rect(x-3+j,92,1,3,mix('#f99c3b',white,flicker));
+    }
+    const peek=Math.round(4*Math.min(1,Math.max(0,(Math.sin(phase-1)+.1)*2)));
+    if(peek>0){
+      const x=151,y=100-peek;
+      rect(x-1,y,3,peek,'#704244');dot(x-1,y-1,night);dot(x+1,y-1,night);
+      if(peek>2&&p.time>.29&&p.time<.55){dot(x-1,y+1,white);dot(x+1,y+1,white);}
+    }
+  }
   rect(112,92,10,14,night);rect(113,93,8,13,'#ec8247');rect(114,93,6,13,'#ffe78e');
   rect(119,94,1,12,'#ffbc4e');rect(112,90,11,2,snow);
   rect(110,106,15,1,night);rect(109,107,17,1,blue);
@@ -123,6 +154,14 @@ module.exports=function winter(p,dark,live=false) {
     rect(cx-w,y,w*2,1,mix('#ffd080',snow,t/33));
     rect(cx-w+1,y,2,1,snow);
     if(t%3===0)rect(cx+(t%2?2:-2),y,2,1,shade);
+  }
+  if(p.cue==='hearth'){
+    glow(117,103,12,12,'#fff2ac',.32+.14*Math.sin(phase*3)+.09*Math.sin(phase*7));
+    glow(110,113,12,6,'#ffb44e',.21+.12*Math.sin(phase*3-.3));
+    for(let i=0;i<8;i++){
+      const v=.5+.5*Math.sin(phase*2-i*.85);
+      glow(131+i*4,89,3,3,white,v*.72);
+    }
   }
   // A single dressed spruce, with overlapping boughs and a string of lights.
   ellipse(51,114,31,4,blue);

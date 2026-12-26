@@ -6,7 +6,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const {PNG}=require('pngjs');
 const {paint}=require('./render-festivals.cjs');
-const {actors}=require('../src/festivalActors');
+const {actors,foxStride}=require('../src/festivalActors');
 const tau=2*Math.PI;
 
 function fox(p,i){
@@ -14,8 +14,8 @@ function fox(p,i){
   const coat='#eb7d37',copper='#b54429',tail='#d65e2f',tip='#fff2cb',boot='#352538',gold='#ffb050';
   // Eight poses of a double suspension gallop. Front paws plant, sweep
   // under the shoulder, then reach while the hind paws push off.
-  const rest=i>=8,sniff=i===9;
-  const bob=rest?0:[0,1,1,0,-1,0,-1,-2][i];
+  const rest=i>=8;
+  const bob=rest?(i===15?1:0):[0,1,1,0,-1,0,-1,-2][i];
   const y=10+bob;
   const shoulder=13,hip=rest?24:[24,23,21,21,22,25,25,25][i];
   const rear=rest?[22,17,25,17]:[
@@ -24,8 +24,10 @@ function fox(p,i){
   const front=rest?[11,17,14,17]:[
     [8,17,11,17],[10,17,14,17],[14,17,17,16],[18,17,17,15],
     [15,15,13,16],[10,15,12,14],[7,15,9,16],[4,12,6,14]][i];
-  ellipse(18,18,bob<0?10:13,1,'#294d894d');
-  rect(7,18,22,1,'#355e8135');
+  // The fox rises off the snow. Its shadow stays on the snow.
+  const ground=18-(foxStride[i]||0);
+  ellipse(18,ground,ground>18?10:13,1,'#294d894d');
+  rect(7,ground,22,1,'#355e8135');
   function leg(x,k,pawX,pawY,near){
     const jointX=x+(pawX-x)*.45+k, jointY=(y+pawY)/2+.6;
     const color=near?coat:copper;
@@ -37,7 +39,7 @@ function fox(p,i){
   }
   leg(shoulder,1,front[2],front[3],false);
   leg(hip,-2,rear[2],rear[3],false);
-  const lift=rest?[0,2,1][i-8]:[2,0,-1,-2,-1,1,3,3][i];
+  const lift=rest?[0,2,4,1,3,5,2,3][i-8]:[2,0,-1,-2,-1,1,3,3][i];
   for(let j=0;j<12;j++){
     const t=j/11,x=hip+j,y0=Math.round(y+1+2*Math.sin(t*3.6)-lift*t);
     const r=j>9?1:j>2?2:1;
@@ -48,11 +50,16 @@ function fox(p,i){
   line(11,y-2,17,y-4,gold);line(14,y+3,hip,y+1,tip);
   leg(shoulder,1,front[0],front[1],true);
   leg(hip-1,-2,rear[0],rear[1],true);
-  const head=y-7+(sniff?4:i===10?-1:0);
+  const head=y-7+(rest?[0,4,-1,2,6,5,-1,1][i-8]:0);
+  if(i===9||i===11||i===12||i===13)line(10,y,10,head+4,coat);
+  const ear=i===14;
+  const shut=ear||i===12;
   sprite(2,head,[
-    '....k...k....','....kr..rk...','....kroorr...','...rooooorro.',
-    '..rowkoooooro','kwwwwwooooorr','.kwwwwwooorr.','...wwwwwoor..','.....wwwor...'
+    ear?'....k........':'....k...k....',ear?'....kr....kk.':'....kr..rk...',
+    ear?'....krooorr..':'....kroorr...','...rooooorro.',
+    shut?'..rowooooooro':'..rowkoooooro','kwwwwwooooorr','.kwwwwwooorr.','...wwwwwoor..','.....wwwor...'
   ],{k:boot,r:copper,o:coat,w:tip});
+  if(shut)line(6,head+5,8,head+5,copper);
   if(i===10)dot(6,head-1,boot);
   if(i===1||i===4||i===5){
     rect(27,16,4,1,'#fcffffdd');dot(33,15,'#f5feffff');dot(31,14,'#d1eafd');

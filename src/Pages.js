@@ -138,26 +138,18 @@ export function Home({artOnly=false,chrome=1,onViewArt=undefined,state,plan,onSt
         </Pressable>
       </Glass>}
       <View style={{flexDirection:'row',alignItems:'center',gap:t.festival?0:6}}>
-        {t.festival&&<Pressable accessibilityRole="button" accessibilityLabel="欣赏像素动画"
-          accessibilityHint="轻点画面返回学习" onPress={onViewArt} style={({pressed})=>[{width:44,height:44,alignItems:'center',justifyContent:'center'},pressed&&pressedText]}>
-          <View style={{width:18,height:16}}>
-            {[0,1,2,3].map(i=><View key={i} style={{position:'absolute',width:7,height:7,
-              left:i%2?11:0,top:i>1?9:0,borderColor:t.ink,borderTopWidth:2,borderLeftWidth:2,
-              transform:[{rotate:[0,90,270,180][i]+'deg'}]}}/>)}
-          </View>
-        </Pressable>}
         <IconButton name="paintpalette" label="主题画廊" glass={!t.festival} onPress={()=>onAbout('festivals')}/>
         <IconButton name="magnifyingglass" label="查单词" glass={!t.festival} onPress={onSearch}/>
       </View>
     </View>
     {t.festival?<FestivalHome onViewArt={onViewArt} key={t.festival.id}
-      {...{onPractice,practicePosition,state,onThemeLearn,first,empty,goal,onRoute,onDaily,onSpeak,hasDay,shortDate,primaryTitle,launch,shift,practice,onEndPractice,room,header}}
+      {...{onPractice,practicePosition,state,onThemeLearn,first,empty,goal,onRoute,onDaily,onSpeak,hasDay,shortDate,primaryTitle,launch,shift,practice,onEndPractice}}
       learn={data.count.learn} due={plan.review.left}
       other={other?{title:actionTitle(other),launch:()=>onStart(other.mode)}:null}
-      example={sentence?<PreviewLine text={sentence.en} word={first.word} t={t} mini={mini} lines={lines}
+      example={sentence?<PreviewLine text={sentence.en} word={first.word} t={t} mini={mini} lines={height<640||fontScale>1.3?5:6}
         style={{color:t.ink,textAlign:alignment,
           fontFamily:['post','orbit','desk'].includes(edition)?t.serif:t.latin,
-          fontSize:mini?15:17,lineHeight:mini?20:25}}/>:
+          fontSize:mini?15:16,lineHeight:mini?20:22}}/>:
         !first?<Label style={[styles.preview,{color:t.ink,textAlign:alignment}]}>{hint}</Label>:null}/>:t.scene?.walk?<VerdantiaHome
       {...{onPractice,practicePosition,first,empty,goal,onRoute,onDaily,onSpeak,hasDay,onAbout,primaryTitle,launch,shift,practice,onEndPractice,room,bleed}}
       learn={data.count.learn} due={plan.review.left}
@@ -220,8 +212,6 @@ export function Home({artOnly=false,chrome=1,onViewArt=undefined,state,plan,onSt
     <View pointerEvents="none" style={{flexGrow:1,minHeight:mini?0:12}}/>
     </>}
     </Animated.View>
-    {artOnly&&<Pressable style={StyleSheet.absoluteFill} onPress={onViewArt} onAccessibilityEscape={onViewArt}
-      accessibilityLabel="返回学习首页" accessibilityRole="button"/>}
   </View>;
 }
 

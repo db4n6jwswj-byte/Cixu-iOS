@@ -1,6 +1,6 @@
 import {homeControlInset} from './controlSpacing';
 import React,{useContext,useEffect,useRef,useState} from 'react';
-import {Animated,Platform,Pressable,StyleSheet,View,useWindowDimensions} from 'react-native';
+import {Animated,Easing,Platform,Pressable,StyleSheet,View,useWindowDimensions} from 'react-native';
 import Svg,{Path} from 'react-native-svg';
 import {feedback,fittedHeading,Glyph,Label,pressedText,useTheme} from './ui';
 import {PixelKey} from './PixelKey';
@@ -52,6 +52,41 @@ function readingInk(color,ink,amount) {
 }
 const serif=Platform.OS==='ios'?'Baskerville':'Georgia, serif';
 
+// React Native Web ignores adjustsFontSizeToFit. Measure the chosen font
+// (including the heavier italic river face) instead of counting characters.
+let webMeter;
+function inlineSize(text,width,maximum,family,weight='400',italic=false){
+  if(Platform.OS!=='web')return maximum;
+  if(typeof document!=='undefined')webMeter??=document.createElement('canvas').getContext('2d');
+  if(!webMeter)return fittedHeading(text,width,maximum,family);
+  webMeter.font=(italic?'italic ':'')+weight+' 100px '+family;
+  const em=webMeter.measureText(text).width/100;
+  return Math.min(maximum,(width-3)/Math.max(1,em));
+}
+
+// Reserve space for the actual neighbours of a word. A long pronunciation
+// can share a row with two stacked counts without making the home any taller.
+export function readingPlan({profile,bodyWidth,fontScale,tiny,narrow,first,hasDay,fold,longCounts}){
+  const center=profile==='orbit'||profile==='table';
+  const balanced=center||profile==='scroll'||profile==='current';
+  const gap=tiny?6:12;
+  const phonetic=first?.phonetic||'朗读';
+  const long=!!first&&(first.word.length>10||phonetic.length>13||narrow);
+  const alongside=!!first&&!center&&profile!=='scroll'&&!long;
+  const iconOnly=tiny||longCounts||center||long;
+  const dailyWidth=hasDay?(iconOnly?44:Math.ceil(28+42*fontScale)):0;
+  const side=balanced&&!alongside?dailyWidth||(center?44:0):0;
+  const other=side?0:dailyWidth;
+  const available=bodyWidth-(other?other+gap:0)-(alongside?44+gap:0);
+  const desired=Math.max(64,Math.ceil(phonetic.length*8)+24);
+  const reserved=longCounts?98:76;
+  const soundWidth=alongside?Math.min(desired,Math.floor(bodyWidth*.38)):Math.min(desired,available-gap-reserved);
+  const countsWidth=available-(!alongside&&first?soundWidth+gap:0);
+  const stack=longCounts||countsWidth<Math.ceil((narrow?120:142)*Math.min(fontScale,1.18));
+  const measure=bodyWidth-(alongside?soundWidth:44)-gap-(side?side+gap:0)-(fold?18:0)-(profile==='desk'?12:0);
+  return {gap,center,iconOnly,alongside,phonetic,soundWidth,stack,measure};
+}
+
 // One run of pixels per colour. The number of marks is bounded even when
 // a custom daily target runs to hundreds of words.
 function Trail({id,t,learn,goal}){
@@ -72,7 +107,7 @@ function Trail({id,t,learn,goal}){
 }
 
 export function FestivalHome({onViewArt=undefined,state,onThemeLearn,onPractice,practicePosition,first,empty,example,goal,learn,due,onRoute,onDaily,hasDay,onSpeak,
-  shortDate,primaryTitle,launch,other,practice,onEndPractice,shift,room,header}){
+  shortDate,primaryTitle,launch,other,practice,onEndPractice,shift}){
   const theme=useTheme();
   const {id,subtitle}=theme.festival;
   const sunlit=theme.dark?id==='mother':['teachers','national','mother','moon','valentine','newyear','laba','children','arbor','youth'].includes(id);
@@ -91,205 +126,183 @@ export function FestivalHome({onViewArt=undefined,state,onThemeLearn,onPractice,
   const voiceCue=useHomeCue(motion,profile,recipe);
   const previousLearn=useRef(learn);
   useEffect(()=>{if(previousLearn.current!==learn){previousLearn.current=learn;statsCue.pulse();}},[learn]);
-  const moon=profile==='orbit',spring=profile==='scroll',river=profile==='current',winter=profile==='post';
+  const moon=profile==='orbit',spring=profile==='scroll',river=profile==='current';
   const desk=profile==='desk',table=profile==='table',ticker=profile==='ticker';
-  const compact=room<475||width<360||fontScale>1.22;
   const tiny=width<365||fontScale>1.15;
-  const gap=compact?4:room<570?8:12;
+  const narrow=width<350||fontScale>1.3;
   const scene=sceneFrame(screen,t.top);
-  // The fox and the paper lights occupy rows 345–360. Reserve just the
-  // space they need above the dock, including the phone's home inset.
-  const foreground=screen.height-Math.max(14,t.bottom)-96-(scene.y+345*scene.unitY);
-  const inset=winter||moon||!['spring','dragon'].includes(id)?Math.max(5,Math.min(64,Math.ceil(foreground+5))):5;
   const margin=homeControlInset(width);
-  const rail=spring&&!tiny&&room>=455;
-  // Keep the text on the letter or the water. The action buttons and
-  // toolbar retain their normal width, including on compact screens.
-  const edged=['valentine','mother','newyear','youth','labor','christmas'].includes(id);
-  const gutter=edged&&!tiny?Math.min(19,Math.max(0,(width-354)/4)):0;
-  const bodyWidth=Math.min(520,width-margin*2)-2*gutter;
-  const measure=bodyWidth-(rail||id==='national'||id==='kitchen'?60:desk?18:river?50:0);
-  const family=moon?serif:ticker?(Platform.OS==='ios'?'Avenir Next':'system-ui'):t.serif;
-  const size=first?(compact?39:moon?57:river?52:ticker?55:desk?50:48):26;
-  const fit=Platform.OS==='web'&&first?Math.min(fittedHeading(first.word,measure,size,family),
-    (measure-6)/(first.word.length*(river?.57:moon?.5:.54))):size;
-
-  const toggle=()=>{feedback('familiar');stampCue.pulse();show(v=>!v);};
-  const caption=t.season===id?shortDate+' · '+t.festival.title:t.festival.title+'特刊';
-  const name=<Label maxFontSizeMultiplier={1.15} numberOfLines={1} style={{fontSize:compact?15:17,
-    color:t.accent,fontWeight:'700',letterSpacing:moon?3:1}}>{subtitle}</Label>;
-  const stamp=<Pressable accessibilityLabel="拆开节日小笺" accessibilityRole="button" onPress={toggle}
-    onLongPress={toggle} style={({pressed})=>[s.stamp,rail&&{gap:5},pressed&&pressedText]}>
+  const bodyWidth=Math.min(520,width-margin*2);
+  // Rest just above the moving foreground, including phones with a home indicator.
+  const bottom=screen.height-Math.max(14,t.bottom)-96;
+  const inset=Math.max(4,Math.min(94,Math.round(bottom-scene.y-scene.unitY*332)));
+  const season=t.season===id?shortDate+' · '+t.festival.title:t.festival.title;
+  const [unseal]=useState(()=>new Animated.Value(1));
+  const switching=useRef(false);
+  useEffect(()=>{
+    if(!motion||!switching.current){unseal.setValue(1);return;}
+    switching.current=false;
+    const change=Animated.timing(unseal,{toValue:1,duration:open?recipe.progress:recipe.release,
+      easing:Easing.out(Easing.cubic),useNativeDriver:Platform.OS!=='web',isInteraction:false});
+    change.start();
+    return ()=>change.stop();
+  },[motion,unseal,open,recipe]);
+  const toggle=()=>{
+    feedback('familiar');
+    if(motion){switching.current=true;unseal.setValue(0);}
+    stampCue.pulse();show(v=>!v);
+  };
+  const stamp=<Pressable accessibilityLabel="拆开节日小笺" accessibilityRole="button"
+    accessibilityHint={season+' · '+subtitle} onPress={toggle} onLongPress={toggle}
+    style={({pressed})=>[s.stamp,pressed&&pressedText]}>
     <Animated.View pointerEvents="none" style={stampCue.style}>
-      <FestivalStamp id={id} dark={t.dark} size={rail?41:compact?31:37}/>
+      <FestivalStamp id={id} dark={t.dark} size={tiny?26:30}/>
     </Animated.View>
-    {rail&&<Label style={{color:t.accent,fontSize:16,lineHeight:21,textAlign:'center',fontWeight:'600'}}
-      maxFontSizeMultiplier={1.08}>{[...subtitle].join('\n')}</Label>}
   </Pressable>;
-  const statsProps={accessibilityRole:'button',accessibilityLabel:'查看今天的统计',
-    accessibilityValue:{text:'新词 '+learn+' / '+goal+'，待复习 '+due},accessibilityHint:'长按拆开节日小笺',
-    onPress:()=>{statsCue.pulse();onRoute(2);},onLongPress:toggle,delayLongPress:510};
-  const statsText={fontSize:tiny?12:14,color:t.ink,fontWeight:'500',fontVariant:['tabular-nums']};
-  const total=<Label numberOfLines={1} maxFontSizeMultiplier={1.15} style={statsText}>新词 {learn}/{goal}</Label>;
-  const rest=<Label numberOfLines={1} maxFontSizeMultiplier={1.15} style={statsText}>待复习 {due}</Label>;
-  const trail=<Animated.View pointerEvents="none" style={statsCue.style}><Trail {...{id,t,learn,goal}}/></Animated.View>;
-  const stats=<Pressable {...statsProps} style={({pressed})=>[s.stats,pressed&&pressedText]}>
-    {total}<View style={{flex:1}}>{trail}</View>{rest}
+
+  // The only moving part when reading an example is the type above the
+  // progress line. The measured line rises from the same clipping edge as
+  // the word, so no two lines cross and no button changes position.
+  const fold=!!first&&!!example&&!t.reader;
+  const reading=!!example&&(!fold||expanded);
+  const [lift]=useState(()=>new Animated.Value(reading?1:0));
+  const [depth,measureLine]=useState(0);
+  useEffect(()=>{
+    if(!motion){lift.setValue(reading?1:0);return;}
+    const move=Animated.timing(lift,{toValue:reading?1:0,duration:reading?recipe.progress+64:recipe.release,
+      easing:Easing.bezier(.21,.76,.24,1),useNativeDriver:Platform.OS!=='web',isInteraction:false});
+    move.start();
+    return ()=>move.stop();
+  },[lift,motion,reading,recipe]);
+  const rise=lift.interpolate({inputRange:[0,1],outputRange:[0,-depth]});
+  const arrow=lift.interpolate({inputRange:[0,1],outputRange:['0deg','180deg']});
+  const statusText='新词 '+learn+' / '+goal+'，待复习 '+due;
+  const longCounts=String(learn).length+String(goal).length+String(due).length>7;
+  const {gap,center,iconOnly,alongside,phonetic,soundWidth,stack,measure}=readingPlan(
+    {profile,bodyWidth,fontScale,tiny,narrow,first,hasDay,fold,longCounts});
+  const statsText={fontSize:narrow||longCounts?12:13,color:t.ink,fontWeight:'500',fontVariant:['tabular-nums']};
+  const stats=<Pressable accessibilityRole="button" accessibilityLabel="查看今天的统计"
+    accessibilityValue={{text:statusText}} accessibilityHint="长按拆开节日小笺"
+    onPress={()=>{statsCue.pulse();onRoute(2);}} onLongPress={toggle} delayLongPress={510}
+    style={({pressed})=>[s.stats,stack&&s.stack,pressed&&pressedText]}>
+    <Label numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.18} style={statsText}>新词 {learn}/{goal}</Label>
+    {!stack&&(!narrow?<Animated.View pointerEvents="none" style={[s.flex,statsCue.style]}>
+      <Trail {...{id,t,learn,goal}}/>
+    </Animated.View>:<View style={s.flex}/>)}
+    <Label numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.18} style={statsText}>待复习 {due}</Label>
   </Pressable>;
-  const daily=hasDay&&<TodayLink {...{t,onDaily}}/>;
+  const daily=hasDay&&<TodayLink {...{t,onDaily,iconOnly}} short/>;
+  const soundSize=tiny?14:15;
+  const soundFit=first?.phonetic?inlineSize(phonetic,soundWidth-22,soundSize,t.system):soundSize;
   const listen=first&&<Pressable accessibilityLabel={'朗读单词 '+first.word} accessibilityRole="button"
     onPress={()=>{feedback('listen');voiceCue.pulse();onSpeak(first.word);}} accessibilityHint="长按慢速朗读"
     onLongPress={()=>{feedback('listen');voiceCue.pulse();onSpeak(first.word,{rate:.75});}}
-    style={({pressed})=>[s.listen,pressed&&pressedText]}>
-    <Label numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.16} style={{fontSize:compact?15:17,
-      color:t.muted,fontFamily:first.phonetic?t.system:t.body,flexShrink:1}}>{first.phonetic||'朗读'}</Label>
-    <Animated.View pointerEvents="none" style={voiceCue.style}><Glyph name="speaker.wave.2.fill" size={17} color={t.accent}/></Animated.View>
+    style={({pressed})=>[s.listen,{maxWidth:soundWidth},pressed&&pressedText]}>
+    <Label numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.16} style={{fontSize:soundFit,
+      color:t.muted,fontFamily:first.phonetic?t.system:t.body,flexShrink:1}}>{phonetic}</Label>
+    <Animated.View pointerEvents="none" style={voiceCue.style}><Glyph name="speaker.wave.2.fill" size={16} color={t.accent}/></Animated.View>
   </Pressable>;
-  const title=<Label numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.32} maxFontSizeMultiplier={1.1}
-    style={{fontSize:fit,fontFamily:first?family:t.body,fontWeight:moon?'500':river||ticker?'800':'600',
-      fontStyle:first&&river?'italic':'normal',letterSpacing:first?-1.2:.2,paddingRight:river?5:0,
-      textAlign:moon||table?'center':river?'right':'left'}}>{first?.word||empty}</Label>;
-  const fold=!!first&&!!example&&!t.reader;
+  const family=moon?serif:ticker?(Platform.OS==='ios'?'Avenir Next':'system-ui'):t.serif;
+  const size=first?(tiny?32:center?40:river?38:ticker?40:36):23;
+  const weight=moon?'500':river||ticker?'800':'600';
+  const fit=first?inlineSize(first.word,measure,size,family,weight,river):Math.min(size,(measure-2)/empty.length);
+  const title=<Label numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.32} maxFontSizeMultiplier={1.12}
+    style={{fontSize:fit,fontFamily:first?family:t.body,fontWeight:weight,
+      fontStyle:first&&river?'italic':'normal',letterSpacing:first?-.72:.2,paddingRight:river?4:0,
+      textAlign:center?'center':river?'right':'left'}}>{first?.word||empty}</Label>;
   const word=fold?<Pressable accessibilityRole="button" accessibilityState={{expanded}}
     accessibilityLabel={first.word+(expanded?'，收起例句':'，展开例句')} onPress={()=>setExpanded(v=>!v)}
-    style={({pressed})=>[s.row,{minHeight:44,gap:6,justifyContent:moon||table?'center':river?'flex-end':'flex-start'},pressed&&pressedText]}>
+    style={({pressed})=>[s.row,s.flex,{minHeight:46,gap:5,justifyContent:center?'center':river?'flex-end':'flex-start'},pressed&&pressedText]}>
     <View style={{flexShrink:1}}>{title}</View>
-    <View style={{transform:[{rotate:expanded?'180deg':'0deg'}]}}><Glyph name="chevron.down" size={12} color={t.muted}/></View>
-  </Pressable>:title;
-  const line=example&&<View style={fold&&!expanded?{display:'none'}:undefined}>{example}</View>;
-  const heading=<View style={[s.row,{justifyContent:'space-between',columnGap:9}]}>
-    {river&&daily}{listen}{!river&&daily}
+    <Animated.View style={{transform:[{rotate:arrow}]}}><Glyph name="chevron.down" size={11} color={t.muted}/></Animated.View>
+  </Pressable>:<View style={s.flex}>{title}</View>;
+
+  // The river reads towards the right bank, the moon sits between two
+  // seals, the scroll opens from one end, the desk has a page margin.
+  const reverse=river||id==='kitchen'||id==='national'||id==='qixi';
+  const row=[s.row,{gap},reverse&&s.reverse];
+  const sealFirst=spring||table;
+  const split=!alongside;
+  const hero=<View style={[row,{minHeight:48},desk&&s.spine]}>
+    {desk&&<View style={{width:3,height:30,backgroundColor:t.accent,opacity:.7}}/>}
+    {split&&(sealFirst?stamp:center?(daily||<View style={s.stamp}/>):river?daily:null)}
+    {word}
+    {alongside?listen:sealFirst?(daily||(center&&<View style={s.stamp}/>)):stamp}
   </View>;
-  /** @type {import('react-native').ViewStyle} */
-  const pair={justifyContent:'space-between',gap:8};
-  const metrics=<View style={[s.row,{gap:12}]}>{stats}{daily}</View>;
-  const dots=<View accessible={false} style={{flexDirection:'row',flex:1,justifyContent:'space-evenly'}}>
-    {[0,1,2,3,4,5,6].map(n=><View key={n} style={{width:3,height:3,backgroundColor:t.accent,opacity:.42}}/>)}
+  const progress=<View style={[row,{minHeight:44}]}>
+    {alongside?(ticker?daily:stamp):!river&&listen}
+    {stats}
+    {alongside?(ticker?stamp:daily):river?listen:!center&&!spring&&daily}
   </View>;
-  const sign=<View style={[s.row,{gap:7}]}>{stamp}{name}</View>;
-  const date=<Label numberOfLines={1} maxFontSizeMultiplier={1.12} style={{fontSize:12,letterSpacing:1.2,color:t.muted}}>{caption}</Label>;
-  const ledger=<Pressable {...statsProps} style={({pressed})=>[s.winter,pressed&&pressedText]}>
-    <View style={[s.row,{gap:14,justifyContent:'space-between'}]}>{total}{rest}</View>{trail}
-  </Pressable>;
-  // Each arrangement follows its illustration. Keep every action in flow so
-  // translations and long words change the space above, never hit targets.
-  const counters=<Pressable {...statsProps} style={({pressed})=>[s.row,pair,{minHeight:44},pressed&&pressedText]}>
-    <View style={[s.row,{gap:6}]}>
-      <Label maxFontSizeMultiplier={1.12} style={{fontSize:compact?23:30,fontFamily:t.latin,color:t.accent,fontWeight:'700'}}>{String(learn).padStart(2,'0')}</Label>
-      <Label style={statsText}>新词 / {goal}</Label>
-    </View>
-    <View style={s.flex}>{trail}</View>
-    <View style={[s.row,{gap:6}]}>
-      <Label style={statsText}>待复习</Label>
-      <Label maxFontSizeMultiplier={1.12} style={{fontSize:compact?23:30,fontFamily:t.latin,color:t.accent,fontWeight:'700'}}>{String(due).padStart(2,'0')}</Label>
-    </View>
-  </Pressable>;
-  const body=id==='valentine'||id==='mother'?<View style={{gap}}>
-    <View style={[s.row,pair]}>{date}{daily}</View>
-    <View>{word}{listen}{line}</View>
-    <View style={[s.row,pair]}>{ledger}{sign}</View>
-  </View>:id==='labor'||id==='women'||id==='newyear'?<View style={{gap}}>
-    {!tiny?counters:<View style={s.row}>{stats}</View>}
-    <View>{word}{heading}</View>
-    {line}
-    <View style={[s.row,pair]}>{sign}{dots}{date}</View>
-  </View>:id==='national'||id==='kitchen'?<View style={{gap}}>
-    <View style={[s.row,{gap:14}]}>
-      {stamp}<View style={s.flex}>
-        {!rail&&name}{word}{listen}
-      </View>
-    </View>
-    {line}{metrics}
-  </View>:spring?<View style={{gap}}>
-    <View style={[s.row,{alignItems:'flex-start',gap:14}]}>
-      <View style={s.flex}>
-        {rail?date:<View style={[s.row,pair]}>{sign}{!tiny&&date}</View>}
-        {word}{listen}
-      </View>
-      {rail&&stamp}
-    </View>
-    {line}{metrics}
-  </View>:river?<View style={{gap}}>
-    <View style={[s.row,{gap:12}]}>{stamp}<View style={{flex:1,alignItems:'flex-end'}}>
-      {name}
-      <View style={{alignSelf:'stretch'}}>{word}</View>
-    </View></View>
-    {heading}
-    <View style={{paddingLeft:tiny?0:26}}>{line}</View>
-    <View style={s.row}>{stats}</View>
-  </View>:id==='moon'?<View style={{gap}}>
-    <View style={[s.row,{gap:10}]}>{dots}{sign}{dots}</View>
-    <View>{word}<View style={{alignItems:'center'}}>{listen}</View></View>
-    {line}{metrics}
-  </View>:winter?<View style={{gap}}>
-    <View style={[s.row,pair]}>
-      <View>{name}{!compact&&date}</View>{dots}{stamp}
-    </View>
-    <View>{word}{listen}</View>
-    {line}
-    <View style={[s.row,pair]}>{ledger}{daily}</View>
-  </View>:desk?<View style={{gap}}>
-    <View style={[s.row,pair]}>{sign}{daily}</View>
-    <View style={{paddingLeft:17}}>
-      <View pointerEvents="none" style={{position:'absolute',left:0,top:7,bottom:3,width:3,backgroundColor:t.accent,opacity:.55}}/>
-      {word}{listen}{line}
-    </View>
-    <View style={s.row}>{stats}</View>
-  </View>:ticker?<View style={{gap}}>
-    <View style={[s.row,pair]}>{sign}{!tiny&&date}</View>
-    <View style={s.row}>{stats}</View>
-    <View>{word}{heading}</View>
-    {line}
-  </View>:<View style={{gap}}>
-    <View style={[s.row,{gap:10,flexDirection:id==='qixi'?'row-reverse':'row'}]}>{stats}{stamp}</View>
-    <View>{word}<View style={{alignItems:'center'}}>{listen}</View></View>
-    {line}
-    <View style={[s.row,pair]}>{name}{dots}{daily}</View>
-  </View>;
-  // A feathered, full-bleed reading light follows the actual typeset block,
-  // including an expanded letter. Leave the skyline and foreground exposed.
+  // Expand upwards with the example, keeping the lower edge just above
+  // the fox / lantern lane. Moving a fixed panel would darken that lane
+  // every time the example was folded away.
   const spread=Math.max(margin,(width-520)/2)+4;
   const paper=t.paper||t.panel;
-  const shade=open?'dc':sunlit||winter?'ba':river||desk?'93':'a5';
+  const shade=open?'dc':sunlit||id==='christmas'?'ae':river||desk?'86':'99';
   /** @type {import('react-native').ViewStyle} */
-  const light=paper&&{position:'absolute',left:-spread,right:-spread,top:-94,bottom:-94,
-    backgroundImage:'linear-gradient(180deg, '+paper+'00 0%, '+paper+shade+' 20%, '+paper+shade+' 79%, '+paper+'00 100%)'};
-  const pairActions=moon||winter||width<360||fontScale>1.2;
-  const secondary=other&&<PixelKey t={t} label={other.title} onPress={other.launch} compact={tiny||compact}
-        faceStyle={{minHeight:54,justifyContent:'center',paddingHorizontal:6}}>
-          <Label numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.15}
-            style={{fontSize:tiny?15:16,textAlign:'center',fontWeight:'600'}}>{other.title}</Label>
-      </PixelKey>;
-  return <View style={[s.content,{paddingBottom:inset}]}>
-    <Pressable accessible={false} onPress={onViewArt} style={{height:Math.max(0,scene.y+scene.unitY*(winter?157:river?155:148)-header),flexShrink:1}}/>
-    <View style={[s.flexible,{justifyContent:fold&&!expanded&&!open?'flex-end':'center',paddingVertical:compact?2:6,gap:compact?8:15}]}>
-      <View>
-      {!!light&&<View accessible={false} pointerEvents="none" style={light}/>}
-      {open?<Animated.View style={stampCue.style}><Letter {...{id,t,state,onSpeak}} onLearn={onThemeLearn} close={toggle}/></Animated.View>:<Animated.View style={{
-        paddingHorizontal:gutter,transform:[{translateX:Animated.multiply(shift,recipe.shift)}],
-        opacity:shift.interpolate({inputRange:[-1,0,1],outputRange:[.4,1,.4]})}}>{body}</Animated.View>}
-      </View>
-    <View style={{gap:compact?7:12}}>
-      <PracticeAdjacent onPractice={onPractice} placement={practicePosition} theme={t} secondary={pairActions?secondary:null}>
-        <FestivalAction title={primaryTitle} onPress={launch} split tiny={tiny||compact}/>
+  const light=paper&&{position:'absolute',left:-spread,right:-spread,
+    backgroundImage:'linear-gradient(180deg, '+paper+'00 0%, '+paper+shade+' 29%, '+paper+shade+' 84%, '+paper+'00 100%)'};
+  const feather=270;
+  const washLift=Animated.multiply(rise,.5);
+  const washScale=lift.interpolate({inputRange:[0,1],outputRange:[1,1+depth/feather]});
+  const secondary=other&&<PixelKey bare t={t} label={other.title} onPress={other.launch}
+      faceStyle={{minHeight:48,justifyContent:'center',alignItems:'center'}}>
+      <Label numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.18}
+        style={{fontSize:tiny?14:15,textAlign:'center',fontWeight:'600'}}>{shortQueueTitle(other.title)}</Label>
+    </PixelKey>;
+  return <View style={[s.content,{paddingBottom:inset}]} pointerEvents="box-none">
+    <Pressable accessibilityRole="button" accessibilityLabel="欣赏像素动画" accessibilityHint="轻点画面返回学习"
+      onPress={onViewArt} style={[StyleSheet.absoluteFill,{left:-margin,right:-margin,bottom:inset+100}]}/>
+    <Animated.View pointerEvents="box-none" style={[s.block,{opacity:unseal.interpolate({inputRange:[0,1],outputRange:[.18,1]}),
+      transform:[{translateY:unseal.interpolate({inputRange:[0,1],outputRange:[open?10:-6,0]})}]}]}>
+      {open?<Animated.View style={stampCue.style}>
+        {!!light&&<View accessible={false} pointerEvents="none" style={[light,{top:-80,bottom:-74}]}/>}
+        <Letter {...{id,t,state,onSpeak}} onLearn={onThemeLearn} close={toggle}/>
+      </Animated.View>:<>
+        {!!light&&<Animated.View accessible={false} pointerEvents="none"
+          style={[light,{bottom:-72,height:feather,transform:[{translateY:washLift},{scaleY:washScale}]}]}/>}
+        <View pointerEvents="box-none" style={s.window}>
+          <Animated.View pointerEvents="box-none" style={{transform:[{translateY:rise},{translateX:Animated.multiply(shift,recipe.shift)}],
+            opacity:shift.interpolate({inputRange:[-1,0,1],outputRange:[.4,1,.4]})}}>
+            {hero}
+            {!!example&&<View style={s.example} onLayout={e=>measureLine(Math.ceil(e.nativeEvent.layout.height))}
+              accessibilityElementsHidden={!reading} importantForAccessibility={reading?'auto':'no-hide-descendants'}>
+              {example}
+            </View>}
+          </Animated.View>
+        </View>
+        {progress}
+      </>}
+    </Animated.View>
+    <View style={{marginTop:tiny?4:8}}>
+      <PracticeAdjacent festivalBar onPractice={onPractice} placement={practicePosition} theme={t} secondary={secondary}>
+        <FestivalAction title={primaryTitle} caption={other?shortQueueTitle(primaryTitle):primaryTitle}
+          onPress={launch} split slim tiny={tiny||!!other&&width<390}/>
       </PracticeAdjacent>
-      {!pairActions&&secondary}
     </View>
     {practice&&<Pressable style={({pressed})=>[s.end,pressed&&pressedText]} accessibilityRole="button" onPress={()=>onEndPractice(practice)}>
       <Label style={{color:t.accent,fontSize:15}}>结束重练</Label>
     </Pressable>}
-    </View>
-    {!compact&&<View pointerEvents="none" style={{height:room>650?14:6}}/>}
   </View>;
 }
 
+// Preserve the original queue labels for VoiceOver and saved session names.
+function shortQueueTitle(title){
+  return title.replace(/^(学新词|复习) · (\d+) 词$/,(_,mode,n)=>(mode==='复习'?mode:'新词')+' '+n+'词');
+}
+
 const s=StyleSheet.create({
-  flex:{flex:1},flexible:{flexGrow:1},
+  flex:{flex:1},block:{flex:1,justifyContent:'flex-end'},
   content:{flex:1,width:'100%',maxWidth:520,alignSelf:'center'},
+  window:{flex:1,justifyContent:'flex-end',overflow:'hidden'},
+  example:{position:'absolute',width:'100%',top:'100%',paddingTop:4,paddingBottom:6},
   stamp:{alignItems:'center',justifyContent:'center',minWidth:44,minHeight:44},
   row:{flexDirection:'row',alignItems:'center'},
-  stats:{flex:1,flexDirection:'row',gap:9,minHeight:44,alignItems:'center'},
-  winter:{minHeight:44,justifyContent:'center',gap:4},
-  listen:{flexShrink:1,flexDirection:'row',gap:9,minHeight:44,alignItems:'center'},
+  reverse:{flexDirection:'row-reverse'},
+  spine:{gap:8},
+  stats:{flex:1,flexDirection:'row',gap:6,minHeight:44,alignItems:'center'},
+  stack:{flexDirection:'column',justifyContent:'center',gap:1},
+  listen:{flexShrink:1,flexDirection:'row',gap:6,minHeight:44,alignItems:'center'},
   end:{minHeight:44,alignItems:'center',justifyContent:'center'},
 });

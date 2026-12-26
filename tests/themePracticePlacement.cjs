@@ -11,6 +11,26 @@ const mocks={react:React,'react-native':{View:'view',useWindowDimensions:()=>({w
 const code=ts.transpileModule(fs.readFileSync(path.join(root,'src/HomePractice.js'),'utf8'),{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
 const out={};new Function('require','exports',code)(n=>mocks[n]||require(n),out);
 function find(e,type,arr=[]){if(!e||typeof e!=='object')return arr;if(Array.isArray(e)){for(const x of e)find(x,type,arr);return arr;}if(e.type===type)arr.push(e);find(e.props?.children,type,arr);return arr;}
+test('a compact festival bar keeps the three distinct actions even with large type',()=>{
+ for(const placement of ['leading','trailing','center','edge']) for(const dims of [[320,1],[393,1],[393,1.6]]){
+  [width,fontScale]=dims;
+  const calls=[];
+  const action=name=>React.createElement(name,{onPress:()=>calls.push(name)});
+  const bar=out.PracticeAdjacent({festivalBar:true,placement,onPractice:()=>calls.push('practice'),
+   children:action('review'),secondary:action('new')});
+  assert.equal(bar.props.style.flexDirection,placement==='leading'?'row-reverse':'row');
+  for(const name of ['review','new','key']){
+   const list=find(bar,name);
+   assert.equal(list.length,1);
+   list[0].props.onPress();
+  }
+  assert.deepEqual(calls,['review','new','practice']);
+  const {props}=find(bar,'key')[0];
+  assert.equal(props.label,'打开练习室');
+  assert.ok(props.style.width>=44&&props.faceStyle.minHeight>=44);
+  assert.equal(find(bar,'glyph').length,1);
+ }
+});
 test('winter and orbit layouts keep both secondary actions available below the primary',()=>{
  for(const placement of ['center','edge']) for(const dims of [[320,1],[393,1],[393,1.6]]){
   [width,fontScale]=dims;

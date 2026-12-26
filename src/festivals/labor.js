@@ -38,9 +38,13 @@ module.exports=(p,dark)=>{
   rect(0,65,92,1,steel);rect(0,69,92,3,steel);rect(0,69,91,1,gold);
   for(let x=0;x<90;x+=6){line(x,65,x+3,69,bar);line(x+3,69,x+6,65,bar);}
   rect(22,70,14,8,steel);rect(23,71,10,4,teal);line(23,73,29,71,light);
-  rect(64,70,8,4,steel);rect(65,71,6,2,red);
-  for(let x of [58,78])line(68,74,x,83,steel);
-  container(54,83,29,11,gold);
+  const lifting=p.cue==='crane',phase=p.time*2*Math.PI;
+  const trolley=lifting?Math.round(10*Math.sin(phase)):0;
+  const load=lifting?Math.round(10*Math.sin(phase-.15)):0;
+  const level=lifting?Math.round(85-6*Math.cos(2*phase)):83;
+  rect(64+trolley,70,8,4,steel);rect(65+trolley,71,6,2,red);
+  for(let x of [58,78])line(68+trolley,74,x+load,level,steel);
+  container(54+load,level,29,11,gold);
   for(let j=0;j<3;j++)for(let i=-1;i<2;i++){
     if(i===1&&!j)continue;
     container(i*19-3,94+j*8,20,9,[red,teal,gold][(i+j+2)%3]);

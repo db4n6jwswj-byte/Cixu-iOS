@@ -23,7 +23,10 @@ module.exports=function lantern(p,dark){
   // A dramatic forked tail. The drawn ribs repeat at a wider pitch on the fin.
   glow(118,83,64,49,gold,.32);
   for(const flip of [-1,1]){
-    const v=(x,h)=>[x,84+h*flip];
+    const v=(x,h)=>{
+      const tail=p.cue==='carpLantern'?Math.max(0,(x-137)/42):0;
+      return [x,84+h*flip+(tail?5*tail*Math.sin(2*pi*p.time-1.7*tail):0)];
+    };
     poly([v(136,0),v(151,10),v(166,12),v(179,22),v(178,15),v(169,6),v(165,0)],crimson);
     poly([v(137,1),v(152,8),v(165,10),v(177,18),v(168,6),v(162,1)],'#ff7233');
     for(let j=0;j<3;j++)path([v(141,1),v(164,5+j*2),v(175,14+j*2)],gold);
@@ -43,7 +46,10 @@ module.exports=function lantern(p,dark){
   ellipse(88,80,6,6,fire);ellipse(87,80,4,4,ink);rect(86,78,2,2,fire);
   ellipse(76,86,3,1,crimson);poly([[101,87],[113,89],[122,98],[107,96]],crimson);
   line(102,89,117,95,gold);line(104,88,115,91,gold);
-  for(let i=0;i<3;i++){line(89+13*i,103,89+13*i,110+i,fire);rect(88+13*i,109+i,3,6,scarlet);}
+  for(let i=0;i<3;i++){
+    const swing=p.cue==='carpLantern'?Math.round(2*Math.sin(2*pi*p.time-.5*i)):0;
+    line(89+13*i,103,89+13*i+swing,110+i,fire);rect(88+13*i+swing,109+i,3,6,scarlet);
+  }
   for(let i=0;i<7;i++)gleam(47+rand()*30,75+rand()*19,rand()*2,fire);
   for(const x of [12,191]){rect(x,43,3,90,ink);lamp(x,82,11);lamp(x,108,7);}
   shimmer(114,134,'#e66343',gold,53);

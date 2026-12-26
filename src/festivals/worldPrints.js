@@ -55,8 +55,9 @@ function valentine(p,d){
   const a='#af5754',paper=c('#fff2d1','#f7c49c');
   poly([[54,76],[98,44],[149,71],[151,117],[57,123]],a);
   poly([[56,76],[98,47],[147,72],[105,105]],'#d88372');
-  poly([[63,65],[132,55],[139,95],[69,105]],paper);
-  for(let j=0;j<4;j++)L(77,73+j*5,123-j*4,66+j*5,'#ca967e');
+  const lift=p.cue==='letter'?Math.round(4-4*Math.cos(2*Math.PI*p.time)):0;
+  poly([[63,65-lift],[132,55-lift],[139,95],[69,105]],paper);
+  for(let j=0;j<4;j++)L(77,73+j*5-lift,123-j*4,66+j*5-lift,'#ca967e');
   poly([[54,76],[103,99],[149,71],[151,117],[57,123]],'#ffd9ad');
   poly([[57,122],[103,93],[151,116]],'#edaa89');
   L(57,121,103,93,cream);L(103,93,150,115,cream);
@@ -86,8 +87,9 @@ function women(p,d){
   // A spacewalker on a tether. The helmet visor frames the face and hair.
   const shadow='#443f77',blue='#869bd6',white='#e7f5ff';
   // Tether from the life-support backpack to a docking ring at the orbiter.
+  const drift=p.cue==='tether'?Math.sin(2*Math.PI*p.time):0;
   for(let i=0;i<=79;i++){
-    const x=111+i,y=86+i*.54+14*Math.sin(i*.079);
+    const x=111+i,y=86+i*.54+(14+5*drift)*Math.sin(i*.079);
     R(x,y,1,3,shadow);R(x,y,1,1,cream);
   }
   for(const [u,v,w,col] of [[189,127,16,shadow],[192,128,13,blue],[195,129,10,white]]){
@@ -95,20 +97,25 @@ function women(p,d){
   }
   R(184,126,11,7,white);R(182,127,5,5,'#fa9261');R(193,152,7,2,'#f8b468');
   poly([[104,68],[130,75],[112,112],[96,106]],shadow);
-  for(const [x,y,u,v,w] of [[113,94,94,109,7],[122,97,115,122,7],[116,82,93,76,5],[133,86,151,97,5]]){
+  const palm=93+Math.round(drift*2),tip=76+Math.round(drift*5);
+  for(const [x,y,u,v,w] of [[113,94,94,109,7],[122,97,115,122,7],[116,82,palm,tip,5],[133,86,151,97,5]]){
     for(let i=0;i<20;i++){
       const a=x+(u-x)*i/20,b=y+(v-y)*i/20;
       E(a,b,w,w,shadow);E(a,b-1,w-1,w-1,i%5===0?blue:white);
     }
     E(u,v,w-1,w-1,blue);E(u+1,v-1,w-2,w-2,white);
   }
-  E(93,75,5,4,white);R(91,67,2,7,white);R(95,68,2,6,white);
+  E(palm,tip-1,5,4,white);R(palm-2,tip-9,2,7,white);R(palm+2,tip-8,2,6,white);
   poly([[114,75],[137,82],[129,105],[105,96]],blue);poly([[115,74],[136,84],[129,101],[108,94]],white);
   R(116,85,12,8,shadow);R(118,86,8,3,'#6ee4ed');R(120,91,3,1,'#fb6238');
   E(132,65,19,19,shadow);E(132,64,19,18,white);E(134,65,16,16,blue);E(135,65,15,15,'#192044');
   E(131,65,10,12,'#683746');E(133,67,8,10,'#f39d72');E(130,60,7,4,'#462a45');
   E(138,61,4,5,'#462a45');R(129,67,2,2,space);R(135,67,2,2,space);L(131,72,134,72,cream);
   L(144,57,147,62,'#88e6ff');L(124,61,128,56,white);R(112,61,4,10,'#f37848');
+  if(p.cue==='tether'){
+    if(p.time>.67&&p.time<.72){R(129,67,2,1,'#f39d72');R(135,67,2,1,'#f39d72');}
+    R(118,86,Math.max(1,Math.floor(4+drift*4)),3,'#ffffff');
+  }
 }
 
 function mother(p,d){
@@ -127,7 +134,8 @@ function mother(p,d){
   }
   function bouquet(x,y,n,s){
     for(let i=0;i<n;i++){
-      const a=x+s*(r()-.5)*6,b=y-s*(2+r()*2);
+      const tilt=p.cue==='petals'&&s===9?2.3*Math.sin(2*Math.PI*p.time+i*.23):0;
+      const a=x+s*(r()-.5)*6+tilt,b=y-s*(2+r()*2)+tilt*.25;
       L(x,y,a,b,metal);leaf(a,b+s,12,4-s,'#20634c','#74b264');leaf(a,b+s,-9,-s,'#115343','#479568');
       rose(a,b,s*(.55+r()*.42),i%3);
     }
@@ -156,11 +164,15 @@ function father(p,d){
   R(19,55,16,3,ink);R(22,49,10,6,'#b94b34');R(24,49,6,5,cream);
   poly([[19,48],[27,43],[35,48]],ink);R(26,84,4,6,ink);G(27,52,29,18,cream,.64);
   // A sloop heeling slightly into the light.
-  L(99,54,104,113,ink);poly([[97,56],[65,102],[100,96]],'#ffe7a9');
-  poly([[102,55],[105,96],[137,95]],'#e94e32');poly([[109,65],[113,91],[129,91]],'#ffab66');
-  for(let j=0;j<4;j++)L(99-j,94-6*j,76+j*4,99-7*j,'#deb085');
-  L(65,103,140,98,ink);poly([[71,111],[139,106],[128,117],[81,119]],ink);L(78,115,134,110,cream);
-  for(const [x,y] of [[108,101],[116,104]]){R(x-2,y,5,8,ink);E(x,y-2,2,2,ink);}
+  const heel=p.cue==='sail'?Math.sin(2*Math.PI*p.time)*.077:0;
+  const heave=p.cue==='sail'?Math.round(1.5*Math.cos(4*Math.PI*p.time)):0;
+  const at=(x,y)=>[Math.round(x+(111-y)*heel),Math.round(y+(x-103)*heel+heave)];
+  const rig=(x,y,u,v,color)=>L(...at(x,y),...at(u,v),color);
+  rig(99,54,104,113,ink);poly([at(97,56),at(65,102),at(100,96)],'#ffe7a9');
+  poly([at(102,55),at(105,96),at(137,95)],'#e94e32');poly([at(109,65),at(113,91),at(129,91)],'#ffab66');
+  for(let j=0;j<4;j++)rig(99-j,94-6*j,76+j*4,99-7*j,'#deb085');
+  rig(65,103,140,98,ink);poly([at(71,111),at(139,106),at(128,117),at(81,119)],ink);rig(78,115,134,110,cream);
+  for(const [x,y] of [[108,101],[116,104]]){R(...at(x-2,y),5,8,ink);E(...at(x,y-2),2,2,ink);}
   for(const x of [56,72,168]){const y=54+x%11;L(x,y,x+4,y+2,ink);L(x+4,y+2,x+8,y-1,ink);}
   poly([[0,377],[58,371],[113,424],[0,424]],'#654539');
   for(let i=0;i<8;i++)L(0,378+i*8,58+i*8,372+i*8,'#d28e63');
@@ -184,7 +196,10 @@ function halloween(p,d){
   function spire(x,y,w){
     R(x-w/2,y,w,117-y,black);poly([[x-w*.8,y],[x+2,y-w*1.22],[x+w*.8,y]],black);
     L(x+2,y-w*1.22,x+2,y-w*1.22-8,black);
-    for(let i=0;i<3;i++)for(const dx of [-3,2]){R(x+dx,y+3+i*9,2,5,lit);D(x+dx,y+3+i*9,cream);}
+    for(let i=0;i<3;i++)for(const dx of [-3,2]){
+      if(p.cue==='haunt'&&Math.sin(2*Math.PI*p.time+x*.17+i+dx*.11)<-.56)continue;
+      R(x+dx,y+3+i*9,2,5,lit);D(x+dx,y+3+i*9,cream);
+    }
     R(x-w*.5,y+1,w,1,'#643347');
   }
   for(const a of [[110,80,15],[129,91,13],[88,72,19],[66,96,13],[100,90,22],[142,94,10]])spire(...a);
@@ -219,11 +234,15 @@ function easter(p,d){
   for(let i=0;i<5;i++)egg(47+i*26,105-i%2*5,11,i%4);
   const shade='#eabf98',fur='#fff5d4',ink='#59374d';
   E(100,105,21,18,shade);
-  for(const s of [-1,1]){E(100+s*10,68,6,21,fur);E(100+s*10,67,3,16,'#ee9b95');}
+  for(const s of [-1,1]){
+    const twitch=p.cue==='ears'?Math.round(5*Math.max(0,Math.cos(2*Math.PI*p.time+s))**12):0;
+    E(100+s*10,68+twitch,6,21,fur);E(100+s*10,67+twitch,3,16,'#ee9b95');
+  }
   E(100,87,19,16,shade);E(100,86,18,15,fur);
   for(const s of [-1,1]){E(100+s*7,86,2,3,ink);D(100+s*7,85,cream);E(100+s*11,91,3,1,'#ea9591');}
-  E(100,90,2,1,ink);L(100,91,100,93,ink);egg(100,112,12,2);
-  for(const s of [-1,1])E(100+s*11,106,5,4,fur);
+  const hop=p.cue==='ears'?Math.round(4*Math.max(0,-Math.cos(2*Math.PI*p.time))):0;
+  E(100,90,2,1,ink);L(100,91,100,93,ink);egg(100,112-hop,12,2);
+  for(const s of [-1,1])E(100+s*11,106-hop,5,4,fur);
   for(let j=0;j<90;j++){
     const x=r()*200;leaf(x,123,r()*12-6,-r()*16,grass,'#b1d665');leaf(x,377+r()*47,r()*19-9,-r()*44,grass,'#9cbb52');
   }
@@ -247,6 +266,15 @@ function thanks(p,d){
   poly([[87,83],[95,68],[114,59],[145,66],[155,84],[136,82],[127,70],[113,63],[98,71],[92,83]],'#4d3137');
   R(102,84,22,21,cream);R(104,85,18,20,'#762832');L(103,85,122,104,cream);L(103,104,122,85,cream);
   R(110,72,7,6,cream);R(113,72,1,6,'#763634');R(134,85,8,8,cream);
+  if(p.cue==='barn'){
+    const sun=.5-.5*Math.cos(p.time*Math.PI*2);
+    G(113,75,17,12,'#ffac49',sun*.66);
+    // A barn swallow swoops across the loft and banks back to the eaves.
+    const a=p.time*Math.PI*2,x=111+27*Math.sin(a),y=65+10*Math.sin(a*2);
+    const flap=Math.cos(a*7);
+    E(x,y,2,1,'#502837');
+    for(const side of [-1,1])L(x,y,x+side*5,y+3*flap,'#502837');
+  }
   for(const [x,y,w] of [[18,391,1.18],[62,409,.84],[184,410,1.46],[158,388,.81]]){
     E(x,y+17*w,23*w,5*w,'#783e2e');
     for(let i=-2;i<=2;i++){

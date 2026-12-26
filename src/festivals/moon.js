@@ -136,11 +136,14 @@ module.exports=function moon(p,dark,live=false) {
   glow(129,109,33,35,'#ffb779',.57);
   for(let y=105;y<143;y++) {
     const radius=8+(y-105)*.33;
+    const a=2*Math.PI*p.time-(y-105)*.42;
+    const dx=p.cue==='tide'?Math.sin(a)*2+Math.sin(a*2-y)*1.6:0;
     for(let i=0;i<3;i++){
       const x=129+chance(radius*2)-Math.round(radius);
-      rect(x,y,1+chance(i===2?8:5),1,i===2?cream:pick('#f3c8ac','#e5906b'));
+      rect(x+dx,y,1+chance(i===2?8:5),1,i===2?cream:pick('#f3c8ac','#e5906b'));
     }
-    if(y%3)rect(124+chance(6),y,5+chance(6),1,light);
+    if(y%3)rect(124+chance(6)-dx,y,5+chance(6),1,light);
+    if(p.cue==='tide'&&Math.cos(a)>.2)rect(125+dx,y,6+4*Math.cos(a),1,'#fffde2');
   }
 
   // Near roof. The ridge rises into a swallowtail at the water's edge.
@@ -172,7 +175,7 @@ module.exports=function moon(p,dark,live=false) {
   glow(30,136,39,20,'#ff8941',.37);
 
   // Jade rabbit. The two ears and haunch read as separate pixel clusters.
-  sprite(43,78,[
+  const hare=[
     '............cc..........',
     '...........chw..........',
     '......cc...chww.........',
@@ -200,7 +203,18 @@ module.exports=function moon(p,dark,live=false) {
     'chwwchhwwwwwwwhhwcc.....',
     '.csscshhwwwwwshwwwwc....',
     '.....cssshhhhssssssc....',
-  ],{c:'#ffeab2',h:'#dadbfa',w:'#fffef0',s:'#b5b1de',p:'#f9a7a9',d:ink,g:'#e99038'});
+  ];
+  const fur={c:'#ffeab2',h:'#dadbfa',w:'#fffef0',s:'#b5b1de',p:'#f9a7a9',d:ink,g:'#e99038'};
+  if(p.cue==='hare'){
+    const twitch=Math.max(0,Math.cos((p.time-.3)*Math.PI*2))**12;
+    const blink=p.time>=.57&&p.time<.62;
+    hare.forEach((row,i)=>{
+      const shift=i<8?Math.round(twitch*(8-i)*.45):0;
+      const bob=i<16&&Math.sin(2*Math.PI*p.time)>.6?1:0;
+      sprite(43+shift,78+i+bob,[row],fur);
+    });
+    if(blink){rect(60,89,1,2,fur.w);rect(59,90,3,1,ink);}
+  }else sprite(43,78,hare,fur);
 
   // Osmanthus: long lance-shaped leaves, four-petal flowers, scattered buds.
   const leaf=pick('#384a7c','#223357'),jade=pick('#48738c','#376181');

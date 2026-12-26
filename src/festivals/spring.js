@@ -223,8 +223,9 @@ module.exports=function spring(p,dark){
   p.sprite(101,111,[
     '..r..','.rrr.','grrrr','.hhh.','.rrr.','hrrrh','hrrrh','.rrr.','.h.h.','.h.h.',
   ],{h:deep,r:'#de2f2e',g:gold});
-  smallLamp(107,116,1);
-  p.glow(107,117,6,6,gold,.57);
+  const lightSwing=p.cue==='stroll'?Math.round(1.5*Math.sin(2*Math.PI*p.time)):0;
+  smallLamp(107+lightSwing,116,1);
+  p.glow(107+lightSwing,117,6,6,gold,.57);
 
   // Plum bough, buds and four-pixel clusters of backlit petals.
   const bark=pick('#763240','#361e38');
@@ -251,9 +252,13 @@ module.exports=function spring(p,dark){
 
   function lantern(x,y,r,h){
     const cord=pick('#982831','#702037'),cap=pick('#742338','#591f34');
-    p.glow(x,y,r*1.8,h*2,'#ff9c3c',.54);
-    p.line(x,0,x,y-h,cord);
-    if(r>15)p.line(x+1,0,x+1,y-h,'#ec7441');
+    const fixed=x;
+    const phase=2*Math.PI*p.time+(r>15?0:1.2);
+    const sway=p.cue==='silk'?Math.sin(phase)+.26*Math.sin(phase*2):0;
+    x+=Math.round(sway*(r>15?2:3));
+    p.glow(x,y,r*1.8,h*2,'#ff9c3c',.54+sway*.1);
+    p.line(fixed,0,x,y-h,cord);
+    if(r>15)p.line(fixed+1,0,x+1,y-h,'#ec7441');
     const w=Math.round(r*.38);
     p.rect(x-w,y-h-2,2*w+1,2*h+6,cap);
     p.rect(x-w,y-h,2*w+1,1,gold);
@@ -265,7 +270,8 @@ module.exports=function spring(p,dark){
     p.ellipse(x,y+h+7,2,2,'#ee3a24');
     p.dot(x,y+h+6,cream);
     const tail=r>15?4:2;
-    for(let i=-tail+1;i<tail;i++)p.line(x+i,y+h+10,x+i,y+h+11+tail*3-Math.abs(i),i%2?'#f23c21':cord);
+    const fringe=p.cue==='silk'?Math.round(3*Math.sin(phase-.8)+Math.sin(3*phase)):0;
+    for(let i=-tail+1;i<tail;i++)p.line(x+i,y+h+10,x+i+fringe,y+h+11+tail*3-Math.abs(i),i%2?'#f23c21':cord);
     p.rect(x-tail+1,y+h+10,tail*2-1,2,gold);
     for(let j=-h+1;j<h;j++){
       const k=Math.sqrt(1-Math.pow(j/h,2));

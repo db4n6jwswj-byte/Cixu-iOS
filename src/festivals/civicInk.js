@@ -41,6 +41,11 @@ module.exports=(p,dark)=>{
     ellipse(x,y,r+2,r+2,c);ellipse(x,y,r+1,r+1,sun);ellipse(x,y,r,r,cream);
     for(let i=0;i<12;i++)dot(x+Math.sin(i*Math.PI/6)*(r-1),y+Math.cos(i*Math.PI/6)*(r-1),c);
     line(x,y,x,y-r+3,c);line(x,y,x-3,y-3,c);
+    if(p.cue==='seconds'){
+      const a=2*Math.PI*p.time;
+      line(x,y,x+Math.sin(a)*(r-1),y-Math.cos(a)*(r-1),'#c53a38');
+      dot(x,y,c);
+    }
   }
   function pennants(x,y,w,h,n,colors){
     for(let i=0;i<=w;i++)dot(x+i,y+Math.sin(i/w*Math.PI)*h,'#5f4a66');

@@ -1,10 +1,10 @@
 import React,{useEffect,useState} from 'react';
-import {AppState,StyleSheet,View} from 'react-native';
+import {Animated,AppState,StyleSheet,View} from 'react-native';
 import {sceneById,scenePalette} from './sceneCatalog';
 import {festivals} from './festivalPolicy';
 import {createFestivalController} from './festivalSelection';
 import {FestivalScene} from './Festival';
-import {FestivalParticles} from './FestivalParticles';
+import {FestivalFilm,FestivalParticles} from './FestivalParticles';
 import {readPreference,writePreference} from './preferences';
 
 // The navigation stack keeps the previous home view alive behind study and
@@ -36,12 +36,14 @@ export function useFestival(dark) {
 }
 export function FestivalBackground({t,home,chrome=undefined}) {
   const visible=React.useContext(FestivalMotionContext);
+  const [clock]=useState(()=>new Animated.Value(0));
   const live=!!home&&!t.lessMotion&&!t.reader&&!t.reduceGlass;
   const id=t.festival.id;
   return <View pointerEvents="none" accessible={false} style={[StyleSheet.absoluteFill,{backgroundColor:t.paper}]}>
     <View style={[StyleSheet.absoluteFill,{opacity:home?1:t.reduceGlass?.08:.41}]}>
-      <FestivalScene chrome={chrome} id={id} dark={t.dark} top={t.top} quiet={!home} solid={t.reduceGlass} live={live}/>
-      {live&&<FestivalParticles key={id} id={id} dark={t.dark} top={t.top} active={visible}/>}
+      <FestivalScene chrome={chrome} id={id} dark={t.dark} top={t.top} quiet={!home} solid={t.reduceGlass} live={live}
+        film={live?<FestivalFilm id={id} dark={t.dark} top={t.top} clock={clock}/>:null}/>
+      {live&&<FestivalParticles key={id} id={id} dark={t.dark} top={t.top} clock={clock} active={visible}/>}
     </View>
   </View>;
 }

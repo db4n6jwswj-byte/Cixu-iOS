@@ -31,9 +31,19 @@ module.exports=(p,dark)=>{
     dot(44+20*u,85+5*v,chalk);dot(44+33*u,85+7*v-13*u,sun);
   }
   line(44,65,44,105,chalk);
-  poly([[74,68],[100,60],[87,78],[85,71]],chalk);line(85,71,96,63,teal);
-  line(84,72,83,77,cream);line(83,77,88,74,cream);
-  for(let i=0;i<7;i++)line(62+3*i,85-i*2,63+3*i,84-i*2,sun);
+  const orbit=p.cue==='chalk',a=p.time*2*Math.PI;
+  const dx=orbit?Math.round(4*Math.sin(a)):0,dy=orbit?Math.round(-3*Math.sin(a)+Math.cos(2*a)):0;
+  poly([[74+dx,68+dy],[100+dx,60+dy],[87+dx,78+dy],[85+dx,71+dy]],chalk);
+  line(85+dx,71+dy,96+dx,63+dy,teal);
+  line(84+dx,72+dy,83+dx,77+dy,cream);line(83+dx,77+dy,88+dx,74+dy,cream);
+  for(let i=0;i<7;i++){
+    const x=62+3*i,y=85-i*2;
+    if(!orbit||(i+Math.floor(p.time*14))%3)line(x,y,x+1,y-1,sun);
+  }
+  if(orbit){
+    const x=44+33*Math.cos(a),y=85+7*Math.sin(a)-13*Math.cos(a);
+    ellipse(x,y,2,2,sun);dot(x,y,cream);
+  }
   for(const [x,y] of [[13,72],[65,58],[95,95],[20,104],[76,109]])star(x,y,sun,2);
   // Windowsill with an earthen pot and a coffee mug.
   for(const [x,y] of [[187,102],[184,110],[179,105],[192,111]]){
