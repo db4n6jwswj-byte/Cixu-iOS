@@ -5,6 +5,7 @@ import {StatusBar} from 'expo-status-bar';
 import {setBackgroundColorAsync} from 'expo-system-ui';
 import {say,saySequence,stopVoice,warmVoice} from './src/pronunciation';
 import {ratingCue} from './src/feedbackPolicy';
+import {writePreference} from './src/preferences';
 import {ThemeProvider, useTheme, Action, feedback, Label, Late, OnPanel, Raised, Scene} from './src/ui';
 import {MainPages} from './src/Navigation';
 import {createAxisLock} from './src/gestureAxis';
@@ -456,7 +457,15 @@ function AppContent() {
         const removed=['undo','delete','reset'].includes(action.type)||action.type==='familiar'&&!action.value;
         feedback(removed?'undo':action.type==='homeDeck'?'select':action.type==='regrade'?'change':'save');
       }
-      if (action.type==='import') notify('已添加 '+(updated.cards.length-state.cards.length)+' 个词');
+      if (action.type==='import') {
+        let message='已添加 '+(updated.cards.length-state.cards.length)+' 个词';
+        // Only a saved manual addition changes the next editor's destination.
+        if(activeSheet?.type==='edit'){
+          try {writePreference('lastAddDeck',updated.homeDeck);}
+          catch {message='单词已保存，但未能记住本次词库。';}
+        }
+        notify(message);
+      }
       if (action.type==='restore') notify('已恢复 '+updated.cards.length+' 个词');
       if (action.type==='edit'||activeSheet?.type==='detail'&&action.type!=='delete') {
         if (action.type==='edit'&&move({type:'back',force:true,id:from})) quiet();

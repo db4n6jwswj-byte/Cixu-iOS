@@ -3,6 +3,7 @@ import React, {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'reac
 import {Alert, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, TextInput, View} from 'react-native';
 import {Glyph, IconButton, Label, Row, SectionTitle, useTheme} from './ui';
 import {readingExamples} from './dictionary';
+import {readPreference} from './preferences';
 import {examDecks,deckTaken,examImport} from './examDecks';
 import {DeckInput, DeckPicker, FormButton, FormText, GoalInput, Group, SettingsForm, VoiceInput} from './FormControls';
 import {stopVoice} from './pronunciation';
@@ -33,10 +34,18 @@ function examplesChanged(rows,original) {
   // on save, while an untouched new row doesn't count as an edit.
   return rows.some(({en,zh},i)=>editedText(en,original[i]?.en)||editedText(zh,original[i]?.zh));
 }
+function editorDeck(card,books) {
+  if(card?.id)return card.deck;
+  try {
+    const saved=readPreference('lastAddDeck');
+    if(saved&&books.some(([name])=>name===saved))return saved;
+  } catch {}
+  return '我的词库';
+}
 function Editor({card,commit,frame,books,editorGuard,onUnsaved}) {
   const t=useTheme();
   const [initial]=useState(()=>({
-    draft:{...card,deck:card?.id?card.deck:'我的词库'},rows:card?readingExamples(card):[],
+    draft:{...card,deck:editorDeck(card,books)},rows:card?readingExamples(card):[],
   }));
   const [{draft,rows},render]=useState(initial);
   // A native text change can be followed by Back before React has rendered.
