@@ -1,5 +1,6 @@
 import React,{memo,useCallback,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {Alert,Platform,View,useWindowDimensions} from 'react-native';
+import {StudyPlanStrip} from './StudyPlanStrip';
 import * as Updates from 'expo-updates';
 import {checkManually,runningVersion,updateStatus,resourceChanges,appliedDiff} from './updatePolicy';
 import {nativeCompatibility} from './modelCapabilities';
@@ -449,11 +450,15 @@ export function Settings({state,onDeck,onSearch,onAdd,onData,onAbout,onGoal,onLe
   const heading=(title,english)=><SectionHeading {...{t,title,english}}/>;
   return <Page title="设置" route={3} onSearch={onSearch}>
     <Form modifiers={[scrollContentBackground('hidden'),listSectionSpacing(compact?'compact':'default'),tint(t.accent),...viewport]}>
-      <Section header={heading('学习','Study plan')} modifiers={[rowBackground]}>
+      <Section modifiers={clearRows}>
+        <VStack modifiers={[stretch,listRowInsets({top:0,bottom:0,leading:0,trailing:0})]}>
+          <RNHostView matchContents={{vertical:true}}>
+            <StudyPlanStrip t={t} settings={state.settings} onGoal={onGoal} onLearning={onLearning}/>
+          </RNHostView>
+        </VStack>
+      </Section>
+      <Section modifiers={[rowBackground]}>
         <ChoiceRow t={t} label="当前词库" icon="book" detail={state.homeDeck||'全部词库'} onPress={onDeck}/>
-        <ChoiceRow t={t} label="每日新词" icon="scope" detail={state.settings.goal+' 词'} onPress={onGoal}/>
-        <ChoiceRow t={t} label="每组词数" icon="scope" detail={(state.settings.groupSize??10)+' 词'} onPress={()=>onLearning('groupSize')}/>
-        <ChoiceRow t={t} label="目标记忆保持率" icon="scope" detail={Math.round((state.settings.retention??.9)*100)+'%'} onPress={()=>onLearning('retention')}/>
         <ChoiceRow t={t} label="评分模式" icon="scope" detail={state.settings.ratingMode==='detailed'?'精细':'简洁'} onPress={()=>onLearning('ratingMode')}/>
       </Section>
       <Section header={heading('声音与触感','Sound & haptics')} modifiers={[rowBackground]}>

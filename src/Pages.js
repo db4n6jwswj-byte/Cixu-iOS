@@ -1,6 +1,6 @@
 import {controlEdge, homeControlInset} from './controlSpacing';
 import {themeMotion} from './themeMotion';
-import {lastGroupFill} from './learningSettingPresentation';
+import {StudyPlanStrip} from './StudyPlanStrip';
 import React, {memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {
   Animated, Easing, FlatList, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View, useWindowDimensions,
@@ -130,8 +130,8 @@ export function Home({state,plan,onStart,onEndPractice,onSearch,onDeck,onBook,on
           <Glyph name="book" size={17}/><Label numberOfLines={1} style={{flexShrink:1,fontSize:15,fontWeight:'600'}}>{deck||'全部词库'}</Label>
           <Glyph name="chevron.down" size={12}/>
         </Pressable>:<Glass radius={24} style={{flexShrink:1}}>
-        <Pressable onPress={onDeck} accessibilityLabel="选择学习词库" accessibilityRole="button" style={styles.deck}>
-          <Glyph name="book" size={17}/><Label numberOfLines={1} style={{maxWidth:'82%',fontSize:14,fontWeight:'500'}}>{deck||'全部词库'}</Label>
+        <Pressable onPress={onDeck} accessibilityLabel="选择学习词库" accessibilityRole="button" style={[styles.deck,width<360&&{paddingHorizontal:9,gap:5}]}>
+          <Glyph name="book" size={17}/><Label numberOfLines={1} style={{flexShrink:1,fontSize:width<360?13:14,fontWeight:'500'}}>{deck||'全部词库'}</Label>
           <Glyph name="chevron.down" size={12}/>
         </Pressable>
       </Glass>}
@@ -147,7 +147,7 @@ export function Home({state,plan,onStart,onEndPractice,onSearch,onDeck,onBook,on
       example={sentence?<PreviewLine text={sentence.en} word={first.word} t={t} mini={mini} lines={lines}
         style={{color:t.ink,textAlign:alignment,
           fontFamily:['post','orbit','desk'].includes(edition)?t.serif:t.latin,
-          fontSize:mini?15:t.festival.id==='christmas'?19:17,lineHeight:mini?20:25}}/>:
+          fontSize:mini?15:17,lineHeight:mini?20:25}}/>:
         !first?<Label style={[styles.preview,{color:t.ink,textAlign:alignment}]}>{hint}</Label>:null}/>:t.scene?.walk?<VerdantiaHome
       {...{onPractice,practicePosition,first,empty,goal,onRoute,onDaily,onSpeak,hasDay,onAbout,primaryTitle,launch,shift,practice,onEndPractice,room,bleed}}
       learn={data.count.learn} due={plan.review.left}
@@ -326,37 +326,35 @@ export function Settings({state,onDeck,onSearch,onAdd,onData,onAbout,onGoal,onLe
   const [chime,setChime]=useState(getCompletionSound);
   const compact=useWindowDimensions().height-t.top-t.bottom<630;
   const tint={true:t.accent,false:t.subtle};
+  const heading=(title,english)=> <View style={{flexDirection:'row',alignItems:'baseline',gap:12,marginTop:compact?19:26,marginBottom:3}}>
+    <SectionTitle style={{marginBottom:0}}>{title}</SectionTitle>
+    <View style={{flex:1,height:1,backgroundColor:t.accent,opacity:.21}}/>
+    <Label numberOfLines={1} maxFontSizeMultiplier={1.12} style={{color:t.accent,fontSize:11,letterSpacing:1.2,fontWeight:'600'}}>{english}</Label>
+  </View>;
   return <ScrollView directionalLockEnabled scrollEnabled={scrollEnabled} style={styles.flex} onScroll={onScroll} scrollEventThrottle={24} showsVerticalScrollIndicator={false}
     contentContainerStyle={{paddingBottom:bottomSpace(t)}}>
     <ScreenHeader route={3} onSearch={onSearch}/>
     <View style={styles.pad}>
-      <SectionTitle style={{marginTop:compact?8:20}}>学习</SectionTitle>
+      <StudyPlanStrip t={t} settings={state.settings} onGoal={onGoal} onLearning={onLearning}/>
       <Row label="当前词库" icon="book" detail={state.homeDeck||'全部词库'} onPress={onDeck}/>
-      <Row label="每日新词" icon="scope" onPress={onGoal}>
-        <Label style={{color:t.muted,fontSize:14,fontVariant:['tabular-nums']}}>{state.settings.goal+' 词'}</Label>
-        <View pointerEvents="none" accessible={false} style={{flexDirection:'row',gap:2}}>
-          {[0,1,2,3,4].map(i=><View key={i} style={{width:4,height:10,backgroundColor:t.accent,
-            opacity:i<lastGroupFill(state.settings.goal,state.settings.groupSize??10)?1:.22}}/>)}
-        </View>
-      </Row>
-      <Row label="每组词数" icon="scope" detail={String(state.settings.groupSize??10)} onPress={()=>onLearning('groupSize')}/>
-      <Row label="目标记忆保持率" icon="scope" detail={Math.round((state.settings.retention??.9)*100)+'%'} onPress={()=>onLearning('retention')}/>
       <Row label="评分模式" icon="scope" detail={state.settings.ratingMode==='detailed'?'精细':'简洁'} onPress={()=>onLearning('ratingMode')}/>
+      {heading('声音','AUDIO')}
       <Row label="自动朗读新单词" icon="waveform">
         <Switch accessibilityLabel="自动朗读新单词" trackColor={tint} value={t.speak} onValueChange={v=>t.setOption('speak',v)}/>
       </Row>
       <Row label="完成提示音" icon="bell"><Switch accessibilityLabel="完成提示音" trackColor={tint}
         value={chime} onValueChange={v=>{setChime(v);setCompletionSound(v,true);}}/></Row>
-      <SectionTitle style={{marginTop:compact?18:32}}>外观</SectionTitle>
+      {heading('外观','DISPLAY')}
       <Row label="主题画廊" icon="paintpalette" detail={t.festivalName} onPress={()=>onAbout('festivals')}/>
       <SlidePicker value={t.scheme} onChange={v=>t.setOption('scheme',v)} accessibilityLabel="显示模式"
         items={[{id:'auto',title:'跟随系统'},{id:'light',title:'浅色'},{id:'dark',title:'深色'}]}/>
       {!t.festival&&!t.scene&&<View style={{marginTop:compact?10:14}}><WallpaperPicker t={t}/></View>}
-      <SectionTitle style={{marginTop:32}}>词库与数据</SectionTitle>
+      {heading('词库与数据','LIBRARY')}
       <Row label="添加或导入单词" icon="plus" onPress={onAdd}/>
       <Row label="导出备份" icon="square.and.arrow.up" onPress={()=>onData('export')}/>
       <Row label="导出升级前备份" icon="square.and.arrow.up" onPress={()=>onData('exportUpgrade')}/>
       <Row label="从备份恢复" icon="arrow.counterclockwise" onPress={()=>onData('restore')}/>
+      {heading('关于词序','CIXU')}
       <Row label="来源与鸣谢" icon="info.circle" onPress={()=>onAbout('credits')}/>
       <Row label="本地模型" icon="cpu" onPress={()=>onAbout('models')}/>
     </View>

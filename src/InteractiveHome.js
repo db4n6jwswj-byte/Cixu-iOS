@@ -40,15 +40,17 @@ function Launch({p,shape,style=undefined}){
   const {t,launch,primaryTitle,small,other}=p;
   const paper=shape==='press',sky=shape==='stars',radio=shape==='radio';
   const color=t.accent;
+  const inlineRadio=radio&&p.width>=360;
+  const radioSize=Math.max(15,Math.min(22,Math.floor((p.content-(inlineRadio?171:44))/Math.max(1,primaryTitle.length))));
   return <View style={[{gap:4},style]}>
     <PracticeAdjacent onPractice={p.onPractice} placement={p.practicePosition} theme={t}>
     <Pressable accessibilityRole="button" accessibilityLabel={primaryTitle} onPress={launch}
-      style={({pressed})=>[s.row,{gap:small?7:12,minHeight:small?48:62,flexShrink:1,flexGrow:sky?0:1,justifyContent:sky?'center':'flex-start'},pressed&&pressedText]}>
-      {radio&&<Svg width={small?21:27} height={32} viewBox="0 0 27 32"><Path d="M1 0L27 16 1 32Z" fill={color}/></Svg>}
+      style={({pressed})=>[s.row,{gap:small||radio?7:12,minHeight:small?48:62,flexShrink:1,flexGrow:sky?0:1,justifyContent:sky?'center':'flex-start'},pressed&&pressedText]}>
+      {radio&&<Svg width={small?18:21} height={32} viewBox="0 0 27 32"><Path d="M1 0L27 16 1 32Z" fill={color}/></Svg>}
       {sky&&<Svg width={small?24:37} height={40} viewBox="0 0 40 40"><Path d="M20 0Q22 18 40 20Q22 22 20 40Q18 22 0 20Q18 18 20 0Z" fill={color}/></Svg>}
       <View style={{flexShrink:1}}>
         <Label numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.4} minimumFontScale={.55}
-          style={{fontSize:small?(other?19:22):paper?29:26,color:paper?t.ink:color,fontWeight:sky?'600':'800',letterSpacing:paper?1:0}}>{primaryTitle}</Label>
+          style={{fontSize:radio?radioSize:small?(other?19:22):paper?29:26,color:paper?t.ink:color,fontWeight:sky?'600':'800',letterSpacing:paper?1:0}}>{primaryTitle}</Label>
         {paper&&<Svg width="100%" height={7} viewBox="0 0 135 7" preserveAspectRatio="none"><Path d="M1 4L134 0 130 3 74 4 85 5 5 7 10 5Z" fill={color}/></Svg>}
       </View>
       {radio&&!other?<View style={{flex:1,marginLeft:9}}><Airwaves ink={color}/></View>:!radio&&

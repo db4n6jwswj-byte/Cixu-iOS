@@ -21,7 +21,7 @@ const s=StyleSheet.create({
   link:{...row,minHeight:44,gap:8,flexShrink:1},
   digits:{fontSize:14,fontVariant:['tabular-nums'],fontWeight:'500'},
   strong:{...row,justifyContent:'space-between',gap:8,paddingHorizontal:19},
-  other:{...row,minHeight:48,justifyContent:'flex-end',gap:5,maxWidth:'43%'},
+  other:{...row,minHeight:48,justifyContent:'flex-end',gap:5},
   stop:{minHeight:44,alignItems:'center',justifyContent:'center'}
 });
 function Compass({color}){

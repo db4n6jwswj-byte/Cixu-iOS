@@ -13,20 +13,25 @@ export function practicePlacement(kind,profile){
   if(kind==='verdantia')return 'edge';
   return 'trailing';
 }
-export function PracticeAdjacent({children,onPractice,placement='trailing',stack=false,theme}){
+export function PracticeAdjacent({children,onPractice,placement='trailing',stack=false,theme,secondary=null}){
   const {width,fontScale}=useWindowDimensions(),base=useTheme(),t=theme||base;
   const roomy=practiceBeside(width,fontScale);
   const beside=!stack&&roomy&&(placement==='leading'||placement==='trailing');
   const standalone=roomy&&!stack&& !beside;
+  const paired=!!secondary&&!beside&&width>=320&&fontScale<=1.35;
+  const key=onPractice&&<PixelKey t={t} label="打开练习室" onPress={onPractice} compact={false}
+    style={paired?{width:width<360?100:122}:beside?{width:122,flexShrink:0}:standalone?{width:122,alignSelf:placement==='center'?'center':'flex-end'}:{width:'100%'}}
+    faceStyle={{minHeight:54,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:9,paddingHorizontal:8}}>
+    <Glyph name="square.grid.2x2" size={27} color={t.accent}/>
+    <Label numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.4}
+      style={{fontSize:17,fontWeight:'600',color:t.ink}}>练习</Label>
+  </PixelKey>;
   return <View style={{width:'100%',flexDirection:beside?(placement==='leading'?'row-reverse':'row'):'column',alignItems:'stretch',gap:10}}>
 
     <View style={{minWidth:0,...(beside?{flex:1}:{width:'100%'})}}>{children}</View>
-    {onPractice&&<PixelKey t={t} label="打开练习室" onPress={onPractice} compact={false}
-      style={beside?{width:122,flexShrink:0}:standalone?{width:122,alignSelf:placement==='center'?'center':'flex-end'}:{width:'100%'}}
-      faceStyle={{minHeight:54,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:9,paddingHorizontal:8}}>
-      <Glyph name="square.grid.2x2" size={27} color={t.accent}/>
-      <Label numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.4}
-        style={{fontSize:17,fontWeight:'600',color:t.ink}}>练习</Label>
-    </PixelKey>}
+    {paired?<View style={{flexDirection:placement==='center'?'row-reverse':'row',gap:10,alignItems:'center'}}>
+      <View style={{flex:1,minWidth:0}}>{secondary}</View>{key}
+    </View>:key}
+    {!paired&&secondary}
   </View>;
 }

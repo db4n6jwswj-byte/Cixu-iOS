@@ -88,8 +88,8 @@ export function PixelKey({t,label,hint,disabled=false,onPress,tone='control',tin
     {transform:[{translateY:Animated.multiply(amount,depth)}]},[amount,reduced,depth]);
   const shape={t,tone,tint,compact,depth};
   const facet=recipe.facet;
-  const reflection=facet==='center'?/** @type {const} */({left:'50%',marginLeft:-9,top:7}):facet==='leading'?{top:7,left:12}:
-    facet==='flow'?{top:7,right:16}:{top:8,right:12};
+  const reflection=facet==='center'?/** @type {const} */({left:'50%',marginLeft:-9,top:2}):facet==='leading'?{top:2,left:12}:
+    facet==='flow'?{top:2,right:16}:{top:2,right:12};
   const shift=facet==='leading'?-2:facet==='flow'?3:facet==='center'?0:2;
   const glint=amount.interpolate({inputRange:[0,1],outputRange:[0,.40]});
   const glintShift=amount.interpolate({inputRange:[0,1],outputRange:[0,shift]});

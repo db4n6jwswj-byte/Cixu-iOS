@@ -219,16 +219,15 @@ export function FestivalAction({title,onPress,split=false,tiny=false}) {
   const t=useTheme();
   const glyph=edge[t.festival.id],color=t.buttonInk;
   return <PixelKey t={t} label={title} onPress={onPress} tone="action" compact={tiny}
-    faceStyle={[s.primary,split&&{paddingHorizontal:tiny?6:9,paddingLeft:tiny?6:33},tiny&&{minHeight:48,paddingVertical:9}]}>
+    faceStyle={[s.primary,{flexDirection:'row',gap:tiny?6:11,paddingHorizontal:tiny?8:14},tiny&&{minHeight:48,paddingVertical:9}]}>
     {motion=><>
-        {(split?tiny?[]:[-1]:[-1,1]).map(side=><Animated.View key={side} pointerEvents="none" style={{position:'absolute',
-          ...(side<0?{left:split?10:21}:{right:21}),transform:motion?[{translateX:Animated.multiply(motion,-side*5)}]:[],
+        {!(tiny&&split)&&<Animated.View pointerEvents="none" style={{transform:motion?[{translateX:Animated.multiply(motion,2)}]:[],
           opacity:motion?motion.interpolate({inputRange:[0,1],outputRange:[.74,1]}):.74}}>
-          <Svg width={21} height={21} viewBox="0 0 24 24" accessible={false}>
-            <Path fill={color} fillRule="evenodd" transform={side<0&&!glyph?'translate(1 1) scale(1.5)':undefined} d={side<0?(glyph||stampMark(t.festival.id)):'M2 4h4v3h3v3h3v4H9v3H6v3H2v-4h3v-3h3v-2H5V8H2z M12 4h4v3h3v3h3v4h-3v3h-3v3h-4v-4h3v-3h3v-2h-3V8h-3z'}/>
+          <Svg width={18} height={18} viewBox="0 0 24 24" accessible={false}>
+            <Path fill={color} fillRule="evenodd" transform={!glyph?'translate(1 1) scale(1.5)':undefined} d={glyph||stampMark(t.festival.id)}/>
           </Svg>
-        </Animated.View>)}
-        <Label numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.35} style={{color,fontSize:tiny?15:split?16:17,letterSpacing:split?0:.5,fontWeight:'700',textAlign:'center'}}>{title}</Label>
+        </Animated.View>}
+        <Label numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.35} style={{color,fontSize:tiny?15:17,flexShrink:1,letterSpacing:.3,fontWeight:'700',textAlign:'center'}}>{title}</Label>
     </>}
   </PixelKey>;
 }

@@ -94,31 +94,31 @@ export function FestivalHome({state,onThemeLearn,onPractice,practicePosition,fir
   const desk=profile==='desk',table=profile==='table',ticker=profile==='ticker';
   const compact=room<475||width<360||fontScale>1.22;
   const tiny=width<365||fontScale>1.15;
-  const gap=compact?5:room<570?11:18;
+  const gap=compact?4:room<570?8:12;
   const scene=sceneFrame(screen,t.top);
   // The fox and the paper lights occupy rows 345–360. Reserve just the
   // space they need above the dock, including the phone's home inset.
   const foreground=screen.height-Math.max(14,t.bottom)-96-(scene.y+345*scene.unitY);
-  const inset=winter||moon||!['spring','dragon'].includes(id)?Math.max(5,Math.min(54,Math.ceil(foreground+5))):5;
+  const inset=winter||moon||!['spring','dragon'].includes(id)?Math.max(5,Math.min(64,Math.ceil(foreground+5))):5;
   const margin=homeControlInset(width);
-  const rail=spring&&!compact;
+  const rail=spring&&!tiny&&room>=455;
   // Keep the text on the letter or the water. The action buttons and
   // toolbar retain their normal width, including on compact screens.
   const edged=['valentine','mother','newyear','youth','labor','christmas'].includes(id);
   const gutter=edged&&!tiny?Math.min(19,Math.max(0,(width-354)/4)):0;
   const bodyWidth=Math.min(520,width-margin*2)-2*gutter;
-  const measure=bodyWidth-(rail?59:0);
+  const measure=bodyWidth-(rail||id==='national'||id==='kitchen'?60:desk?18:river?50:0);
   const family=moon?serif:ticker?(Platform.OS==='ios'?'Avenir Next':'system-ui'):t.serif;
-  const size=first?(compact?42:moon?61:river?55:53):26;
+  const size=first?(compact?39:moon?57:river?52:ticker?55:desk?50:48):26;
   const fit=Platform.OS==='web'&&first?Math.min(fittedHeading(first.word,measure,size,family),
     (measure-6)/(first.word.length*(river?.57:moon?.5:.54))):size;
-  const split=!!other&&(!moon||compact||open);
+
   const toggle=()=>{feedback('familiar');stampCue.pulse();show(v=>!v);};
   const caption=t.season===id?shortDate+' · '+t.festival.title:t.festival.title+'特刊';
   const name=<Label maxFontSizeMultiplier={1.15} numberOfLines={1} style={{fontSize:compact?15:17,
     color:t.accent,fontWeight:'700',letterSpacing:moon?3:1}}>{subtitle}</Label>;
   const stamp=<Pressable accessibilityLabel="拆开节日小笺" accessibilityRole="button" onPress={toggle}
-    onLongPress={toggle} style={({pressed})=>[s.stamp,rail&&{alignSelf:'stretch',gap:5},pressed&&pressedText]}>
+    onLongPress={toggle} style={({pressed})=>[s.stamp,rail&&{gap:5},pressed&&pressedText]}>
     <Animated.View pointerEvents="none" style={stampCue.style}>
       <FestivalStamp id={id} dark={t.dark} size={rail?41:compact?31:37}/>
     </Animated.View>
@@ -151,95 +151,126 @@ export function FestivalHome({state,onThemeLearn,onPractice,practicePosition,fir
   const heading=<View style={[s.row,{justifyContent:'space-between',columnGap:9}]}>
     {river&&daily}{listen}{!river&&daily}
   </View>;
-  const text=<View style={{gap:compact?0:4}}>{word}{heading}{example}</View>;
-  const body=ticker?<View style={{gap}}>
-    <View style={[s.row,{gap:11}]}>{stamp}{name}<View style={{flex:1}}/>{daily}</View>
-    <View style={{gap:3}}>
-      <Pressable {...statsProps} style={({pressed})=>[s.row,{gap:10,minHeight:44},pressed&&pressedText]}>
-        {total}<View style={{flex:1}}>{trail}</View>{rest}
-      </Pressable>
-      {word}{listen}
+  /** @type {import('react-native').ViewStyle} */
+  const pair={justifyContent:'space-between',gap:8};
+  const metrics=<View style={[s.row,{gap:12}]}>{stats}{daily}</View>;
+  const dots=<View accessible={false} style={{flexDirection:'row',flex:1,justifyContent:'space-evenly'}}>
+    {[0,1,2,3,4,5,6].map(n=><View key={n} style={{width:3,height:3,backgroundColor:t.accent,opacity:.42}}/>)}
+  </View>;
+  const sign=<View style={[s.row,{gap:7}]}>{stamp}{name}</View>;
+  const date=<Label numberOfLines={1} maxFontSizeMultiplier={1.12} style={{fontSize:12,letterSpacing:1.2,color:t.muted}}>{caption}</Label>;
+  const ledger=<Pressable {...statsProps} style={({pressed})=>[s.winter,pressed&&pressedText]}>
+    <View style={[s.row,{gap:14,justifyContent:'space-between'}]}>{total}{rest}</View>{trail}
+  </Pressable>;
+  // Each arrangement follows its illustration. Keep every action in flow so
+  // translations and long words change the space above, never hit targets.
+  const counters=<Pressable {...statsProps} style={({pressed})=>[s.row,pair,{minHeight:44},pressed&&pressedText]}>
+    <View style={[s.row,{gap:6}]}>
+      <Label maxFontSizeMultiplier={1.12} style={{fontSize:compact?23:30,fontFamily:t.latin,color:t.accent,fontWeight:'700'}}>{String(learn).padStart(2,'0')}</Label>
+      <Label style={statsText}>新词 / {goal}</Label>
     </View>
-    {example}
-  </View>:desk?<View style={{gap}}>
-    <View style={[s.row,{gap:12}]}>{stats}{daily}</View>
-    <View>
-      {word}
-      <View style={[s.row,{justifyContent:'space-between',gap:8}]}>
-        {listen}<View style={[s.row,{gap:7}]}>{!tiny&&name}{stamp}</View>
-      </View>
+    <View style={s.flex}>{trail}</View>
+    <View style={[s.row,{gap:6}]}>
+      <Label style={statsText}>待复习</Label>
+      <Label maxFontSizeMultiplier={1.12} style={{fontSize:compact?23:30,fontFamily:t.latin,color:t.accent,fontWeight:'700'}}>{String(due).padStart(2,'0')}</Label>
     </View>
-    {example}
-  </View>:table?<View style={{gap}}>
-    <View style={[s.row,{gap:11}]}>{stamp}{stats}</View>
+  </Pressable>;
+  const body=id==='valentine'||id==='mother'?<View style={{gap}}>
+    <View style={[s.row,pair]}>{date}{daily}</View>
+    <View>{word}{listen}{example}</View>
+    <View style={[s.row,pair]}>{ledger}{sign}</View>
+  </View>:id==='labor'||id==='women'||id==='newyear'?<View style={{gap}}>
+    {!tiny?counters:<View style={s.row}>{stats}</View>}
     <View>{word}{heading}</View>
     {example}
-    {!compact&&<View style={[s.row,{justifyContent:'flex-end',gap:8}]}>
-      <Label maxFontSizeMultiplier={1.15} style={{fontSize:13,color:t.muted}}>{caption}</Label>{name}
-    </View>}
+    <View style={[s.row,pair]}>{sign}{dots}{date}</View>
+  </View>:id==='national'||id==='kitchen'?<View style={{gap}}>
+    <View style={[s.row,{gap:14}]}>
+      {stamp}<View style={s.flex}>
+        {!rail&&name}{word}{listen}
+      </View>
+    </View>
+    {example}{metrics}
   </View>:spring?<View style={{gap}}>
-    <View style={[s.row,{gap:15,alignItems:'flex-start'}]}>
-      <View style={{flex:1,gap:gap*.6}}>
-        <View style={[s.row,{gap:9}]}>
-          {!rail&&stamp}{!rail&&name}
-          <Label style={{fontWeight:'600',fontSize:13,letterSpacing:1.4,color:t.accent}}>{caption}</Label>
-        </View>
+    <View style={[s.row,{alignItems:'flex-start',gap:14}]}>
+      <View style={s.flex}>
+        {rail?date:<View style={[s.row,pair]}>{sign}{!tiny&&date}</View>}
         {word}{listen}
       </View>
       {rail&&stamp}
     </View>
-    {example}
-    <View style={[s.row,{gap:12}]}>{stats}{daily}</View>
+    {example}{metrics}
   </View>:river?<View style={{gap}}>
-    <View style={[s.row,{gap:9}]}>
-      {stamp}
-      <Pressable {...statsProps} style={({pressed})=>[s.flex,{minHeight:44,justifyContent:'center'},pressed&&pressedText]}>
-        <View style={[s.row,{justifyContent:'space-between',gap:6}]}>
-          {name}{total}{rest}
-        </View>
-        <View style={{marginTop:5}}>{trail}</View>
-      </Pressable>
+    <View style={[s.row,{gap:12}]}>{stamp}<View style={{flex:1,alignItems:'flex-end'}}>
+      {name}
+      <View style={{alignSelf:'stretch'}}>{word}</View>
+    </View></View>
+    {heading}
+    <View style={{paddingLeft:tiny?0:26}}>{example}</View>
+    <View style={s.row}>{stats}</View>
+  </View>:id==='moon'?<View style={{gap}}>
+    <View style={[s.row,{gap:10}]}>{dots}{sign}{dots}</View>
+    <View>{word}<View style={{alignItems:'center'}}>{listen}</View></View>
+    {example}{metrics}
+  </View>:winter?<View style={{gap}}>
+    <View style={[s.row,pair]}>
+      <View>{name}{!compact&&date}</View>{dots}{stamp}
     </View>
-    {text}
-  </View>:moon?<View style={{gap}}>
-    <View style={[s.row,{justifyContent:'center',gap:8}]}>{stamp}{name}</View>
+    <View>{word}{listen}</View>
+    {example}
+    <View style={[s.row,pair]}>{ledger}{daily}</View>
+  </View>:desk?<View style={{gap}}>
+    <View style={[s.row,pair]}>{sign}{daily}</View>
+    <View style={{paddingLeft:17}}>
+      <View pointerEvents="none" style={{position:'absolute',left:0,top:7,bottom:3,width:3,backgroundColor:t.accent,opacity:.55}}/>
+      {word}{listen}{example}
+    </View>
+    <View style={s.row}>{stats}</View>
+  </View>:ticker?<View style={{gap}}>
+    <View style={[s.row,pair]}>{sign}{!tiny&&date}</View>
+    <View style={s.row}>{stats}</View>
+    <View>{word}{heading}</View>
+    {example}
+  </View>:<View style={{gap}}>
+    <View style={[s.row,{gap:10,flexDirection:id==='qixi'?'row-reverse':'row'}]}>{stats}{stamp}</View>
     <View>{word}<View style={{alignItems:'center'}}>{listen}</View></View>
     {example}
-    <View style={[s.row,{gap:12}]}>{stats}{daily}</View>
-  </View>:<View style={{gap}}>
-    {text}
-    <View style={[s.row,{gap:9}]}>
-      {stamp}
-      <View style={s.flex}>{name}
-        <Label style={{fontSize:12,color:t.muted,letterSpacing:.8,marginTop:2}}>{shortDate}</Label>
-      </View>
-      <Pressable {...statsProps} style={({pressed})=>[s.winter,pressed&&pressedText]}>
-        <View style={[s.row,{gap:10,justifyContent:'space-between'}]}>{total}{rest}</View>
-        {trail}
-      </Pressable>
-    </View>
+    <View style={[s.row,pair]}>{name}{dots}{daily}</View>
   </View>;
+  // A feathered, full-bleed reading light follows the actual typeset block,
+  // including an expanded letter. Leave the skyline and foreground exposed.
+  const spread=Math.max(margin,(width-520)/2)+4;
+  const paper=t.paper||t.panel;
+  const shade=open?'dc':sunlit||winter?'ba':river||desk?'93':'a5';
+  /** @type {import('react-native').ViewStyle} */
+  const light=paper&&{position:'absolute',left:-spread,right:-spread,top:-94,bottom:-94,
+    backgroundImage:'linear-gradient(180deg, '+paper+'00 0%, '+paper+shade+' 20%, '+paper+shade+' 79%, '+paper+'00 100%)'};
+  const pairActions=moon||winter||width<360||fontScale>1.2;
+  const secondary=other&&<PixelKey t={t} label={other.title} onPress={other.launch} compact={tiny||compact}
+        faceStyle={{minHeight:54,justifyContent:'center',paddingHorizontal:6}}>
+          <Label numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.15}
+            style={{fontSize:tiny?15:16,textAlign:'center',fontWeight:'600'}}>{other.title}</Label>
+      </PixelKey>;
   return <View style={[s.content,{paddingBottom:inset}]}>
-    <View style={{height:Math.max(0,scene.y+scene.unitY*(winter?141:144)-header),flexShrink:1}}/>
-    <View style={[s.flexible,{justifyContent:'center',paddingVertical:compact?2:7,gap:compact?8:18}]}>
+    <View style={{height:Math.max(0,scene.y+scene.unitY*(winter?157:river?155:148)-header),flexShrink:1}}/>
+    <View style={[s.flexible,{justifyContent:'center',paddingVertical:compact?2:6,gap:compact?8:15}]}>
+      <View>
+      {!!light&&<View accessible={false} pointerEvents="none" style={light}/>}
       {open?<Animated.View style={stampCue.style}><Letter {...{id,t,state,onSpeak}} onLearn={onThemeLearn} close={toggle}/></Animated.View>:<Animated.View style={{
         paddingHorizontal:gutter,transform:[{translateX:Animated.multiply(shift,recipe.shift)}],
         opacity:shift.interpolate({inputRange:[-1,0,1],outputRange:[.4,1,.4]})}}>{body}</Animated.View>}
+      </View>
     <View style={{gap:compact?7:12}}>
-      <PracticeAdjacent onPractice={onPractice} placement={practicePosition} theme={t}>
+      <PracticeAdjacent onPractice={onPractice} placement={practicePosition} theme={t} secondary={pairActions?secondary:null}>
         <FestivalAction title={primaryTitle} onPress={launch} split tiny={tiny||compact}/>
       </PracticeAdjacent>
-      {other&&<PixelKey t={t} label={other.title} onPress={other.launch} compact={tiny||compact}
-        faceStyle={{minHeight:tiny||compact?48:54,justifyContent:'center',paddingHorizontal:6}}>
-          <Label numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.15}
-            style={{fontSize:tiny?15:16,textAlign:'center',fontWeight:'600'}}>{other.title}</Label>
-      </PixelKey>}
+      {!pairActions&&secondary}
     </View>
     {practice&&<Pressable style={({pressed})=>[s.end,pressed&&pressedText]} accessibilityRole="button" onPress={()=>onEndPractice(practice)}>
       <Label style={{color:t.accent,fontSize:15}}>结束重练</Label>
     </Pressable>}
     </View>
-    {!compact&&<View pointerEvents="none" style={{height:room>650?38:20}}/>}
+    {!compact&&<View pointerEvents="none" style={{height:room>650?14:6}}/>}
   </View>;
 }
 

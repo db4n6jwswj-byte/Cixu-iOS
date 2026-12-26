@@ -68,13 +68,13 @@ function pixelColors(t,tone='control',tint){
   // Blend into the existing, neutral theme ink instead of making an entirely
   // different colour scheme. Keep every band behind text at AA contrast.
   const base=primary?blend(original,t.dark?t.panelCard:t.ink,t.dark?.12:.18):selected?
-    blend(t.panelCard,original,t.dark?.13:.14):blend(t.panelCard,t.ink,t.dark?.026:.032);
+    blend(t.panelCard,original,t.dark?.13:.14):blend(t.panelCard,original,t.dark?.075:.048);
   const foreground=primary?t.buttonInk:selected?original:t.ink;
   const face=legible(base,foreground,5.0);
-  const high=legible(blend(face,'#ffffff',primary?.09:.055),foreground,4.5);
-  const gleam=legible(blend(face,'#ffffff',primary?.16:.09),foreground,4.5);
-  const shade=legible(blend(face,'#090d16',primary?.085:.06),foreground,4.5);
-  return {face,high,gleam,shade,edge:blend(face,'#090d16',primary?(t.dark?.19:.17):t.dark?.17:.09)};
+  const high=legible(blend(face,'#ffffff',primary?.065:.034),foreground,4.5);
+  const gleam=legible(blend(face,'#ffffff',primary?.21:.13),foreground,4.5);
+  const shade=legible(blend(face,'#090d16',primary?.056:.032),foreground,4.5);
+  return {face,high,gleam,shade,edge:blend(face,'#090d16',primary?(t.dark?.16:.14):t.dark?.13:.075)};
 }
 
 // The illustration retains its local colour. The room and its controls

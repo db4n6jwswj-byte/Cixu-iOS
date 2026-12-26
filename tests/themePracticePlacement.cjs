@@ -11,6 +11,17 @@ const mocks={react:React,'react-native':{View:'view',useWindowDimensions:()=>({w
 const code=ts.transpileModule(fs.readFileSync(path.join(root,'src/HomePractice.js'),'utf8'),{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
 const out={};new Function('require','exports',code)(n=>mocks[n]||require(n),out);
 function find(e,type,arr=[]){if(!e||typeof e!=='object')return arr;if(Array.isArray(e)){for(const x of e)find(x,type,arr);return arr;}if(e.type===type)arr.push(e);find(e.props?.children,type,arr);return arr;}
+test('winter and orbit layouts keep both secondary actions available below the primary',()=>{
+ for(const placement of ['center','edge']) for(const dims of [[320,1],[393,1],[393,1.6]]){
+  [width,fontScale]=dims;
+  const element=out.PracticeAdjacent({placement,onPractice:()=>{},children:React.createElement('primary'),secondary:React.createElement('alternate')});
+  assert.equal(find(element,'primary').length,1);
+  assert.equal(find(element,'alternate').length,1);
+  assert.equal(find(element,'key').length,1);
+  assert.equal(element.props.style.flexDirection,'column');
+  assert.equal(find(element,'key')[0].props.style.width,fontScale>1.35?'100%':width<360?100:122);
+ }
+});
 test('actual shared home practice element has one large 27pt grid and theme-specific layout; compact or large text stacks safely',()=>{
  const placements=[['default','', 'trailing'],['festival','table','trailing'],['festival','current','leading'],['festival','orbit','center'],['festival','post','edge'],['verdantia','','edge'],['interactive','radio','leading'],['interactive','stars','center'],['interactive','press','edge'],['still','folio','leading'],['still','cape','center']];
  assert(new Set(festivals.map(f=>out.practicePlacement('festival',profiles[f.id]))).size>=4);
