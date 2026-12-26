@@ -6,6 +6,7 @@ struct StudyDay: Decodable {
     let day: String
     let goal, learned, reviewed, learn, due, streak: Int
     let week: [Int]
+    let brush, missed: Int?
 }
 
 struct StudyWord: Decodable {
@@ -17,6 +18,8 @@ private struct Snapshot: Decodable {
     let days: [StudyDay]
     let words: [StudyWord]
     let excluded: [String]
+    let allowSamples: Bool?
+    let hideWords: Bool?
 
     static func read() -> Snapshot? {
         guard let url = SharedWidgetFile.url,
@@ -30,6 +33,7 @@ struct CixuEntry: TimelineEntry {
     let day: StudyDay?
     let word: StudyWord?
     let sample: Bool
+    var wordHidden = false
 
     var wordURL: URL? {
         guard let word else { return URL(string: "cixu-community://widget/library") }
@@ -53,7 +57,7 @@ private struct CixuProvider: TimelineProvider {
     func placeholder(in context: Context) -> CixuEntry {
         CixuEntry(date: Date(),
                   day: StudyDay(day: "", goal: 20, learned: 14, reviewed: 5, learn: 6, due: 3,
-                                streak: 7, week: [9, 15, 8, 20, 24, 12, 19]),
+                                streak: 7, week: [9, 15, 8, 20, 24, 12, 19], brush: 17, missed: 4),
                   word: Self.samples.first, sample: true)
     }
 
@@ -66,12 +70,13 @@ private struct CixuProvider: TimelineProvider {
         let phase = (d.hour ?? 0) / 6
         var pool = snapshot?.words ?? []
         let sample = pool.isEmpty
-        if sample && rotating {
+        if sample && rotating && snapshot?.allowSamples != false {
             let blocked = Set(snapshot?.excluded ?? [])
             pool = Self.samples.filter { !blocked.contains($0.id) }
         }
         let word = pool.isEmpty ? nil : pool[(ordinal * 4 + phase) % pool.count]
-        return CixuEntry(date: date, day: day, word: word, sample: sample)
+        return CixuEntry(date: date, day: day, word: word, sample: sample,
+                         wordHidden: snapshot?.hideWords == true)
     }
 
     func getSnapshot(in context: Context, completion: @escaping (CixuEntry) -> Void) {
@@ -134,9 +139,36 @@ private struct WeekWidget: Widget {
     }
 }
 
+private struct DeskWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "cn.cixu.desk", provider: CixuProvider()) { entry in
+            DeskView(entry: entry, mailbox: false)
+                .privacySensitive().widgetURL(URL(string: "cixu-community://widget/study"))
+        }
+        .configurationDisplayName("像素自习桌")
+        .description("学习时小苗会长大。中号可分别进入学新词和复习。")
+        .supportedFamilies([.systemSmall, .systemMedium])
+    }
+}
+
+private struct MailWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "cn.cixu.mail", provider: CixuProvider()) { entry in
+            DeskView(entry: entry, mailbox: true).privacySensitive()
+                .widgetURL(URL(string: (entry.day?.brush ?? 0) > 0
+                    ? "cixu-community://widget/daily" : "cixu-community://widget/study"))
+        }
+        .configurationDisplayName("今日随手刷")
+        .description("把今天学过的词收进信箱。中号可单独刷没记牢的词。")
+        .supportedFamilies([.systemSmall, .systemMedium])
+    }
+}
+
 @main
 struct CixuWidgets: WidgetBundle {
     var body: some Widget {
+        DeskWidget()
+        MailWidget()
         TodayWidget()
         WordWidget()
         WeekWidget()

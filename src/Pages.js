@@ -341,6 +341,8 @@ export function Settings({state,onDeck,onSearch,onAdd,onData,onAbout,onGoal,onLe
       <StudyPlanStrip t={t} settings={state.settings} onGoal={onGoal} onLearning={onLearning}/>
       <Row label="当前词库" icon="book" detail={state.homeDeck||'全部词库'} onPress={onDeck}/>
       <Row label="评分模式" icon="scope" detail={state.settings.ratingMode==='detailed'?'精细':'简洁'} onPress={()=>onLearning('ratingMode')}/>
+      <Row label="背词通知" icon="bell" onPress={()=>onAbout('reminders')}/>
+      <Row label="桌面小组件" icon="square.grid.2x2" onPress={()=>onAbout('widgets')}/>
       {heading('声音','AUDIO')}
       <Row label="自动朗读新单词" icon="waveform">
         <Switch accessibilityLabel="自动朗读新单词" trackColor={tint} value={t.speak} onValueChange={v=>t.setOption('speak',v)}/>

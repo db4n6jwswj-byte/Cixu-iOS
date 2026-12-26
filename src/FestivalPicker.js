@@ -6,6 +6,7 @@ import Svg,{Path} from 'react-native-svg';
 import {FestivalScene} from './Festival';
 import {FestivalStamp,stampMark} from './FestivalStamp';
 import {GalleryTabs,SceneGallery} from './SceneGallery';
+import {GalleryBackdrop} from './GalleryBackdrop';
 import {festivals,festivalsOn} from './festivalPolicy';
 import {shelves} from './festivalEditions';
 import {PixelSurface} from './PixelSurface';
@@ -250,6 +251,7 @@ export function FestivalPicker({onClose,onPlay,memo}) {
   const dark=preview??t.dark;
   const tap=id=>{if(id!==t.festivalMode)feedback('detent');t.setFestival(id);};
   return <View style={{flex:1}}>
+    <GalleryBackdrop tab={tab} shelf={shelf} held={!!held}/>
     <View style={s.bar}>
       <IconButton name="chevron.left" label="返回" onPress={onClose} size={18}/>
       <Label accessibilityRole="header" style={{fontWeight:'600',fontSize:18}}>主题画廊</Label>
@@ -269,7 +271,7 @@ export function FestivalPicker({onClose,onPlay,memo}) {
     {tab==='festival'&&<View style={{alignSelf:'center',width:'100%',maxWidth:560,paddingHorizontal:22,flexDirection:'row'}}>
       {shelves.map(([title,ids],i)=>{
         const selected=i===shelf;
-        return <Pressable key={title} accessibilityRole="tab" accessibilityLabel={title} accessibilityState={{selected}}
+        return <Pressable key={title} accessibilityRole="tab" accessibilityLabel={title} aria-selected={selected} accessibilityState={{selected}}
           style={({pressed})=>[s.shelf,pressed&&pressedText]} onPress={()=>{
             if(!selected){feedback('select');choose(i);}
             scroll.current?.scrollTo({y:0,animated:false});
@@ -281,7 +283,7 @@ export function FestivalPicker({onClose,onPlay,memo}) {
     </View>}
     <PanelScroll ref={scroll} contentContainerStyle={{paddingHorizontal:22,paddingBottom:t.bottom+32,maxWidth:560,width:'100%',alignSelf:'center'}}>
       <View style={{paddingVertical:4}}>
-        <Pressable accessibilityRole="switch" accessibilityLabel="节日自动切换"
+        <Pressable accessibilityRole="switch" accessibilityLabel="节日自动切换" aria-checked={t.autoFestival}
           accessibilityState={{checked:t.autoFestival}} accessibilityHint="开启后仍可手选，下一新节日才会切换"
           onPress={()=>{feedback('select');t.setAutoFestival(!t.autoFestival);}}
           style={({pressed})=>[s.option,{justifyContent:'space-between'},pressed&&pressedText]}>
@@ -295,7 +297,7 @@ export function FestivalPicker({onClose,onPlay,memo}) {
             <View style={{height:21,width:21,borderRadius:11,backgroundColor:t.autoFestival?t.buttonInk:t.muted}}/>
           </View>
         </Pressable>
-        <Pressable accessibilityRole="radio" accessibilityLabel="常规外观" accessibilityState={{checked:t.festivalMode==='off'}}
+        <Pressable accessibilityRole="radio" accessibilityLabel="常规外观" aria-checked={t.festivalMode==='off'} accessibilityState={{checked:t.festivalMode==='off'}}
           onPress={()=>tap('off')} style={({pressed})=>[s.option,pressed&&pressedText]}>
           {t.festivalMode==='off'&&<Glyph name="checkmark" size={16} color={t.accent} weight="bold"/>}
           <Label style={{fontSize:16,color:t.festivalMode==='off'?t.accent:t.muted,fontWeight:t.festivalMode==='off'?'700':'400'}}>常规外观</Label>
@@ -319,7 +321,7 @@ export function FestivalPicker({onClose,onPlay,memo}) {
       {editions.map(f=>{
         const active=t.festivalMode===f.id;
         const c=f[t.dark?'dark':'light'];
-        return <Pressable accessibilityRole="radio" accessibilityLabel={f.title} accessibilityState={{checked:active}}
+        return <Pressable accessibilityRole="radio" accessibilityLabel={f.title} aria-checked={active} accessibilityState={{checked:active}}
           key={f.id} onPress={()=>tap(f.id)} accessibilityHint="长按看完整画面，松手返回"
           delayLongPress={345} onLongPress={()=>{feedback('select');inspect(f.id);}} onPressOut={()=>inspect('')}
           style={({pressed})=>[s.item,pressed&&pressedText]}>

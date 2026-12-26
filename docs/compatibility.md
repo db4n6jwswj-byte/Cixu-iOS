@@ -5,6 +5,9 @@
 | 原公开 2.16.0 及旧 IPA | 旧二进制实际能力 | 原始学习格式 | 以实际原生模块为准 | appVersion |
 | 本分支初期 2.17.0（未发布） | 1 | 无原子会话表 | 1 | 2.17.0 |
 | 本分支 2.17.1（须编译新 IPA；未发布） | 2 | 3 | 1 | cixu-ios-n2-db3-m1 |
+| 本分支 2.18.0（build 7，未发布） | 3 | 3 | 1 | cixu-ios-n3-db3-m1 |
+
+2.18.0 引入本地通知、WidgetKit 扩展检查和手动刷新接口。学习库和模型契约均保持原版本。需重新编译，禁止向旧 runtime 下发使用这些接口的更新。
 
 版本 2.17.1/build 6 不等于热更新版本。已运行的 JS 功能版本由其 bundle 定义；新版通过原生只读能力查询返回安装 IPA 的 CFBundleShortVersionString、CFBundleVersion、API/DB/模型契约和 runtime。旧二进制不存在对应方法时安全回退，不声称识别出未验证的构建号。Native app 的 runtime 由签名 IPA 构建时固定。
 

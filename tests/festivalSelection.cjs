@@ -135,6 +135,7 @@ test('gallery renders independent switch and ordinary appearance, with selected 
   const View=host('div'),Label=host('span'),Pressable=host('button');
   const mocks={'./dictionary':{lookup:async()=>null},'./themeLetterPresentation':require('../src/themeLetterPresentation'),'react':React,'react-native':{Animated:{},StyleSheet:{create:x=>x,absoluteFill:{}},Platform:{OS:'web'},View,Pressable,useWindowDimensions:()=>({width:393,height:852,fontScale:1})},
     './PanelScroll':{PanelScroll:View},'react-native-svg':{__esModule:true,default:View,Path:View},'./Festival':{FestivalScene:()=>null},'./FestivalStamp':{FestivalStamp:()=>null},
+    './GalleryBackdrop':{GalleryBackdrop:()=>null},
     './SceneGallery':{GalleryTabs:()=>null,SceneGallery:()=>React.createElement('span',null,'scene collection')},'./festivalPolicy':require('../src/festivalPolicy'),'./festivalEditions':require('../src/festivalEditions'),
     './PixelSurface':{PixelSurface:()=>null},'./PixelKey':{PixelKey:()=>null},'./ui':{Glass:View,Glyph:()=>null,IconButton:()=>null,Label,useTheme:()=>theme,feedback:()=>{},pressedText:{}},
     './festivalLetters':{},'./exampleWords':{},'./model':{},'./useLetterPager':{},'./pronunciation':{},'./seasonal':{}};

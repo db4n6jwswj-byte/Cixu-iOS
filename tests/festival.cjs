@@ -556,3 +556,45 @@ test('new day and night prints match the offline artwork and use different scene
     }
   }
 });
+
+test('gallery uses six distinct pixel landscapes, covers each screen and stays on an integer grid',()=>{
+  const {galleryRegion,galleryPixels,landscapes}=require('../src/galleryPixels');
+  const regions=[0,1,2,3].map(i=>galleryRegion('festival',i)).concat(galleryRegion('play',0),galleryRegion('quiet',0));
+  assert.deepEqual(regions,[0,1,2,3,4,5]);
+  assert.equal(landscapes.length,6);
+  assert.equal(galleryPixels(0,0,0),null);
+  for(const [width,height] of [[320,568],[393,852],[1024,1366]]){
+    const distinct=new Set();
+    for(const region of regions){
+      const picture=galleryPixels(width,height,region);
+      assert.ok(picture.width>=width&&picture.height>=height);
+      assert.equal(picture.lights.length,2);
+      const [, ,w,h]=picture.box.split(' ').map(Number);
+      assert.ok(w<=206&&h<=460);
+      const encoded=Object.values(picture.paths).join('');
+      assert.doesNotMatch(encoded,/NaN|undefined|\./);
+      const area=[...encoded.matchAll(/h(\d+)v1/g)].reduce((sum,m)=>sum+Number(m[1]),0);
+      assert.equal(area,w*h);
+      distinct.add(encoded);
+    }
+    assert.equal(distinct.size,6);
+  }
+  assert.deepEqual(galleryPixels(393,852,2),galleryPixels(393,852,2));
+});
+
+test('gallery body maintains readable text across all festival backgrounds in light and dark',()=>{
+  const {galleryPalette}=require('../src/galleryPixels');
+  const {contrast}=require('../src/glassPalette');
+  for(const festival of require('../src/festivalPolicy').festivals)for(const dark of [true,false]){
+    const t={...festival[dark?'dark':'light'],dark};
+    for(let region=0;region<6;region++){
+      const colors=galleryPalette(t,region);
+      for(const [key,color] of Object.entries(colors)){
+        assert.match(color,/^#[\da-f]{6}$/i);
+        if(+key>=32&&+key<64)continue;
+        for(const ink of [t.ink,t.muted,t.accent])
+          assert.ok(contrast(color,ink)+.001>=Math.min(4.5,contrast(t.paper,ink)),festival.id+' '+color+' '+ink);
+      }
+    }
+  }
+});

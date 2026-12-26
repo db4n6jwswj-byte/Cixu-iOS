@@ -460,6 +460,8 @@ export function Settings({state,onDeck,onSearch,onAdd,onData,onAbout,onGoal,onLe
       <Section modifiers={[rowBackground]}>
         <ChoiceRow t={t} label="当前词库" icon="book" detail={state.homeDeck||'全部词库'} onPress={onDeck}/>
         <ChoiceRow t={t} label="评分模式" icon="scope" detail={state.settings.ratingMode==='detailed'?'精细':'简洁'} onPress={()=>onLearning('ratingMode')}/>
+        <ChoiceRow t={t} label="背词通知" icon="bell" onPress={()=>onAbout('reminders')}/>
+        <ChoiceRow t={t} label="桌面小组件" icon="square.grid.2x2" onPress={()=>onAbout('widgets')}/>
       </Section>
       <Section header={heading('声音与触感','Sound & haptics')} modifiers={[rowBackground]}>
         <ChoiceRow t={t} label="朗读声音" icon="speaker.wave.2" detail={{alba:'Alba · 英式','alba-live':'Alba · 实时英式',us:'系统 · 美式',gb:'系统 · 英式'}[t.voice]} onPress={()=>onAbout('voice')}/>

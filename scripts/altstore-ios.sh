@@ -44,6 +44,8 @@ test "$(plutil -extract CFBundleIdentifier raw "$extension/Info.plist")" = org.e
 test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$extension/Info.plist")" = com.apple.widgetkit-extension
 xcrun lipo -verify_arch arm64 "$extension/CixuWidgets"
 test -s "$extension/CixuWidgetSamples.json"
+test -s "$extension/DeskPixels.json"
+cmp "$root/widgets/DeskPixels.json" "$extension/DeskPixels.json"
 # Catch a stale native project that still embeds the previous gallery.
 pictures=("$extension"/*.webp)
 if (( ${#pictures[@]} )); then echo "Unexpected WidgetKit artwork"; exit 1; fi

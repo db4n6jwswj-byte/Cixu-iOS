@@ -25,9 +25,10 @@ function installTarget(p,expo,ios) {
       SWIFT_EMIT_LOC_STRINGS:'NO',SKIP_INSTALL:'YES'
     });
   }
-  const sources=['../widgets/CixuWidgets.swift','../widgets/WidgetViews.swift',
+  const sources=['../widgets/CixuWidgets.swift','../widgets/WidgetViews.swift','../widgets/DeskViews.swift',
     '../modules/cixu-widgets/ios/SharedWidgetFile.swift'];
-  const resources=['CixuWidgetSamples.json'];
+  const resources=['CixuWidgetSamples.json','DeskPixels.json'];
+  fs.copyFileSync(path.join(__dirname,'DeskPixels.json'),path.join(ios,'DeskPixels.json'));
   // Use the exact card ID of the bundled entry. No copy of a user's database
   // goes into the extension; these are offline suggestions for a new learner.
   const {cards}=require('../src/readingBook');

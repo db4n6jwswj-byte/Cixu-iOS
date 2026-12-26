@@ -41,6 +41,9 @@ import {studyPlan,beginSession,nextOption,actionTitle} from './src/studyPlan';
 import {concealedMatch} from './src/dictionary';
 import {existingWord,exampleDeck} from './src/exampleWords';
 import {useHomeWidgets} from './src/widgetBridge';
+import {useStudyReminders} from './src/useStudyReminders';
+import {ReminderSettings,DesktopWidgets} from './src/StudyCompanions';
+import {localDay} from './src/dayCardsData';
 import {sheets,initial as noSheet,settled,leaving,backDistance,backOffset,backIntent} from './src/sheetStack';
 import {Preparation} from './src/preparation';
 import {Guard} from './src/guard';
@@ -501,25 +504,40 @@ function AppContent() {
     if (!groups) {setNow(Date.now());notify('当前词库暂时没有可练习的词。');return;}
     return saveGroups(()=>groups,()=>{feedback('start');Keyboard.dismiss();setStudying(true);});
   }
-  useHomeWidgets({state,sessions,theme:'glass',now,foreground,onOpen:link=>{
+  const reminders=useStudyReminders({state,sessions,now,foreground});
+  const widgets=useHomeWidgets({state,sessions,now,foreground,busy,onOpen:link=>{
     // Keep a draft or pending import intact when opening from the Home Screen.
-    if (writing.current||showing) return;
-    if (link.type==='study') {
+    const companion=['reminders','widgets'].includes(activeSheet?.type);
+    if (writing.current||search||(activeSheet&&!companion)) return;
+    if (link.type==='daily'||link.type==='missed') {
       if (studying) return;
+      const memo={day:localDay(Date.now()),pile:link.type==='missed'?'missed':'all'};
+      (companion?push:open)({type:'daily',memo});
+      return;
+    }
+    if (['study','learn','review'].includes(link.type)) {
+      if (studying) return;
+      if(companion)back();
       const choice=studyPlan(state,sessions);
-      if (choice[choice.preferred].first) begin(choice.preferred);
+      const mode=link.type==='study'?choice.preferred:link.type;
+      if (choice[mode].first) begin(mode);
+      else if(link.type!=='study'){
+        setRoute(0);
+        notify(mode==='review'?'当前没有待复习的词。':'当前没有待学的新词。');
+      }
       else setRoute(state.cards.length?2:1);
       return;
     }
     if (link.type==='word') {
       const selected=state.cards.find(c=>c.id===link.id);
       if (selected) {
-        if (!studying) setRoute(1);
-        detail(selected);
+        if (!studying&&!companion) setRoute(1);
+        (companion?related:detail)(selected);
         return;
       }
       notify('这条词已不在当前词库中。');
     }
+    if(companion)back();
     // Preserve the interrupted group for the next visit.
     if (studying) {silence();setStudying(false);}
     setRoute(link.type==='stats'?2:1);
@@ -601,6 +619,8 @@ function AppContent() {
     if(activeSheet.type==='daily')return <DayCards {...pane}/>;
     if(activeSheet.type==='recommendation')return <DailyRecommendation {...pane} card={activeSheet.card} busy={busy} error={error} onLearn={card=>chooseRecommendation(card,true)} onPractice={card=>chooseRecommendation(card,false)} />;
     if(activeSheet.type==='models')return <ModelSettings onClose={close}/>;
+    if(activeSheet.type==='reminders')return <ReminderSettings {...{state,sessions,now,reminders}} onClose={close}/>;
+    if(activeSheet.type==='widgets')return <DesktopWidgets {...{state,now,widgets}} onClose={close}/>;
     if(activeSheet.type==='agenda')return <ReviewAgenda {...pane} now={now}/>;
     if(activeSheet.type==='verdantia')return <VerdantiaWalk {...pane} active={foreground&&sheet.phase==='open'&&!hidden}/>;
     if(activeSheet.type==='festivals')return <FestivalPicker memo={pane.memo} onClose={close} onPlay={type=>explore(type)}/>;

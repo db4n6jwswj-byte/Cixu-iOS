@@ -1,5 +1,5 @@
-import React,{memo,useCallback,useDeferredValue,useLayoutEffect,useMemo,useRef,useState} from 'react';
-import {AppState,Keyboard,PanResponder,StyleSheet,View,useWindowDimensions} from 'react-native';
+import React,{memo,useCallback,useContext,useDeferredValue,useLayoutEffect,useMemo,useRef,useState} from 'react';
+import {Animated,AppState,Keyboard,PanResponder,Pressable,StyleSheet,View,useWindowDimensions} from 'react-native';
 import {Group,Host,RNHostView,TabView} from '@expo/ui/swift-ui';
 import {animation,Animation,ignoreSafeArea,tabViewStyle,tint} from '@expo/ui/swift-ui/modifiers';
 import {Scene,useTheme} from './ui';
@@ -8,6 +8,8 @@ import {Library,Settings,Stats} from './NativeScreens.ios';
 import {tabSymbol} from './Symbols.ios';
 import {feedback} from './feedback';
 import {TabMotion} from './TabMotion.ios';
+import {FestivalBackground,FestivalMotionContext} from './seasonal';
+import {MotionVisibilityContext} from './MotionVisibility';
 import {createTabTouch,gestureStart,trackSwipe,releasedTab,lookupDistance,cancelHomePress} from './tabSwipe';
 
 const tabs=[
@@ -20,12 +22,46 @@ const barStyle=tabViewStyle({type:'automatic'});
 const pageMotion=Animation.smooth({duration:.26});
 const HomePage=memo(Home),StatsPage=memo(Stats),SettingsPage=memo(Settings);
 
+// Cover the SwiftUI tab bar without remounting TabView or changing the
+// selected tab. The underlying scene is paused while this layer is present.
+function ArtworkViewer({close}){
+  const t=useTheme();
+  const fade=useRef(new Animated.Value(t.lessMotion?1:0)).current;
+  const clear=useRef(new Animated.Value(0)).current;
+  const closing=useRef(false);
+  useLayoutEffect(()=>{
+    if(!t.lessMotion)Animated.timing(fade,{toValue:1,duration:240,useNativeDriver:true}).start();
+    else fade.setValue(1);
+    return ()=>fade.stopAnimation();
+  },[fade,t.lessMotion]);
+  function dismiss(){
+    if(closing.current)return;
+    closing.current=true;
+    if(t.lessMotion){close();return;}
+    Animated.timing(fade,{toValue:0,duration:170,useNativeDriver:true}).start(({finished})=>{
+      if(finished)close();else closing.current=false;
+    });
+  }
+  return <Animated.View accessibilityViewIsModal style={[StyleSheet.absoluteFill,{opacity:fade}]}>
+    <FestivalBackground t={t} home chrome={clear}/>
+    <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel="返回学习首页"
+      onAccessibilityEscape={dismiss} onPress={dismiss}/>
+  </Animated.View>;
+}
+
 // A single SwiftUI TabView owns the bar, selection and its touch handling.
 // The extra gestures are shortcuts on page content, never a second dock.
 export function MainPages({route,setRoute,onSearch,panel,state,plan,now,onStart,onEndPractice,onDeck,onBook,onAdd,
   onDetail,onSpeak,onHistory,onGoal,onLearning,onData,onAbout,onPriority,onDrill,onDaily,onRecommendation,onThemeLearn}) {
   const t=useTheme();
   const {height,width}=useWindowDimensions();
+  const visible=useContext(MotionVisibilityContext);
+  const playing=useContext(FestivalMotionContext);
+  const [viewing,view]=useState(null);
+  const id=t.festival?.id;
+  const showArt=useCallback(()=>view(id),[id]);
+  const artOnly=!!id&&viewing===id&&route===0&&visible;
+  useLayoutEffect(()=>{if(!artOnly)view(null);},[artOnly]);
   const [pageChange,setPageChange]=useState(0);
   const channels=useRef([]);
   const latest=useRef(null);
@@ -118,7 +154,7 @@ export function MainPages({route,setRoute,onSearch,panel,state,plan,now,onStart,
     // A nested picker/chart can retain the responder through release.
     return {handlers,reset,finishTouch:()=>{if(!drag)touch.release();}};
   },[panel]);
-  useLayoutEffect(()=>interaction.reset(),[interaction,route,width,height,t.reader,t.lessMotion]);
+  useLayoutEffect(()=>interaction.reset(),[interaction,route,width,height,t.reader,t.lessMotion,artOnly]);
   useLayoutEffect(()=>{
     const sub=AppState.addEventListener('change',state=>{if(state!=='active')interaction.reset();});
     return ()=>sub.remove();
@@ -131,7 +167,9 @@ export function MainPages({route,setRoute,onSearch,panel,state,plan,now,onStart,
   const later=useDeferredValue(live);
   const at=index=>index===route?live:later;
   return <TabMotion.Provider value={channels}>
+    <FestivalMotionContext.Provider value={playing&&!artOnly}>
     <View style={{flex:1,backgroundColor:t.paper}} {...interaction.handlers.panHandlers}
+      pointerEvents={artOnly?'none':'auto'} accessibilityElementsHidden={artOnly}
       onTouchEnd={interaction.finishTouch} onTouchCancel={interaction.reset}>
     <Host style={{flex:1}} colorScheme={t.dark?'dark':'light'} seedColor={t.accent}
       ignoreSafeArea="keyboard">
@@ -145,7 +183,7 @@ export function MainPages({route,setRoute,onSearch,panel,state,plan,now,onStart,
                   {!t.festival&&<Scene home/>}
                   <View style={styles.content}>
                     <HomePage {...at(0)} {...{onStart,onEndPractice,onSearch,onDeck,onBook,onAdd,onSpeak,onAbout,onDaily,onRecommendation,onThemeLearn}}
-                      onRoute={go}/>
+                      onRoute={go} onViewArt={showArt}/>
                   </View>
                 </View>
               </RNHostView>
@@ -156,6 +194,8 @@ export function MainPages({route,setRoute,onSearch,panel,state,plan,now,onStart,
       </TabView>
     </Host>
     </View>
+    </FestivalMotionContext.Provider>
+    {artOnly&&<ArtworkViewer close={()=>view(null)}/>}
   </TabMotion.Provider>;
 }
 const styles=StyleSheet.create({

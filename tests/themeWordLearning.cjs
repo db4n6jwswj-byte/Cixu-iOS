@@ -73,6 +73,7 @@ function fixture(options={}){
   './festivalLetters':require('../src/festivalLetters'),'./exampleWords':require('../src/exampleWords'),'./model':require('../src/model'),
   './useLetterPager':{useLetterPager:o=>{at??=o.initialAt;return {at,width:0,stride:0,shift:0,turn:n=>{at+=n;},handlers:{},measure:()=>{},tap:fn=>fn};}},
   './pronunciation':{stopVoice:options.stopVoice||(()=>{})},'./seasonal':{FestivalMotionContext:{}},
+  './GalleryBackdrop':{GalleryBackdrop:()=>null},
  };
  const code=ts.transpileModule(fs.readFileSync(path.resolve(__dirname,'../src/FestivalPicker.js'),'utf8'),{
    compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;

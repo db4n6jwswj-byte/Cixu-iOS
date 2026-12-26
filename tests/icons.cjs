@@ -57,7 +57,7 @@ test('the iOS catalog contains five alternate icons, the unchanged default and n
 
 test('WidgetKit embeds offline samples without any image files',t=>{
   const {platformProjectRoot,pbx,project}=createProject(t);
-  for (const file of ['widgets/CixuWidgets.swift','widgets/WidgetViews.swift',
+  for (const file of ['widgets/CixuWidgets.swift','widgets/WidgetViews.swift','widgets/DeskViews.swift',
                      'modules/cixu-widgets/ios/SharedWidgetFile.swift']) {
     const destination=path.resolve(platformProjectRoot,'..',file);
     fs.mkdirSync(path.dirname(destination),{recursive:true});
@@ -75,7 +75,9 @@ test('WidgetKit embeds offline samples without any image files',t=>{
     const ref=objects.PBXBuildFile[value].fileRef;
     return objects.PBXFileReference[ref].path.replaceAll('"','');
   });
-  assert.deepEqual(resources,['CixuWidgetSamples.json']);
+  assert.deepEqual(resources,['CixuWidgetSamples.json','DeskPixels.json']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(platformProjectRoot,'DeskPixels.json'),'utf8')),
+    require('../widgets/DeskPixels.json'));
   const samples=JSON.parse(fs.readFileSync(path.join(platformProjectRoot,resources[0]),'utf8'));
   assert.ok(samples.length>=12);
   const words=new Map(require('../src/readingBook').cards.map(card=>[card.id,card.word]));

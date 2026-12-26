@@ -2,7 +2,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {widgetLink}=require('../src/widgetLinks');
 test('widgets may navigate to approved destinations and literal word IDs',()=>{
-  for (const type of ['study','stats','library'])
+  for (const type of ['study','stats','library','daily','missed','learn','review'])
     assert.deepEqual(widgetLink('cixu-community://widget/'+type),{type});
   for (const id of ['book-00000011','自选 &/?#=+%','ABC-123'])
     assert.deepEqual(widgetLink('cixu-community://widget/word?id='+encodeURIComponent(id)),{type:'word',id});
